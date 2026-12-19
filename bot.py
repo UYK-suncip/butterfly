@@ -93,6 +93,12 @@ def load_characters() -> dict:
         # 이전 버전(스킬 전체를 저장) -> 스킬 이름 목록으로 변환
         for ch in data.values():
             ch["skills"] = [s["name"] if isinstance(s, dict) else s for s in ch.get("skills", [])]
+            # 이전 버전(아이템 이름 목록) -> {이름: 개수}
+            if isinstance(ch.get("items"), list):
+                counted = {}
+                for n in ch["items"]:
+                    counted[n] = counted.get(n, 0) + 1
+                ch["items"] = counted
             # 이전 버전(상태이상 문자열 목록) -> {키워드: 수치}
             if isinstance(ch.get("statuses"), list):
                 ch["statuses"] = {k: 1 for k in ch["statuses"]}
@@ -157,7 +163,7 @@ def new_character(name: str) -> dict:
         "weapon": None,
         "armor": None,
         "artifact": None,
-        "items": [],
+        "items": {},     # 아이템 이름 -> 개수
         "statuses": {},  # 키워드 -> 수치
         "skills": [],
         "sheet": None,   # 시공록 메시지 위치 {"channel_id", "message_id"}
@@ -172,45 +178,138 @@ SKILL_HEAD_RE = re.compile(r"^\s*([^:：]+?)\s*[:：]\s*(.+?)\s*$")
 SKILL_COINS_RE = re.compile(r"(\d+)\s*코인")
 SKILL_VALUE_RE = re.compile(r"코인값\s*([+-]?\s*\d+)")
 BRACKET_RE = re.compile(r"\[([^\]]*)\]")
+STAT_EFFECT_RE = re.compile(r"(체력|정신력|코스트)\s*([+-]\s*\d+)")
+STAT_KEYS = {"체력": "hp", "정신력": "mentality", "코스트": "cost"}
+
+PROP_RE = re.compile(r"^성질\s*[:：]\s*(.*)$")                                   # [성질:마법/불]
+REQUIRE_RE = re.compile(r"^(.+?)\s*필요$")                                        # [무기 필요]
+MULT_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*%\s*확률로\s*딜\s*(\d+(?:\.\d+)?)\s*배")  # [10%확률로 딜 2배 증가]
+GRANT_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*%\s*확률로\s*(?:(본인|자신|상대)\s+)?(.+?)\s*부여$")  # [20% 확률로 화상 부여]
+KEYWORD_DEF_RE = re.compile(r"^([^:：\d%\s][^:：]*?)\s*[:：]\s*(.+)$")            # [화상: 매턴 1데미지]
 
 
 def parse_skill(text: str) -> dict:
-    """예) 주먹질: 3코인 / 코인값 +1 합산값 [3]"""
+    """예) 불씨 : 3코인 / 코인값 +1 합산값 [성질:마법/불] [20% 확률로 화상 부여] [화상: 매턴 1데미지] [마나 필요] [3]
+
+    - N코인 / 코인값 +V      -> 0+NdV
+    - 맨 끝 [숫자]            -> 코스트
+    - [성질:A/B]              -> 성질
+    - [X 필요]                -> 사용 조건
+    - [N% 확률로 (본인|상대) 키워드 부여] -> 확률 부여 효과
+    - [N% 확률로 딜 M배 증가]  -> 확률 배율 효과
+    - [키워드: 설명]           -> 키워드 설명
+    - 코인이 없고 `정신력 +10` 처럼 쓰면 즉시 스탯 변화 스킬
+    """
     m = SKILL_HEAD_RE.match(text)
     if not m:
-        raise ValueError("형식: `이름: N코인 / 코인값 +V 합산값 [코스트]`")
-    name, body = m.group(1), m.group(2)
+        raise ValueError("형식: `이름: N코인 / 코인값 +V 합산값 [성질:..] [코스트]`")
+    name = m.group(1).lstrip("+-•*· \t").strip()   # 목록 기호(+ 등) 제거
+    body = m.group(2)
+    if not name:
+        raise ValueError("스킬 이름이 비어 있습니다.")
 
-    coin_m = SKILL_COINS_RE.search(body)
-    if not coin_m:
-        raise ValueError("`N코인` 부분을 찾을 수 없습니다.")
-    coins = int(coin_m.group(1))
-
-    value_m = SKILL_VALUE_RE.search(body)
-    value = int(value_m.group(1).replace(" ", "")) if value_m else 1
-
-    # [ ] 안의 내용: 마지막 [숫자]는 코스트, 나머지는 효과/강화 조건 메모
     brackets = [b.strip() for b in BRACKET_RE.findall(body)]
+    plain = BRACKET_RE.sub(" ", body)               # 대괄호 밖의 본문
+
+    # 맨 끝 [숫자] = 코스트
     cost = 0
     if brackets and re.fullmatch(r"\d+", brackets[-1]):
         cost = int(brackets.pop())
-    notes = [b for b in brackets if b]
 
-    # N코인 / 코인값 +V  ->  0+NdV  (주사위 N개, 각 최댓값 V)
-    if not 1 <= coins <= 100:
-        raise ValueError("코인(주사위 개수)은 1~100이어야 합니다.")
-    if not 1 <= value <= 1000:
-        raise ValueError("코인값(주사위 위력)은 1~1000이어야 합니다.")
+    # 코인 / 코인값 -> 0+NdV (N = 코인 = 주사위 개수, V = 코인값 = 주사위 위력)
+    coins = value = 0
+    coin_m = SKILL_COINS_RE.search(plain)
+    if coin_m:
+        coins = int(coin_m.group(1))
+        value_m = SKILL_VALUE_RE.search(plain)
+        value = int(value_m.group(1).replace(" ", "")) if value_m else 1
+        if not 1 <= coins <= 100:
+            raise ValueError("코인(주사위 개수)은 1~100이어야 합니다.")
+        if not 1 <= value <= 1000:
+            raise ValueError("코인값(주사위 위력)은 1~1000이어야 합니다.")
+
+    # 즉시 스탯 변화 (예: 정신력 +10)
+    stat_effects = [
+        {"stat": STAT_KEYS[k], "label": k, "amount": int(v.replace(" ", ""))}
+        for k, v in STAT_EFFECT_RE.findall(plain)
+    ]
+    if not coins and not stat_effects:
+        raise ValueError("`N코인 / 코인값 +V` 또는 `정신력 +10` 같은 효과가 필요합니다.")
+
+    props, requires, effects, keyword_defs, notes = [], [], [], {}, []
+    multiplier = None
+    for tok in brackets:
+        if not tok:
+            continue
+        pm = PROP_RE.match(tok)
+        if pm:
+            props += [x.strip() for x in pm.group(1).split("/") if x.strip() and x.strip() != "없음"]
+            continue
+        rm = REQUIRE_RE.match(tok)
+        if rm:
+            requires.append(rm.group(1).strip())
+            continue
+        mm = MULT_RE.match(tok)
+        if mm:
+            multiplier = {
+                "chance": float(mm.group(1)),
+                "mult": float(mm.group(2)),
+                "floor": "소수점 버림" in tok,
+            }
+            continue
+        gm = GRANT_RE.match(tok)
+        if gm:
+            who = gm.group(2) or "상대"
+            effects.append({
+                "chance": float(gm.group(1)),
+                "target": "본인" if who in ("본인", "자신") else "상대",
+                "keyword": gm.group(3).strip(),
+            })
+            continue
+        km = KEYWORD_DEF_RE.match(tok)
+        if km:
+            keyword_defs[km.group(1).strip()] = km.group(2).strip()
+            continue
+        notes.append(tok)
 
     return {
-        "name": name.strip(),
+        "name": name,
         "raw": text.strip(),
         "coins": coins,
         "value": value,
         "sum": "합산값" in body,
         "cost": cost,
+        "props": props,
+        "requires": requires,
+        "effects": effects,
+        "multiplier": multiplier,
+        "keyword_defs": keyword_defs,
+        "stat_effects": stat_effects,
         "notes": notes,
     }
+
+
+def skill_bits(sk: dict) -> str:
+    """스킬 요약 한 줄: 0+3d1 · 마법/불 · 마나 필요 · 코스트 3"""
+    bits = []
+    if sk["coins"]:
+        bits.append(f"0+{sk['coins']}d{sk['value']}")
+    for e in sk["stat_effects"]:
+        bits.append(f"{e['label']} {e['amount']:+d}")
+    if sk["props"]:
+        bits.append("/".join(sk["props"]))
+    if sk["multiplier"]:
+        bits.append(f"{sk['multiplier']['chance']:g}% 딜 {sk['multiplier']['mult']:g}배")
+    for e in sk["effects"]:
+        who = "본인 " if e["target"] == "본인" else ""
+        bits.append(f"{e['chance']:g}% {who}{e['keyword']} 부여")
+    bits += [f"{r} 필요" for r in sk["requires"]]
+    bits.append(f"코스트 {sk['cost']}")
+    return " · ".join(bits)
+
+
+def chance_hit(percent: float) -> bool:
+    return random.random() * 100 < percent
 
 
 def roll_skill(skill: dict, mentality: int):
@@ -285,7 +384,7 @@ def build_sheet_embed(uid: str) -> discord.Embed:
 
     embed.add_field(
         name="아이템",
-        value=clip("\n".join(f"• {i}" for i in ch["items"]) or "없음"),
+        value=clip("\n".join(f"• {k} ×{v}" for k, v in ch["items"].items()) or "없음"),
         inline=False,
     )
     embed.add_field(
@@ -295,7 +394,7 @@ def build_sheet_embed(uid: str) -> discord.Embed:
     )
     catalog = load_skills()
     skill_lines = [
-        f"• {catalog[n]['raw']}" if n in catalog else f"• {n} (skills.json 에 없음)"
+        f"• **{n}** — {skill_bits(catalog[n])}" if n in catalog else f"• {n} (skills.json 에 없음)"
         for n in ch["skills"]
     ]
     embed.add_field(
@@ -507,7 +606,7 @@ class SkillSelect(discord.ui.Select):
 
         options = []
         for name, sk in list(load_skills().items())[:25]:
-            body = sk["raw"].split(":", 1)[-1].strip() if ":" in sk["raw"] else sk["raw"]
+            body = skill_bits(sk)
             options.append(
                 discord.SelectOption(
                     label=name[:100],
@@ -547,12 +646,12 @@ class SkillSelect(discord.ui.Select):
         await refresh_sheet(self.uid)
 
 
-class ItemSelect(discord.ui.Select):
-    """아이템 드롭다운 - 여러 개 선택 가능 (items.json 기반)"""
+class ItemAddSelect(discord.ui.Select):
+    """지급 · 수정할 아이템 드롭다운 (items.json 기반) -> 고르면 수량 입력창이 열림"""
 
     def __init__(self, uid: str, row: int):
         self.uid = uid
-        owned = set(CHARACTERS[uid]["items"])
+        owned = CHARACTERS[uid]["items"]
 
         options, seen = [], set()
         for entry in load_items():
@@ -560,23 +659,15 @@ class ItemSelect(discord.ui.Select):
             if name in seen or len(options) >= 25:
                 continue
             seen.add(name)
+            desc = str(entry.get("desc", ""))
+            if name in owned:
+                desc = f"보유 {owned[name]}개" + (f" · {desc}" if desc else "")
             options.append(
-                discord.SelectOption(
-                    label=name,
-                    value=name,
-                    description=(str(entry.get("desc", ""))[:100] or None),
-                    default=name in owned,
-                )
+                discord.SelectOption(label=name, value=name, description=(desc[:100] or None))
             )
 
         if options:
-            super().__init__(
-                placeholder="아이템 선택 (여러 개 가능)",
-                min_values=0,
-                max_values=len(options),
-                options=options,
-                row=row,
-            )
+            super().__init__(placeholder="아이템 지급 · 수정 - 아이템 선택", options=options, row=row)
         else:
             super().__init__(
                 placeholder="items.json 에 아이템이 없습니다",
@@ -586,13 +677,82 @@ class ItemSelect(discord.ui.Select):
             )
 
     async def callback(self, interaction: discord.Interaction):
-        ch = CHARACTERS[self.uid]
-        shown = {o.value for o in self.options}
-        keep = [n for n in ch["items"] if n not in shown]
-        ch["items"] = keep + list(self.values)
+        await interaction.response.send_modal(
+            ItemQtyModal(self.uid, self.values[0], self.view.page)
+        )
+
+
+class ItemRemoveSelect(discord.ui.Select):
+    """보유 아이템을 골라 제거"""
+
+    def __init__(self, uid: str, row: int):
+        self.uid = uid
+        items = list(CHARACTERS[uid]["items"].items())[:25]
+        if items:
+            super().__init__(
+                placeholder="아이템 제거 - 제거할 항목 선택",
+                min_values=1,
+                max_values=len(items),
+                options=[
+                    discord.SelectOption(label=f"{k} ×{v}"[:100], value=k[:100])
+                    for k, v in items
+                ],
+                row=row,
+            )
+        else:
+            super().__init__(
+                placeholder="제거할 아이템 없음",
+                options=[discord.SelectOption(label="없음", value=NONE_VALUE)],
+                disabled=True,
+                row=row,
+            )
+
+    async def callback(self, interaction: discord.Interaction):
+        items = CHARACTERS[self.uid]["items"]
+        for key in self.values:
+            items.pop(key, None)
         save_characters()
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page)
+        )
+        await refresh_sheet(self.uid)
+
+
+class ItemQtyModal(discord.ui.Modal):
+    """아이템 수량 입력 (입력한 값으로 덮어쓰기, 0 이면 제거)"""
+
+    def __init__(self, uid: str, item: str, page: int):
+        super().__init__(title=f"아이템: {item}"[:45])
+        self.uid = uid
+        self.item = item
+        self.page = page
+        current = CHARACTERS[uid]["items"].get(item)
+        self.amount = discord.ui.TextInput(
+            label="수량 (0 이상의 정수, 0 = 제거)",
+            default=str(current) if current is not None else None,
+            placeholder="예: 3",
+            max_length=9,
+        )
+        self.add_item(self.amount)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        try:
+            amount = int(self.amount.value)
+            if amount < 0:
+                raise ValueError
+        except ValueError:
+            await reply_error(interaction, "수량은 0 이상의 정수여야 합니다.")
+            return
+
+        items = CHARACTERS[self.uid]["items"]
+        if amount == 0:
+            items.pop(self.item, None)
+        else:
+            items[self.item] = amount
+        save_characters()
+
+        await interaction.response.edit_message(
+            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.page)
         )
         await refresh_sheet(self.uid)
 
@@ -739,7 +899,8 @@ class StatsModal(discord.ui.Modal, title="수치 수정"):
 
 
 class ManageView(discord.ui.View):
-    """페이지 0: 무기 / 방어구 / 아티팩트 / 스킬   페이지 1: 아이템 / 상태이상 부여 / 상태이상 해제"""
+    """페이지 0: 무기 / 방어구 / 아티팩트 / 스킬
+    페이지 1: 아이템 지급 / 아이템 제거 / 상태이상 부여 / 상태이상 해제"""
 
     def __init__(self, uid: str, page: int = PAGE_GEAR):
         super().__init__(timeout=900)
@@ -751,9 +912,10 @@ class ManageView(discord.ui.View):
                 self.add_item(EquipSelect(uid, slot, row))
             self.add_item(SkillSelect(uid, row=3))
         else:
-            self.add_item(ItemSelect(uid, row=0))
-            self.add_item(StatusKeywordSelect(uid, row=1))
-            self.add_item(StatusRemoveSelect(uid, row=2))
+            self.add_item(ItemAddSelect(uid, row=0))
+            self.add_item(ItemRemoveSelect(uid, row=1))
+            self.add_item(StatusKeywordSelect(uid, row=2))
+            self.add_item(StatusRemoveSelect(uid, row=3))
 
         toggle = discord.ui.Button(
             label="아이템 · 상태이상 ▶" if page == PAGE_GEAR else "◀ 장비 · 스킬",
@@ -900,9 +1062,18 @@ async def skill_autocomplete(interaction: discord.Interaction, current: str):
 
 
 @bot.tree.command(name="스킬사용", description="보유한 스킬을 사용합니다. (코스트 차감)")
-@app_commands.describe(skill="사용할 스킬", user="사용자 (생략 시 본인)")
+@app_commands.describe(
+    skill="사용할 스킬",
+    user="사용자 (생략 시 본인)",
+    target="스킬 대상 (등록된 캐릭터면 '상대'에게 부여되는 상태이상이 자동 적용됨)",
+)
 @app_commands.autocomplete(skill=skill_autocomplete)
-async def use_skill(interaction: discord.Interaction, skill: str, user: Optional[discord.User] = None):
+async def use_skill(
+    interaction: discord.Interaction,
+    skill: str,
+    user: Optional[discord.User] = None,
+    target: Optional[discord.User] = None,
+):
     uid = str((user or interaction.user).id)
     ch = CHARACTERS.get(uid)
     if not ch:
@@ -919,6 +1090,11 @@ async def use_skill(interaction: discord.Interaction, skill: str, user: Optional
     if not found:
         await reply_error(interaction, f"`{skill}` 스킬이 skills.json 에 없습니다.")
         return
+
+    # --- 사용 조건 ---
+    if "무기" in found["requires"] and not ch["weapon"]:
+        await reply_error(interaction, "무기가 필요한 스킬입니다. `/캐릭터관리` 에서 무기를 장착하세요.")
+        return
     if ch["cost"] < found["cost"]:
         await reply_error(
             interaction,
@@ -926,43 +1102,102 @@ async def use_skill(interaction: discord.Interaction, skill: str, user: Optional
         )
         return
 
+    ch["cost"] -= found["cost"]
+
+    # --- 주사위 (0+NdV) ---
     results, rate = roll_skill(found, ch["mentality"])
     total = sum(results)
-    ch["cost"] -= found["cost"]
+    final_total = total
+    lines = []   # 판정 결과 줄
+
+    mult = found["multiplier"]
+    if mult:
+        if chance_hit(mult["chance"]):
+            final_total = int(total * mult["mult"])    # 소수점 버림
+            lines.append(f"✅ 딜 {mult['mult']:g}배 ({mult['chance']:g}%) : {total} → {final_total}")
+        else:
+            lines.append(f"❌ 딜 {mult['mult']:g}배 ({mult['chance']:g}%) 실패")
+
+    # --- 상태이상 부여 ---
+    tuid = str(target.id) if target else None
+    touched = set()
+    for eff in found["effects"]:
+        kw, pct = eff["keyword"], eff["chance"]
+        if not chance_hit(pct):
+            lines.append(f"❌ {kw} 부여 ({pct:g}%) 실패")
+            continue
+        if eff["target"] == "본인":
+            who_ch, where = ch, "본인에게 적용"
+            touched.add(uid)
+        elif tuid and tuid in CHARACTERS:
+            who_ch, where = CHARACTERS[tuid], f"{CHARACTERS[tuid]['name']}에게 적용"
+            touched.add(tuid)
+        else:
+            who_ch, where = None, "상대에게 직접 적용 필요"
+        if who_ch is not None:
+            who_ch["statuses"][kw] = who_ch["statuses"].get(kw, 0) + 1
+        lines.append(f"✅ {kw} 부여 ({pct:g}%) — {where}")
+
+    # --- 즉시 스탯 변화 (예: 정신력 +10) ---
+    for e in found["stat_effects"]:
+        ch[e["stat"]] += e["amount"]
+        lines.append(f"{e['label']} {e['amount']:+d} → `{ch[e['stat']]}`")
+
     save_characters()
 
     embed = discord.Embed(
         title=f"{ch['name']} 님의 스킬 — {found['name']}",
-        description=f"# {total}",
+        description=f"# {final_total}" if found["coins"] else "### 효과 발동",
         color=discord.Color.orange(),
     )
-    embed.add_field(
-        name="주사위 공식",
-        value=f"`0+{found['coins']}d{found['value']}` ({found['coins']}코인 / 코인값 +{found['value']})",
-        inline=True,
-    )
-    embed.add_field(name="정신력", value=f"`{ch['mentality']:+d}`", inline=True)
-    embed.add_field(name="최댓값 출현 확률", value=f"`{rate}%`", inline=True)
-    embed.add_field(
-        name="개별 주사위",
-        value=" · ".join(f"**{r}**" if r == found["value"] else str(r) for r in results),
-        inline=False,
-    )
-    embed.add_field(name="계산식", value=f"`0 + {' + '.join(map(str, results))} = {total}`", inline=False)
+    if found["coins"]:
+        embed.add_field(
+            name="주사위 공식",
+            value=f"`0+{found['coins']}d{found['value']}` ({found['coins']}코인 / 코인값 +{found['value']})",
+            inline=True,
+        )
+        embed.add_field(name="정신력", value=f"`{ch['mentality']:+d}`", inline=True)
+        embed.add_field(name="최댓값 출현 확률", value=f"`{rate}%`", inline=True)
+        embed.add_field(
+            name="개별 주사위",
+            value=" · ".join(f"**{r}**" if r == found["value"] else str(r) for r in results),
+            inline=False,
+        )
+        embed.add_field(
+            name="계산식",
+            value=f"`0 + {' + '.join(map(str, results))} = {total}`",
+            inline=False,
+        )
+    if found["props"]:
+        embed.add_field(name="성질", value=" / ".join(found["props"]), inline=True)
     embed.add_field(
         name="코스트",
         value=f"`-{found['cost']}` → 남은 코스트 `{ch['cost']}`",
-        inline=False,
+        inline=True,
     )
+    if lines:
+        embed.add_field(name="판정", value=clip("\n".join(lines)), inline=False)
+
+    # 수동 확인이 필요한 조건 (무기는 자동 확인함)
+    manual = [f"{r} 필요" for r in found["requires"] if r != "무기"]
+    if manual:
+        embed.add_field(name="확인 필요", value=" · ".join(manual), inline=False)
+    if found["keyword_defs"]:
+        embed.add_field(
+            name="키워드",
+            value=clip("\n".join(f"**{k}**: {v}" for k, v in found["keyword_defs"].items())),
+            inline=False,
+        )
     if found["notes"]:
         embed.add_field(
-            name="효과 / 조건",
+            name="메모",
             value=clip("\n".join(f"• {n}" for n in found["notes"])),
             inline=False,
         )
 
     await interaction.response.send_message(embed=embed)
-    await refresh_sheet(uid)
+    for t in touched | {uid}:
+        await refresh_sheet(t)
 
 
 # ==================================
