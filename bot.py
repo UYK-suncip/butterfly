@@ -1140,7 +1140,7 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
     desc.append("`/스킬사용`으로 기술을 예약하고 `/턴진행`으로 교전을 진행하세요.")
     await interaction.response.send_message(embed=discord.Embed(
         title="전투 시작 — 1턴",
-        description=clip("\\n".join(desc)),
+        description=clip("\n".join(desc)),
         color=discord.Color.dark_red(),
     ))
 
@@ -1201,11 +1201,11 @@ async def resolve_reserved_skill(uid: str, action: dict) -> discord.Embed:
     if target_ch:
         embed.add_field(name="지정 대상", value=target_ch["name"], inline=True)
     if lines:
-        embed.add_field(name="판정", value=clip("\\n".join(lines)), inline=False)
+        embed.add_field(name="판정", value=clip("\n".join(lines)), inline=False)
     if found["keyword_defs"]:
-        embed.add_field(name="키워드", value=clip("\\n".join(f"**{k}**: {v}" for k, v in found["keyword_defs"].items())), inline=False)
+        embed.add_field(name="키워드", value=clip("\n".join(f"**{k}**: {v}" for k, v in found["keyword_defs"].items())), inline=False)
     if found["notes"]:
-        embed.add_field(name="메모", value=clip("\\n".join(f"• {n}" for n in found["notes"])), inline=False)
+        embed.add_field(name="메모", value=clip("\n".join(f"• {n}" for n in found["notes"])), inline=False)
     return embed, touched
 
 
@@ -1270,7 +1270,7 @@ async def progress_turn(interaction: discord.Interaction):
 
     summary = discord.Embed(
         title=f"{battle['round'] - 1}턴 처리 완료",
-        description="\\n".join(f"• {CHARACTERS[uid]['name']}: 다음 코스트 {cost}" for uid, cost in next_costs.items()),
+        description="\n".join(f"• {CHARACTERS[uid]['name']}: 다음 코스트 {cost}" for uid, cost in next_costs.items()),
         color=discord.Color.dark_green(),
     )
     await interaction.followup.send(embed=summary)
