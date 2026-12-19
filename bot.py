@@ -292,6 +292,7 @@ def parse_skill(text: str) -> dict:
         "multiplier": multiplier,
         "keyword_defs": keyword_defs,
         "stat_effects": stat_effects,
+        "no_clash": any(n in ("합 불가", "상대의 합을 무시하고 발동") for n in notes),
         "notes": notes,
     }
 
@@ -319,18 +320,73 @@ def chance_hit(percent: float) -> bool:
     return random.random() * 100 < percent
 
 
-def roll_skill(skill: dict, mentality: int):
-    """스킬을 0+NdV 로 굴립니다. (N = 코인 = 주사위 개수, V = 코인값 = 주사위 위력)
-    주사위마다 (50 + 정신력)% 확률로 최댓값 V, 아니면 0~V-1. 기존 /roll 과 같은 규칙입니다."""
+def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None):
+    """위력 코인을 굴립니다. 정신력은 최댓값 출현 확률에 반영합니다.
+    마비는 보유 스택 수만큼 위력 코인을 누락시키고, 누락된 수만큼 소모합니다."""
     rate = max(0, min(100, 50 + mentality))
     power = skill["value"]
-    results = []
-    for _ in range(skill["coins"]):
+    omitted = min(int((statuses or {}).get("마비", 0)), skill["coins"])
+    if statuses is not None and omitted:
+        remaining = int(statuses.get("마비", 0)) - omitted
+        if remaining > 0:
+            statuses["마비"] = remaining
+        else:
+            statuses.pop("마비", None)
+    results = [0] * omitted
+    for _ in range(skill["coins"] - omitted):
         if random.random() < rate / 100:
             results.append(power)
         else:
             results.append(random.randint(0, power - 1))
-    return results, rate
+    return results, rate, omitted
+
+
+def roll_clash(mentality: int) -> tuple[list[int], int]:
+    """합 판정: 정신력을 적용한 6d1. 각 주사위는 0 또는 1."""
+    rate = max(0, min(100, 50 + mentality))
+    rolls = [1 if chance_hit(rate) else 0 for _ in range(6)]
+    return rolls, rate
+
+
+def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: dict) -> int:
+    """피해 공식의 단일 진입점. 현재는 최종 위력만큼 피해를 줍니다."""
+    return max(0, int(final_power))
+
+
+def apply_turn_boundary_effects(uid: str) -> list[str]:
+    """양 팀의 행동이 모두 끝난 턴 경계에서 보유 키워드 효과를 처리합니다."""
+    ch = CHARACTERS[uid]
+    statuses = ch.setdefault("statuses", {})
+    lines = []
+    for keyword, stacks in list(statuses.items()):
+        stacks = max(0, int(stacks))
+        if stacks <= 0:
+            statuses.pop(keyword, None)
+            continue
+        if keyword == "화상":
+            damage = stacks
+            ch["hp"] -= damage
+            lines.append(f"화상 {stacks}스택: 체력 -{damage}")
+        elif keyword == "공포":
+            change = -3 * stacks
+            ch["mentality"] += change
+            lines.append(f"공포 {stacks}스택: 정신력 {change}")
+        elif keyword == "오감":
+            change = 5 * stacks
+            ch["mentality"] += change
+            lines.append(f"오감 {stacks}스택: 정신력 +{change}")
+        elif keyword == "회전":
+            triggered = sum(1 for _ in range(stacks) if chance_hit(30))
+            if triggered:
+                change = -5 * triggered
+                ch["mentality"] += change
+                lines.append(f"회전: 정신력 {change} ({triggered}회 발동)")
+        elif keyword == "수해":
+            healed = sum(1 for _ in range(stacks) if chance_hit(50)) * 3
+            if healed:
+                ch["hp"] += healed
+                lines.append(f"수해: 체력 +{healed}")
+    return lines
 
 
 def load_skills() -> dict:
@@ -1145,67 +1201,124 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
     ))
 
 
-async def resolve_reserved_skill(uid: str, action: dict) -> discord.Embed:
+async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[discord.Embed, set[str]]:
     ch = CHARACTERS[uid]
     found = load_skills()[action["skill"]]
     target_uid = action.get("target_uid")
     target_ch = CHARACTERS.get(target_uid) if target_uid else None
+    player_team = set(battle["players"])
+    enemy_team = set(battle["enemies"])
+    defender_team = enemy_team if uid in player_team else player_team
+    is_opponent = bool(target_uid and target_uid in defender_team and target_ch is not None)
 
-    results, rate = roll_skill(found, ch["mentality"])
+    lines = []
+    touched = {uid}
+    clash_data = None
+    clash_won = True
+
+    # 공격 대상이 적 팀에 지정된 경우에만 합을 진행합니다.
+    # 대상이 스킬을 예약하지 않았더라도 대상은 자신의 정신력으로 6d1을 굴립니다.
+    if is_opponent and not found.get("no_clash", False):
+        attack_clash, attack_rate = roll_clash(ch["mentality"])
+        defend_clash, defend_rate = roll_clash(target_ch["mentality"])
+        attack_sum, defend_sum = sum(attack_clash), sum(defend_clash)
+        clash_won = attack_sum > defend_sum
+        clash_data = {
+            "attack": attack_clash, "defend": defend_clash,
+            "attack_rate": attack_rate, "defend_rate": defend_rate,
+            "attack_sum": attack_sum, "defend_sum": defend_sum,
+        }
+        lines.append(
+            f"합 판정: {ch['name']} {' + '.join(map(str, attack_clash))} = {attack_sum} "
+            f"대 {target_ch['name']} {' + '.join(map(str, defend_clash))} = {defend_sum}"
+        )
+        lines.append("합 승리 — 스킬 발동" if clash_won else "합 패배 — 스킬 발동 실패")
+        touched.add(target_uid)
+
+    if clash_won:
+        results, rate, omitted = roll_skill(found, ch["mentality"], ch["statuses"])
+    else:
+        rate = max(0, min(100, 50 + ch["mentality"]))
+        results, omitted = [], 0
+    if omitted:
+        lines.append(f"마비로 위력 코인 {omitted}개 누락")
     total = sum(results)
     final_total = total
-    lines = []
-    mult = found["multiplier"]
-    if mult:
-        if chance_hit(mult["chance"]):
-            final_total = int(total * mult["mult"])
-            lines.append(f"✅ 딜 {mult['mult']:g}배 ({mult['chance']:g}%) : {total} → {final_total}")
-        else:
-            lines.append(f"❌ 딜 {mult['mult']:g}배 ({mult['chance']:g}%) 실패")
 
-    touched = {uid}
-    for eff in found["effects"]:
-        kw, pct = eff["keyword"], eff["chance"]
-        if not chance_hit(pct):
-            lines.append(f"❌ {kw} 부여 ({pct:g}%) 실패")
-            continue
-        if eff["target"] == "본인":
-            who_ch, where = ch, "본인에게 적용"
-        elif target_ch is not None:
-            who_ch, where = target_ch, f"{target_ch['name']}에게 적용"
-            touched.add(target_uid)
-        else:
-            who_ch, where = None, "상대 대상 미지정"
-        if who_ch is not None:
-            who_ch["statuses"][kw] = who_ch["statuses"].get(kw, 0) + 1
-        lines.append(f"✅ {kw} 부여 ({pct:g}%) — {where}")
+    if clash_won:
+        mult = found["multiplier"]
+        if mult:
+            if chance_hit(mult["chance"]):
+                final_total = int(total * mult["mult"])
+                lines.append(f"딜 {mult['mult']:g}배 발동 ({mult['chance']:g}%): {total} → {final_total}")
+            else:
+                lines.append(f"딜 {mult['mult']:g}배 실패 ({mult['chance']:g}%)")
 
-    for effect in found["stat_effects"]:
-        ch[effect["stat"]] += effect["amount"]
-        lines.append(f"{effect['label']} {effect['amount']:+d} → `{ch[effect['stat']]}`")
+        # 현재 피해량은 최종 위력 합산값입니다. 향후 공식 변경은 calculate_damage만 수정합니다.
+        if is_opponent and found["coins"]:
+            damage = calculate_damage(final_total, ch, target_ch, found)
+            target_ch["hp"] -= damage
+            lines.append(f"{target_ch['name']} 피해: {damage} (체력 {target_ch['hp']})")
+
+        # 적중 이후 키워드 부여
+        for eff in found["effects"]:
+            kw, pct = eff["keyword"], eff["chance"]
+            if not chance_hit(pct):
+                lines.append(f"{kw} 부여 실패 ({pct:g}%)")
+                continue
+            if eff["target"] == "본인":
+                who_ch, where = ch, "자신"
+            elif target_ch is not None and is_opponent:
+                who_ch, where = target_ch, target_ch["name"]
+            else:
+                who_ch, where = None, "대상 미지정"
+            if who_ch is not None:
+                who_ch.setdefault("statuses", {})[kw] = who_ch["statuses"].get(kw, 0) + 1
+                touched.add(uid if who_ch is ch else target_uid)
+            lines.append(f"{kw} 부여 성공 — {where}")
+
+        # 스탯 효과는 스킬 발동에 성공했을 때만 적용합니다.
+        for effect in found["stat_effects"]:
+            ch[effect["stat"]] += effect["amount"]
+            lines.append(f"{effect['label']} {effect['amount']:+d} → {ch[effect['stat']]}")
+    else:
+        final_total = 0
 
     embed = discord.Embed(
         title=f"{ch['name']} — {found['name']}",
-        description=f"# {final_total}" if found["coins"] else "### 효과 발동",
-        color=discord.Color.orange(),
+        description=f"# 최종 위력 {final_total}" if found["coins"] else "### 효과 발동",
+        color=discord.Color.orange() if clash_won else discord.Color.dark_grey(),
     )
+    if clash_data:
+        cd = clash_data
+        embed.add_field(
+            name="합 판정 (6d1)",
+            value=(
+                f"**{ch['name']}**: {' + '.join(map(str, cd['attack']))} = {cd['attack_sum']} "
+                f"(최댓값 확률 {cd['attack_rate']}%)\n"
+                f"**{target_ch['name']}**: {' + '.join(map(str, cd['defend']))} = {cd['defend_sum']} "
+                f"(최댓값 확률 {cd['defend_rate']}%)"
+            ),
+            inline=False,
+        )
     if found["coins"]:
-        embed.add_field(name="주사위 공식", value=f"`0+{found['coins']}d{found['value']}`", inline=True)
-        embed.add_field(name="정신력", value=f"`{ch['mentality']:+d}`", inline=True)
-        embed.add_field(name="최댓값 출현 확률", value=f"`{rate}%`", inline=True)
-        embed.add_field(name="개별 주사위", value=" · ".join(f"**{r}**" if r == found["value"] else str(r) for r in results), inline=False)
-        embed.add_field(name="계산식", value=f"`0 + {' + '.join(map(str, results))} = {total}`", inline=False)
+        embed.add_field(name="위력 코인", value=f"{found['coins']}코인 / 코인값 +{found['value']}", inline=True)
+        embed.add_field(name="정신력", value=f"{ch['mentality']:+d}", inline=True)
+        embed.add_field(name="최댓값 출현 확률", value=f"{rate}%", inline=True)
+        embed.add_field(name="개별 주사위", value=" · ".join(map(str, results)) if results else "합 패배로 발동하지 않음", inline=False)
+        if clash_won:
+            embed.add_field(name="최종 위력", value=f"{total}" + (f" → {final_total}" if final_total != total else ""), inline=True)
     if found["props"]:
         embed.add_field(name="성질", value=" / ".join(found["props"]), inline=True)
     embed.add_field(name="코스트", value=f"-{found['cost']} → 남은 코스트 {ch['cost']}", inline=True)
     if target_ch:
         embed.add_field(name="지정 대상", value=target_ch["name"], inline=True)
     if lines:
-        embed.add_field(name="판정", value=clip("\n".join(lines)), inline=False)
+        embed.add_field(name="처리 결과", value=clip("\n".join(lines)), inline=False)
     if found["keyword_defs"]:
-        embed.add_field(name="키워드", value=clip("\n".join(f"**{k}**: {v}" for k, v in found["keyword_defs"].items())), inline=False)
+        embed.add_field(name="키워드 설명", value=clip("\n".join(f"**{k}**: {v}" for k, v in found["keyword_defs"].items())), inline=False)
     if found["notes"]:
-        embed.add_field(name="메모", value=clip("\n".join(f"• {n}" for n in found["notes"])), inline=False)
+        embed.add_field(name="추가 조건", value=clip("\n".join(f"• {n}" for n in found["notes"])), inline=False)
     return embed, touched
 
 
@@ -1251,9 +1364,17 @@ async def progress_turn(interaction: discord.Interaction):
     output = []
     touched = set()
     for uid, action in actions:
-        embed, changed = await resolve_reserved_skill(uid, action)
+        embed, changed = await resolve_reserved_skill(uid, action, battle)
         touched.update(changed)
         output.append(embed)
+    # 모든 예약 행동이 끝난 뒤, 턴 경계 효과를 양 팀 전체에 처리합니다.
+    boundary_lines = []
+    for participant_uid in players + enemies:
+        effects = apply_turn_boundary_effects(participant_uid)
+        if effects:
+            touched.add(participant_uid)
+            boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: " + " / ".join(effects))
+
     save_characters()
     for uid in touched:
         await refresh_sheet(uid)
@@ -1273,6 +1394,8 @@ async def progress_turn(interaction: discord.Interaction):
         description="\n".join(f"• {CHARACTERS[uid]['name']}: 다음 코스트 {cost}" for uid, cost in next_costs.items()),
         color=discord.Color.dark_green(),
     )
+    if boundary_lines:
+        summary.add_field(name="턴 경계 키워드 효과", value=clip("\n".join(boundary_lines)), inline=False)
     for start in range(0, len(output), 10):
         await interaction.followup.send(embeds=output[start:start + 10])
     await interaction.followup.send(embed=summary)
@@ -1380,7 +1503,7 @@ async def use_skill(
     ch["cost"] -= found["cost"]
 
     # --- 주사위 (0+NdV) ---
-    results, rate = roll_skill(found, ch["mentality"])
+    results, rate, _omitted = roll_skill(found, ch["mentality"], ch["statuses"])
     total = sum(results)
     final_total = total
     lines = []   # 판정 결과 줄
