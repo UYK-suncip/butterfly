@@ -23,6 +23,14 @@ BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 CHAR_FILE = DATA_DIR / "characters.json"     # 사용자 ID -> 캐릭터 정보
 EQUIP_FILE = DATA_DIR / "equipment.json"     # 무기/방어구/아티팩트 목록 (직접 수정 가능)
+SKILL_FILE = DATA_DIR / "skills.json"        # 스킬 목록 (직접 수정 가능)
+
+# 스킬 한 줄 = "이름: N코인 / 코인값 +V 합산값 [효과...] [코스트]"
+DEFAULT_SKILLS = {
+    "skills": [
+        "주먹질: 3코인 / 코인값 +1 합산값 [3]",
+    ]
+}
 
 DEFAULT_EQUIPMENT = {
     "weapons": [
@@ -60,9 +68,14 @@ def _atomic_write(path: Path, data) -> None:
 def load_characters() -> dict:
     if CHAR_FILE.exists():
         try:
-            return json.loads(CHAR_FILE.read_text(encoding="utf-8"))
+            data = json.loads(CHAR_FILE.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             print("characters.json 이 손상되어 빈 데이터로 시작합니다.")
+            return {}
+        # 이전 버전(스킬 전체를 저장) -> 스킬 이름 목록으로 변환
+        for ch in data.values():
+            ch["skills"] = [s["name"] if isinstance(s, dict) else s for s in ch.get("skills", [])]
+        return data
     return {}
 
 
@@ -135,10 +148,11 @@ def parse_skill(text: str) -> dict:
         cost = int(brackets.pop())
     notes = [b for b in brackets if b]
 
-    if not 1 <= coins <= 100:
-        raise ValueError("코인 개수는 1~100개여야 합니다.")
-    if not -100000 <= value <= 100000:
-        raise ValueError("코인값은 -100000~100000 사이여야 합니다.")
+    # N코인 / 코인값 +V  ->  0+VdN  (주사위 V개, 각 최댓값 N)
+    if not 1 <= coins <= 1000:
+        raise ValueError("코인(주사위 최댓값)은 1~1000이어야 합니다.")
+    if not 1 <= value <= 100:
+        raise ValueError("코인값(주사위 개수)은 1~100이어야 합니다.")
 
     return {
         "name": name.strip(),
@@ -152,14 +166,38 @@ def parse_skill(text: str) -> dict:
 
 
 def roll_skill(skill: dict, mentality: int):
-    """코인 하나하나를 굴립니다. 앞면(확률 = 50 + 정신력 %)이면 코인값, 뒷면이면 0.
-    (기존 /roll 과 같은 확률 규칙을 사용합니다.)"""
+    """스킬을 0+VdN 으로 굴립니다. (V = 코인값, N = 코인 수)
+    주사위마다 (50 + 정신력)% 확률로 최댓값 N, 아니면 0~N-1. 기존 /roll 과 같은 규칙입니다."""
     rate = max(0, min(100, 50 + mentality))
-    results = [
-        skill["value"] if random.random() < rate / 100 else 0
-        for _ in range(skill["coins"])
-    ]
+    n = skill["coins"]
+    results = []
+    for _ in range(skill["value"]):
+        if random.random() < rate / 100:
+            results.append(n)
+        else:
+            results.append(random.randint(0, n - 1))
     return results, rate
+
+
+def load_skills() -> dict:
+    """skills.json -> {스킬 이름: 파싱된 스킬}. 호출할 때마다 읽으므로 봇을 끄지 않고 수정 가능."""
+    if not SKILL_FILE.exists():
+        _atomic_write(SKILL_FILE, DEFAULT_SKILLS)
+    try:
+        lines = json.loads(SKILL_FILE.read_text(encoding="utf-8")).get("skills", [])
+    except json.JSONDecodeError:
+        print("skills.json 형식 오류 - 기본 목록을 사용합니다.")
+        lines = DEFAULT_SKILLS["skills"]
+
+    skills = {}
+    for line in lines:
+        try:
+            skill = parse_skill(str(line))
+        except ValueError as e:
+            print(f"skills.json 스킬 건너뜀: {line!r} ({e})")
+            continue
+        skills[skill["name"]] = skill
+    return skills
 
 
 # ==================================
@@ -207,9 +245,14 @@ def build_sheet_embed(uid: str) -> discord.Embed:
         value=clip("\n".join(f"• {s}" for s in ch["statuses"]) or "없음"),
         inline=False,
     )
+    catalog = load_skills()
+    skill_lines = [
+        f"• {catalog[n]['raw']}" if n in catalog else f"• {n} (skills.json 에 없음)"
+        for n in ch["skills"]
+    ]
     embed.add_field(
         name="스킬",
-        value=clip("\n".join(f"• {s['raw']}" for s in ch["skills"]) or "없음"),
+        value=clip("\n".join(skill_lines) or "없음"),
         inline=False,
     )
     embed.set_footer(text=f"사용자 ID: {uid}")
@@ -442,65 +485,52 @@ class StatsModal(discord.ui.Modal, title="수치 · 소지품 수정"):
         await refresh_sheet(self.uid)
 
 
-class SkillModal(discord.ui.Modal, title="스킬 추가"):
-    def __init__(self, uid: str):
-        super().__init__()
+class SkillSelect(discord.ui.Select):
+    """스킬 드롭다운 - 여러 개 선택 가능 (skills.json 기반)"""
+
+    def __init__(self, uid: str, row: int):
         self.uid = uid
-        self.text = discord.ui.TextInput(
-            label="한 줄에 스킬 하나",
-            style=discord.TextStyle.paragraph,
-            placeholder="주먹질: 3코인 / 코인값 +1 합산값 [3]",
-            max_length=2000,
-        )
-        self.add_item(self.text)
+        owned = set(CHARACTERS[uid]["skills"])
 
-    async def on_submit(self, interaction: discord.Interaction):
+        options = []
+        for name, sk in list(load_skills().items())[:25]:
+            body = sk["raw"].split(":", 1)[-1].strip() if ":" in sk["raw"] else sk["raw"]
+            options.append(
+                discord.SelectOption(
+                    label=name[:100],
+                    value=name[:100],
+                    description=body[:100] or None,
+                    default=name in owned,
+                )
+            )
+
+        if options:
+            super().__init__(
+                placeholder="스킬 선택 (여러 개 가능)",
+                min_values=0,
+                max_values=len(options),
+                options=options,
+                row=row,
+            )
+        else:
+            # 선택지가 비어 있으면 Discord 가 거부하므로 안내용 비활성 드롭다운
+            super().__init__(
+                placeholder="skills.json 에 스킬이 없습니다",
+                options=[discord.SelectOption(label="없음", value="__none__")],
+                disabled=True,
+                row=row,
+            )
+
+    async def callback(self, interaction: discord.Interaction):
         ch = CHARACTERS[self.uid]
-        added, errors = [], []
-
-        for line in self.text.value.splitlines():
-            if not line.strip():
-                continue
-            try:
-                skill = parse_skill(line)
-            except ValueError as e:
-                errors.append(f"`{line.strip()}` → {e}")
-                continue
-            # 같은 이름이면 덮어쓰기
-            ch["skills"] = [s for s in ch["skills"] if s["name"] != skill["name"]]
-            ch["skills"].append(skill)
-            added.append(skill["name"])
-
-        if added:
-            save_characters()
-
-        if errors and not added:
-            await reply_error(interaction, "스킬을 추가하지 못했습니다.\n" + "\n".join(errors))
-            return
-
+        shown = {o.value for o in self.options}
+        # 드롭다운에 보이지 않는(25개 초과) 기존 스킬은 그대로 유지
+        keep = [n for n in ch["skills"] if n not in shown]
+        ch["skills"] = keep + list(self.values)
+        save_characters()
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid), view=ManageView(self.uid)
         )
-        if errors:
-            await interaction.followup.send("일부 줄은 건너뛰었습니다.\n" + "\n".join(errors), ephemeral=True)
-        await refresh_sheet(self.uid)
-
-
-class SkillDeleteSelect(discord.ui.Select):
-    def __init__(self, uid: str):
-        self.uid = uid
-        skills = CHARACTERS[uid]["skills"][:25]
-        super().__init__(
-            placeholder="삭제할 스킬 선택",
-            options=[discord.SelectOption(label=s["name"][:100], value=s["name"][:100]) for s in skills],
-        )
-
-    async def callback(self, interaction: discord.Interaction):
-        target = self.values[0]
-        ch = CHARACTERS[self.uid]
-        ch["skills"] = [s for s in ch["skills"] if s["name"][:100] != target]
-        save_characters()
-        await interaction.response.edit_message(content=f"스킬 `{target}` 을(를) 삭제했습니다.", view=None)
         await refresh_sheet(self.uid)
 
 
@@ -508,25 +538,13 @@ class ManageView(discord.ui.View):
     def __init__(self, uid: str):
         super().__init__(timeout=900)
         self.uid = uid
-        for row, slot in enumerate(EQUIP_SLOTS):
+        for row, slot in enumerate(EQUIP_SLOTS):     # 행 0~2: 무기 / 방어구 / 아티팩트
             self.add_item(EquipSelect(uid, slot, row))
+        self.add_item(SkillSelect(uid, row=3))        # 행 3: 스킬
 
-    @discord.ui.button(label="수치 · 소지품 수정", style=discord.ButtonStyle.primary, row=3)
+    @discord.ui.button(label="수치 · 소지품 수정", style=discord.ButtonStyle.primary, row=4)
     async def edit_stats(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.send_modal(StatsModal(self.uid))
-
-    @discord.ui.button(label="스킬 추가", style=discord.ButtonStyle.success, row=3)
-    async def add_skill(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_modal(SkillModal(self.uid))
-
-    @discord.ui.button(label="스킬 삭제", style=discord.ButtonStyle.danger, row=3)
-    async def del_skill(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not CHARACTERS[self.uid]["skills"]:
-            await interaction.response.send_message("삭제할 스킬이 없습니다.", ephemeral=True)
-            return
-        view = discord.ui.View(timeout=300)
-        view.add_item(SkillDeleteSelect(self.uid))
-        await interaction.response.send_message("삭제할 스킬을 선택하세요.", view=view, ephemeral=True)
 
 
 # ==================================
@@ -596,13 +614,13 @@ async def skill_autocomplete(interaction: discord.Interaction, current: str):
     if not ch:
         return []
     return [
-        app_commands.Choice(name=s["name"][:100], value=s["name"][:100])
-        for s in ch["skills"]
-        if current.lower() in s["name"].lower()
+        app_commands.Choice(name=n[:100], value=n[:100])
+        for n in ch["skills"]
+        if current.lower() in n.lower()
     ][:25]
 
 
-@bot.tree.command(name="스킬사용", description="등록된 스킬을 사용합니다. (코스트 차감)")
+@bot.tree.command(name="스킬사용", description="보유한 스킬을 사용합니다. (코스트 차감)")
 @app_commands.describe(skill="사용할 스킬", user="사용자 (생략 시 본인)")
 @app_commands.autocomplete(skill=skill_autocomplete)
 async def use_skill(interaction: discord.Interaction, skill: str, user: Optional[discord.User] = None):
@@ -615,9 +633,12 @@ async def use_skill(interaction: discord.Interaction, skill: str, user: Optional
         await reply_error(interaction, "본인 캐릭터이거나 서버 관리 권한이 있어야 합니다.")
         return
 
-    found = next((s for s in ch["skills"] if s["name"] == skill), None)
+    if skill not in ch["skills"]:
+        await reply_error(interaction, f"`{skill}` 스킬을 보유하고 있지 않습니다. `/캐릭터관리` 에서 선택하세요.")
+        return
+    found = load_skills().get(skill)
     if not found:
-        await reply_error(interaction, f"`{skill}` 스킬이 없습니다.")
+        await reply_error(interaction, f"`{skill}` 스킬이 skills.json 에 없습니다.")
         return
     if ch["cost"] < found["cost"]:
         await reply_error(
@@ -636,15 +657,19 @@ async def use_skill(interaction: discord.Interaction, skill: str, user: Optional
         description=f"# {total}",
         color=discord.Color.orange(),
     )
-    embed.add_field(name="코인", value=f"`{found['coins']}코인 / 코인값 {found['value']:+d}`", inline=True)
-    embed.add_field(name="정신력", value=f"`{ch['mentality']:+d}`", inline=True)
-    embed.add_field(name="앞면 확률", value=f"`{rate}%`", inline=True)
     embed.add_field(
-        name="개별 코인",
-        value=" · ".join(f"**{r}**" if r else str(r) for r in results),
+        name="주사위 공식",
+        value=f"`0+{found['value']}d{found['coins']}` ({found['coins']}코인 / 코인값 +{found['value']})",
+        inline=True,
+    )
+    embed.add_field(name="정신력", value=f"`{ch['mentality']:+d}`", inline=True)
+    embed.add_field(name="최댓값 출현 확률", value=f"`{rate}%`", inline=True)
+    embed.add_field(
+        name="개별 주사위",
+        value=" · ".join(f"**{r}**" if r == found["coins"] else str(r) for r in results),
         inline=False,
     )
-    embed.add_field(name="계산식", value=f"`{' + '.join(map(str, results))} = {total}`", inline=False)
+    embed.add_field(name="계산식", value=f"`0 + {' + '.join(map(str, results))} = {total}`", inline=False)
     embed.add_field(
         name="코스트",
         value=f"`-{found['cost']}` → 남은 코스트 `{ch['cost']}`",
