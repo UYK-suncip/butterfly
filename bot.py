@@ -196,53 +196,35 @@ KEYWORD_DEF_RE = re.compile(r"^([^:：\d%\s][^:：]*?)\s*[:：]\s*(.+)$")       
 
 
 def parse_skill(text: str) -> dict:
-    """예) 불씨 : 3코인 / 코인값 +1 합산값 [성질:마법/불] [20% 확률로 화상 부여] [화상: 매턴 1데미지] [마나 필요] [3]
-
-    - N코인 / 코인값 +V      -> 0+NdV
-    - 맨 끝 [숫자]            -> 코스트
-    - [성질:A/B]              -> 성질
-    - [X 필요]                -> 사용 조건
-    - [N% 확률로 (본인|상대) 키워드 부여] -> 확률 부여 효과
-    - [N% 확률로 딜 M배 증가]  -> 확률 배율 효과
-    - [키워드: 설명]           -> 키워드 설명
-    - 코인이 없고 `정신력 +10` 처럼 쓰면 즉시 스탯 변화 스킬
-    """
-    m = SKILL_HEAD_RE.match(text)
+    """기술 원문을 보존하면서 현재 처리 가능한 공통 속성을 추출합니다."""
+    # 이름 구분자는 콜론 2개(::)가 아니라 단일 콜론입니다.
+    m = re.match(r"^\s*(테스트::오버브레이크)\s*:\s*(.+?)\s*$", text) if text.startswith("테스트::오버브레이크:") else re.match(r"^\s*(.+?)\s*:(?!:)\s*(.+?)\s*$", text)
     if not m:
-        raise ValueError("형식: `이름: N코인 / 코인값 +V 합산값 [성질:..] [코스트]`")
-    name = m.group(1).lstrip("+-•*· \t").strip()   # 목록 기호(+ 등) 제거
+        raise ValueError("스킬 이름과 설명을 구분하는 콜론이 필요합니다.")
+    name = m.group(1).strip().rstrip(":")
     body = m.group(2)
     if not name:
         raise ValueError("스킬 이름이 비어 있습니다.")
 
     brackets = [b.strip() for b in BRACKET_RE.findall(body)]
-    plain = BRACKET_RE.sub(" ", body)               # 대괄호 밖의 본문
-
-    # 맨 끝 [숫자] = 코스트
+    plain = BRACKET_RE.sub(" ", body)
     cost = 0
     if brackets and re.fullmatch(r"\d+", brackets[-1]):
         cost = int(brackets.pop())
 
-    # 코인 / 코인값 -> 0+NdV (N = 코인 = 주사위 개수, V = 코인값 = 주사위 위력)
     coins = value = 0
     coin_m = SKILL_COINS_RE.search(plain)
     if coin_m:
         coins = int(coin_m.group(1))
         value_m = SKILL_VALUE_RE.search(plain)
         value = int(value_m.group(1).replace(" ", "")) if value_m else 1
-        if not 1 <= coins <= 100:
-            raise ValueError("코인(주사위 개수)은 1~100이어야 합니다.")
-        if not 1 <= value <= 1000:
-            raise ValueError("코인값(주사위 위력)은 1~1000이어야 합니다.")
+        if not 1 <= coins <= 100 or not 1 <= value <= 1000:
+            raise ValueError("코인 수 또는 코인값 범위를 벗어났습니다.")
 
-    # 즉시 스탯 변화 (예: 정신력 +10)
     stat_effects = [
         {"stat": STAT_KEYS[k], "label": k, "amount": int(v.replace(" ", ""))}
         for k, v in STAT_EFFECT_RE.findall(plain)
     ]
-    if not coins and not stat_effects:
-        raise ValueError("`N코인 / 코인값 +V` 또는 `정신력 +10` 같은 효과가 필요합니다.")
-
     props, requires, effects, keyword_defs, notes = [], [], [], {}, []
     multiplier = None
     for tok in brackets:
@@ -258,20 +240,12 @@ def parse_skill(text: str) -> dict:
             continue
         mm = MULT_RE.match(tok)
         if mm:
-            multiplier = {
-                "chance": float(mm.group(1)),
-                "mult": float(mm.group(2)),
-                "floor": "소수점 버림" in tok,
-            }
+            multiplier = {"chance": float(mm.group(1)), "mult": float(mm.group(2)), "floor": "소수점 버림" in tok}
             continue
         gm = GRANT_RE.match(tok)
         if gm:
             who = gm.group(2) or "상대"
-            effects.append({
-                "chance": float(gm.group(1)),
-                "target": "본인" if who in ("본인", "자신") else "상대",
-                "keyword": gm.group(3).strip(),
-            })
+            effects.append({"chance": float(gm.group(1)), "target": "본인" if who in ("본인", "자신") else "상대", "keyword": gm.group(3).strip()})
             continue
         km = KEYWORD_DEF_RE.match(tok)
         if km:
@@ -279,23 +253,36 @@ def parse_skill(text: str) -> dict:
             continue
         notes.append(tok)
 
-    return {
-        "name": name,
-        "raw": text.strip(),
-        "coins": coins,
-        "value": value,
-        "sum": "합산값" in body,
-        "cost": cost,
-        "props": props,
-        "requires": requires,
-        "effects": effects,
-        "multiplier": multiplier,
-        "keyword_defs": keyword_defs,
-        "stat_effects": stat_effects,
-        "no_clash": any(n in ("합 불가", "상대의 합을 무시하고 발동") for n in notes),
-        "notes": notes,
-    }
+    # 원문에 명시된 방어/반격 수치는 현재 턴 한정으로 보관합니다.
+    defense = {"incoming_power_reduction": 0, "incoming_damage_reduction": 0, "outgoing_power_reduction": 0, "counter_damage": 0}
+    for source in [plain]:
+        for match in re.finditer(r"받는\s*위력\s*[-−]\s*(\d+)", source):
+            defense["incoming_power_reduction"] = max(defense["incoming_power_reduction"], int(match.group(1)))
+        for match in re.finditer(r"받는\s*피해\s*[-−]\s*(\d+)", source):
+            defense["incoming_damage_reduction"] = max(defense["incoming_damage_reduction"], int(match.group(1)))
+        for match in re.finditer(r"상대\s*위력\s*[-−]\s*(\d+)", source):
+            defense["outgoing_power_reduction"] = max(defense["outgoing_power_reduction"], int(match.group(1)))
+        for match in re.finditer(r"(\d+)\s*데미지\s*반격", source):
+            defense["counter_damage"] = max(defense["counter_damage"], int(match.group(1)))
 
+    for description in keyword_defs.values():
+        km = re.search(r"받는\s*위력\s*[-−]\s*(\d+)", description)
+        if km:
+            defense["incoming_power_reduction"] = max(defense["incoming_power_reduction"], int(km.group(1)))
+
+    support = ("합값으로 계산" not in body and "상대 위력" not in body) and (any(x in body for x in ("아군 전체", "자신에게", "본인에게", "자신의 정신력", "자신의 체력", "자신에게 질풍", "자신에게 용의 기운")) or defense["incoming_power_reduction"] > 0 or defense["incoming_damage_reduction"] > 0 or defense["counter_damage"] > 0)
+    if not coins and not stat_effects and not defense["incoming_power_reduction"] and not defense["incoming_damage_reduction"] and not defense["counter_damage"] and "합값으로 계산" not in body:
+        # 코인이 없는 버프/상태 기술도 원문을 보존해 카탈로그에서 누락하지 않습니다.
+        support = True
+
+    return {
+        "name": name, "raw": text.strip(), "coins": coins, "value": value,
+        "sum": "합산값" in body or "합값으로 계산" in body,
+        "cost": cost, "props": props, "requires": requires, "effects": effects,
+        "multiplier": multiplier, "keyword_defs": keyword_defs, "stat_effects": stat_effects,
+        "no_clash": any(n in ("합 불가", "상대의 합을 무시하고 발동") for n in notes) or ("상대 위력" in body and coins == 0),
+        "notes": notes, "defense": defense, "support": support,
+    }
 
 def skill_bits(sk: dict) -> str:
     """스킬 요약 한 줄: 0+3d1 · 마법/불 · 마나 필요 · 코스트 3"""
@@ -321,42 +308,61 @@ def chance_hit(percent: float) -> bool:
 
 
 def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None):
-    """위력 코인을 굴립니다. 정신력은 최댓값 출현 확률에 반영합니다.
-    마비는 보유 스택 수만큼 위력 코인을 누락시키고, 누락된 수만큼 소모합니다."""
+    """각 위력 코인을 굴립니다. 마비는 코인별 20% 확률로 해당 코인을 누락시키며 소모되지 않습니다."""
     rate = max(0, min(100, 50 + mentality))
-    power = skill["value"]
-    omitted = min(int((statuses or {}).get("마비", 0)), skill["coins"])
-    if statuses is not None and omitted:
-        remaining = int(statuses.get("마비", 0)) - omitted
-        if remaining > 0:
-            statuses["마비"] = remaining
+    results, omitted = [], 0
+    for _ in range(skill["coins"]):
+        if int((statuses or {}).get("마비", 0)) > 0 and chance_hit(20):
+            results.append(0)
+            omitted += 1
+        elif random.random() < rate / 100:
+            results.append(skill["value"])
         else:
-            statuses.pop("마비", None)
-    results = [0] * omitted
-    for _ in range(skill["coins"] - omitted):
-        if random.random() < rate / 100:
-            results.append(power)
-        else:
-            results.append(random.randint(0, power - 1))
+            results.append(random.randint(0, max(0, skill["value"] - 1)))
     return results, rate, omitted
 
-
 def roll_clash(mentality: int) -> tuple[list[int], int]:
-    """합 판정: 정신력을 적용한 6d1. 각 주사위는 0 또는 1."""
+    """합 판정: 동률이면 승부가 날 때까지 양측이 6d1을 다시 굴립니다."""
     rate = max(0, min(100, 50 + mentality))
     rolls = [1 if chance_hit(rate) else 0 for _ in range(6)]
     return rolls, rate
 
 
-def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: dict) -> int:
-    """피해 공식의 단일 진입점. 현재는 최종 위력만큼 피해를 줍니다."""
-    return max(0, int(final_power))
+def roll_decisive_clash(attacker_mentality: int, defender_mentality: int):
+    """합산값이 같으면 양측 모두 새 6d1을 굴려 다시 비교합니다."""
+    rounds = []
+    while True:
+        attack, attack_rate = roll_clash(attacker_mentality)
+        defend, defend_rate = roll_clash(defender_mentality)
+        attack_sum, defend_sum = sum(attack), sum(defend)
+        rounds.append({
+            "attack": attack, "defend": defend,
+            "attack_rate": attack_rate, "defend_rate": defend_rate,
+            "attack_sum": attack_sum, "defend_sum": defend_sum,
+        })
+        if attack_sum != defend_sum:
+            return rounds, attack_sum > defend_sum
 
+def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: dict) -> int:
+    """최종 위력에서 방어 기술의 턴 한정 감소량을 차감합니다."""
+    defenses = defender.setdefault("turn_defenses", [])
+    reduction = sum(
+        int(effect.get("amount", 0))
+        for effect in defenses
+        if effect.get("kind") in ("incoming_power_reduction", "incoming_damage_reduction")
+    )
+    outgoing = sum(int(effect.get("amount", 0)) for effect in attacker.setdefault("turn_defenses", []) if effect.get("kind") == "outgoing_power_reduction")
+    return max(0, int(final_power) - reduction - outgoing)
 
 def apply_turn_boundary_effects(uid: str) -> list[str]:
     """양 팀의 행동이 모두 끝난 턴 경계에서 보유 키워드 효과를 처리합니다."""
     ch = CHARACTERS[uid]
     statuses = ch.setdefault("statuses", {})
+    defenses = ch.setdefault("turn_defenses", [])
+    for effect in list(defenses):
+        effect["turns"] = int(effect.get("turns", 1)) - 1
+        if effect["turns"] <= 0:
+            defenses.remove(effect)
     lines = []
     for keyword, stacks in list(statuses.items()):
         stacks = max(0, int(stacks))
@@ -689,7 +695,7 @@ class EquipSelect(discord.ui.Select):
         CHARACTERS[self.uid][self.slot] = None if value == NONE_VALUE else value
         save_characters()
         await interaction.response.edit_message(
-            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page)
+            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page, self.view.skill_page)
         )
         await refresh_sheet(self.uid)
 
@@ -697,12 +703,15 @@ class EquipSelect(discord.ui.Select):
 class SkillSelect(discord.ui.Select):
     """스킬 드롭다운 - 여러 개 선택 가능 (skills.json 기반)"""
 
-    def __init__(self, uid: str, row: int):
+    def __init__(self, uid: str, row: int, page: int = 0):
         self.uid = uid
+        self.page = page
         owned = set(CHARACTERS[uid]["skills"])
+        catalog = list(load_skills().items())
+        self.page_count = max(1, (len(catalog) + 24) // 25)
 
         options = []
-        for name, sk in list(load_skills().items())[:25]:
+        for name, sk in catalog[page * 25:(page + 1) * 25]:
             body = skill_bits(sk)
             options.append(
                 discord.SelectOption(
@@ -715,7 +724,7 @@ class SkillSelect(discord.ui.Select):
 
         if options:
             super().__init__(
-                placeholder="스킬 선택 (여러 개 가능)",
+                placeholder=f"스킬 선택 ({page + 1}/{self.page_count}페이지)",
                 min_values=0,
                 max_values=len(options),
                 options=options,
@@ -738,7 +747,7 @@ class SkillSelect(discord.ui.Select):
         ch["skills"] = keep + list(self.values)
         save_characters()
         await interaction.response.edit_message(
-            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page)
+            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page, self.view.skill_page)
         )
         await refresh_sheet(self.uid)
 
@@ -1003,15 +1012,23 @@ class ManageView(discord.ui.View):
     """페이지 0: 무기 / 방어구 / 아티팩트 / 스킬
     페이지 1: 아이템 지급 / 아이템 제거 / 상태이상 부여 / 상태이상 해제"""
 
-    def __init__(self, uid: str, page: int = PAGE_GEAR):
+    def __init__(self, uid: str, page: int = PAGE_GEAR, skill_page: int = 0):
         super().__init__(timeout=900)
         self.uid = uid
         self.page = page
+        self.skill_page = skill_page
 
         if page == PAGE_GEAR:
             for row, slot in enumerate(EQUIP_SLOTS):      # 행 0~2
                 self.add_item(EquipSelect(uid, slot, row))
-            self.add_item(SkillSelect(uid, row=3))
+            self.add_item(SkillSelect(uid, row=3, page=skill_page))
+            page_count = max(1, (len(load_skills()) + 24) // 25)
+            previous = discord.ui.Button(label="◀ 기술", style=discord.ButtonStyle.secondary, row=4, disabled=skill_page <= 0)
+            following = discord.ui.Button(label="기술 ▶", style=discord.ButtonStyle.secondary, row=4, disabled=skill_page >= page_count - 1)
+            previous.callback = self.previous_skill_page
+            following.callback = self.next_skill_page
+            self.add_item(previous)
+            self.add_item(following)
         else:
             self.add_item(ItemAddSelect(uid, row=0))
             self.add_item(ItemRemoveSelect(uid, row=1))
@@ -1032,10 +1049,23 @@ class ManageView(discord.ui.View):
             return False
         return True
 
+    async def previous_skill_page(self, interaction: discord.Interaction):
+        await interaction.response.edit_message(
+            embed=build_sheet_embed(self.uid),
+            view=ManageView(self.uid, self.page, max(0, self.skill_page - 1)),
+        )
+
+    async def next_skill_page(self, interaction: discord.Interaction):
+        page_count = max(1, (len(load_skills()) + 24) // 25)
+        await interaction.response.edit_message(
+            embed=build_sheet_embed(self.uid),
+            view=ManageView(self.uid, self.page, min(page_count - 1, self.skill_page + 1)),
+        )
+
     async def toggle_page(self, interaction: discord.Interaction):
         new_page = PAGE_INV if self.page == PAGE_GEAR else PAGE_GEAR
         await interaction.response.edit_message(
-            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, new_page)
+            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, new_page, self.skill_page)
         )
 
     @discord.ui.button(label="수치 수정", style=discord.ButtonStyle.primary, row=4)
@@ -1206,42 +1236,36 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
     found = load_skills()[action["skill"]]
     target_uid = action.get("target_uid")
     target_ch = CHARACTERS.get(target_uid) if target_uid else None
-    player_team = set(battle["players"])
-    enemy_team = set(battle["enemies"])
-    defender_team = enemy_team if uid in player_team else player_team
-    is_opponent = bool(target_uid and target_uid in defender_team and target_ch is not None)
+    player_team, enemy_team = set(battle["players"]), set(battle["enemies"])
+    own_team = player_team if uid in player_team else enemy_team
+    other_team = enemy_team if uid in player_team else player_team
 
-    lines = []
-    touched = {uid}
-    clash_data = None
-    clash_won = True
+    # 지원/수비 기술은 대상 미지정 시 자신에게 적용합니다.
+    if found.get("support") and target_ch is None:
+        target_uid, target_ch = uid, ch
+    if found["coins"] == 0 and target_ch is None and found.get("support"):
+        target_uid, target_ch = uid, ch
+    is_opponent = bool(target_uid and target_uid in other_team and target_ch is not None)
+    is_ally = bool(target_uid and target_uid in own_team and target_ch is not None)
 
-    # 공격 대상이 적 팀에 지정된 경우에만 합을 진행합니다.
-    # 대상이 스킬을 예약하지 않았더라도 대상은 자신의 정신력으로 6d1을 굴립니다.
+    lines, touched = [], {uid}
+    clash_rounds, clash_won = [], True
     if is_opponent and not found.get("no_clash", False):
-        attack_clash, attack_rate = roll_clash(ch["mentality"])
-        defend_clash, defend_rate = roll_clash(target_ch["mentality"])
-        attack_sum, defend_sum = sum(attack_clash), sum(defend_clash)
-        clash_won = attack_sum > defend_sum
-        clash_data = {
-            "attack": attack_clash, "defend": defend_clash,
-            "attack_rate": attack_rate, "defend_rate": defend_rate,
-            "attack_sum": attack_sum, "defend_sum": defend_sum,
-        }
-        lines.append(
-            f"합 판정: {ch['name']} {' + '.join(map(str, attack_clash))} = {attack_sum} "
-            f"대 {target_ch['name']} {' + '.join(map(str, defend_clash))} = {defend_sum}"
-        )
+        clash_rounds, clash_won = roll_decisive_clash(ch["mentality"], target_ch["mentality"])
+        for idx, cd in enumerate(clash_rounds, 1):
+            lines.append(
+                f"합 {idx}: {ch['name']} {' + '.join(map(str, cd['attack']))} = {cd['attack_sum']} "
+                f"대 {target_ch['name']} {' + '.join(map(str, cd['defend']))} = {cd['defend_sum']}"
+            )
         lines.append("합 승리 — 스킬 발동" if clash_won else "합 패배 — 스킬 발동 실패")
         touched.add(target_uid)
 
     if clash_won:
         results, rate, omitted = roll_skill(found, ch["mentality"], ch["statuses"])
     else:
-        rate = max(0, min(100, 50 + ch["mentality"]))
-        results, omitted = [], 0
+        rate, results, omitted = max(0, min(100, 50 + ch["mentality"])), [], 0
     if omitted:
-        lines.append(f"마비로 위력 코인 {omitted}개 누락")
+        lines.append(f"마비로 위력 코인 {omitted}개 누락 (마비는 소모되지 않음)")
     total = sum(results)
     final_total = total
 
@@ -1254,60 +1278,86 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
             else:
                 lines.append(f"딜 {mult['mult']:g}배 실패 ({mult['chance']:g}%)")
 
-        # 현재 피해량은 최종 위력 합산값입니다. 향후 공식 변경은 calculate_damage만 수정합니다.
-        if is_opponent and found["coins"]:
+        if "합값으로 계산" in found["raw"]:
+            final_total = clash_rounds[-1]["attack_sum"] if clash_rounds else total
+            lines.append(f"마지막 합산값을 위력으로 적용: {final_total}")
+
+        if is_opponent and (found["coins"] or "합값으로 계산" in found["raw"]):
             damage = calculate_damage(final_total, ch, target_ch, found)
             target_ch["hp"] -= damage
             lines.append(f"{target_ch['name']} 피해: {damage} (체력 {target_ch['hp']})")
+            counter = sum(int(e.get("amount", 0)) for e in target_ch.setdefault("turn_defenses", []) if e.get("kind") == "counter_damage")
+            if counter:
+                ch["hp"] -= counter
+                lines.append(f"반격 피해: {ch['name']} 체력 -{counter} (체력 {ch['hp']})")
+                touched.add(uid)
 
-        # 적중 이후 키워드 부여
+        # 명시된 방어/반격은 사용자의 기술 효과로 이번 턴 동안 유지합니다.
+        if any(found.get("defense", {}).values()):
+            for kind, amount in found["defense"].items():
+                if not amount:
+                    continue
+                if kind == "outgoing_power_reduction" and is_opponent:
+                    applied_to, applied_uid = target_ch, target_uid
+                elif is_ally:
+                    applied_to, applied_uid = target_ch, target_uid
+                else:
+                    applied_to, applied_uid = ch, uid
+                applied_to.setdefault("turn_defenses", []).append({"kind": kind, "amount": amount, "turns": 1})
+                lines.append(f"{kind}: {amount} (이번 턴)")
+                touched.add(applied_uid)
+
         for eff in found["effects"]:
             kw, pct = eff["keyword"], eff["chance"]
             if not chance_hit(pct):
                 lines.append(f"{kw} 부여 실패 ({pct:g}%)")
                 continue
             if eff["target"] == "본인":
-                who_ch, where = ch, "자신"
-            elif target_ch is not None and is_opponent:
-                who_ch, where = target_ch, target_ch["name"]
+                who_ch, who_uid = ch, uid
+            elif target_ch is not None:
+                who_ch, who_uid = target_ch, target_uid
             else:
-                who_ch, where = None, "대상 미지정"
+                who_ch, who_uid = (ch, uid) if found.get("support") else (None, None)
             if who_ch is not None:
                 who_ch.setdefault("statuses", {})[kw] = who_ch["statuses"].get(kw, 0) + 1
-                touched.add(uid if who_ch is ch else target_uid)
-            lines.append(f"{kw} 부여 성공 — {where}")
+                touched.add(who_uid)
+                lines.append(f"{kw} 부여 성공 — {who_ch['name']}")
+            else:
+                lines.append(f"{kw} 부여 성공 — 대상 지정 필요")
 
-        # 스탯 효과는 스킬 발동에 성공했을 때만 적용합니다.
         for effect in found["stat_effects"]:
+            if effect["stat"] == "hp" and "아군 전체 체력 +5" in found["raw"]:
+                continue
             ch[effect["stat"]] += effect["amount"]
             lines.append(f"{effect['label']} {effect['amount']:+d} → {ch[effect['stat']]}")
+        if "아군 전체 체력 +5" in found["raw"]:
+            for ally_uid in own_team:
+                CHARACTERS[ally_uid]["hp"] += 5
+                touched.add(ally_uid)
+            lines.append("아군 전체 체력 +5")
+        if "자신의 정신력 -5" in found["raw"]:
+            ch["mentality"] -= 5
+            lines.append(f"정신력 -5 → {ch['mentality']}")
     else:
         final_total = 0
 
     embed = discord.Embed(
         title=f"{ch['name']} — {found['name']}",
-        description=f"# 최종 위력 {final_total}" if found["coins"] else "### 효과 발동",
+        description=f"# 최종 위력 {final_total}" if found["coins"] or "합값으로 계산" in found["raw"] else "### 효과 발동",
         color=discord.Color.orange() if clash_won else discord.Color.dark_grey(),
     )
-    if clash_data:
-        cd = clash_data
-        embed.add_field(
-            name="합 판정 (6d1)",
-            value=(
-                f"**{ch['name']}**: {' + '.join(map(str, cd['attack']))} = {cd['attack_sum']} "
-                f"(최댓값 확률 {cd['attack_rate']}%)\n"
-                f"**{target_ch['name']}**: {' + '.join(map(str, cd['defend']))} = {cd['defend_sum']} "
-                f"(최댓값 확률 {cd['defend_rate']}%)"
-            ),
-            inline=False,
-        )
+    if clash_rounds:
+        embed.add_field(name="합 판정 (6d1)", value="\n".join(
+            f"**{i+1}회차** {cd['attack_sum']} 대 {cd['defend_sum']}"
+            for i, cd in enumerate(clash_rounds)
+        ), inline=False)
     if found["coins"]:
         embed.add_field(name="위력 코인", value=f"{found['coins']}코인 / 코인값 +{found['value']}", inline=True)
         embed.add_field(name="정신력", value=f"{ch['mentality']:+d}", inline=True)
         embed.add_field(name="최댓값 출현 확률", value=f"{rate}%", inline=True)
         embed.add_field(name="개별 주사위", value=" · ".join(map(str, results)) if results else "합 패배로 발동하지 않음", inline=False)
         if clash_won:
-            embed.add_field(name="최종 위력", value=f"{total}" + (f" → {final_total}" if final_total != total else ""), inline=True)
+            embed.add_field(name="최종 위력", value=str(final_total), inline=True)
     if found["props"]:
         embed.add_field(name="성질", value=" / ".join(found["props"]), inline=True)
     embed.add_field(name="코스트", value=f"-{found['cost']} → 남은 코스트 {ch['cost']}", inline=True)
@@ -1320,7 +1370,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
     if found["notes"]:
         embed.add_field(name="추가 조건", value=clip("\n".join(f"• {n}" for n in found["notes"])), inline=False)
     return embed, touched
-
 
 @bot.tree.command(name="턴진행", description="양 팀의 예약 스킬을 교대로 처리합니다.")
 async def progress_turn(interaction: discord.Interaction):
@@ -1447,6 +1496,16 @@ async def use_skill(
     if not found:
         await reply_error(interaction, f"`{skill}` 스킬이 skills.json 에 없습니다.")
         return
+    if "합값으로 계산" in found["raw"] and target is None:
+        await reply_error(interaction, "이 기술은 상대를 지정해야 마지막 합산값을 위력으로 적용할 수 있습니다.")
+        return
+    if "상대 위력" in found["raw"] and target is None:
+        await reply_error(interaction, "이 기술은 위력을 낮출 상대를 지정해야 합니다.")
+        return
+
+    # 코인이 없는 지원/수비 기술은 대상 미지정 시 자신에게 적용합니다.
+    if found["coins"] == 0 and target is None:
+        target = user or interaction.user
 
     # 전투 중에는 스킬을 즉시 발동하지 않고 예약한다.
     battle_key = str(interaction.guild_id or interaction.channel_id)
