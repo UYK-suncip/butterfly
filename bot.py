@@ -100,6 +100,7 @@ def load_characters() -> dict:
             # 이전 버전(상태이상 문자열 목록) -> {키워드: 수치}
             if isinstance(ch.get("statuses"), list):
                 ch["statuses"] = {k: 1 for k in ch["statuses"]}
+            ch.setdefault("max_cost", 10)
         return data
     return {}
 
@@ -164,6 +165,7 @@ def new_character(name: str) -> dict:
         "hp": 100,
         "mentality": 0,
         "cost": 0,
+        "max_cost": 10,
         "weapon": None,
         "armor": None,
         "artifact": None,
@@ -380,7 +382,7 @@ def build_sheet_embed(uid: str) -> discord.Embed:
 
     embed.add_field(name="체력", value=f"`{ch['hp']}`", inline=True)
     embed.add_field(name="정신력", value=f"`{ch['mentality']:+d}`", inline=True)
-    embed.add_field(name="코스트", value=f"`{ch['cost']}`", inline=True)
+    embed.add_field(name="코스트", value=f"`{ch['cost']} / {ch.get('max_cost', 10)}`", inline=True)
 
     embed.add_field(name="무기", value=ch["weapon"] or "없음", inline=True)
     embed.add_field(name="방어구", value=ch["armor"] or "없음", inline=True)
@@ -436,6 +438,40 @@ async def delete_sheet_message(ch: dict):
         await channel.get_partial_message(sheet["message_id"]).delete()
     except discord.HTTPException:
         pass
+
+
+# ==================================
+# 전투 상태 (서버별 단일 전투, 재시작 시 초기화)
+# ==================================
+
+ACTIVE_BATTLES: dict = {}
+
+
+def parse_member_ids(raw: str) -> list[str]:
+    ids = [part.strip().strip("<@!>") for part in raw.split(",") if part.strip()]
+    if not ids or len(ids) > 20 or len(set(ids)) != len(ids):
+        raise ValueError("참가자 ID는 중복 없이 1~20명까지 쉼표로 구분해 입력하세요.")
+    if not all(uid.isdigit() for uid in ids):
+        raise ValueError("참가자는 Discord 사용자 ID(숫자)로 입력하세요.")
+    return ids
+
+
+def randomize_combat_cost(uid: str) -> int:
+    ch = CHARACTERS[uid]
+    maximum = max(5, int(ch.get("max_cost", 10)))
+    ch["cost"] = random.randint(5, maximum)
+    return ch["cost"]
+
+
+def next_actor(team: list[str], queues: dict, cursor: int) -> tuple[Optional[str], int]:
+    if not team:
+        return None, cursor
+    for offset in range(len(team)):
+        index = (cursor + offset) % len(team)
+        uid = team[index]
+        if queues.get(uid):
+            return uid, (index + 1) % len(team)
+    return None, cursor
 
 
 # ==================================
@@ -879,8 +915,9 @@ class StatsModal(discord.ui.Modal, title="수치 수정"):
         ch = CHARACTERS[uid]
         self.hp = discord.ui.TextInput(label="체력", default=str(ch["hp"]), max_length=9)
         self.mentality = discord.ui.TextInput(label="정신력", default=str(ch["mentality"]), max_length=9)
-        self.cost = discord.ui.TextInput(label="코스트 (전투용)", default=str(ch["cost"]), max_length=9)
-        for item in (self.hp, self.mentality, self.cost):
+        self.cost = discord.ui.TextInput(label="현재 코스트", default=str(ch["cost"]), max_length=9)
+        self.max_cost = discord.ui.TextInput(label="최대 코스트 (최소 5)", default=str(ch.get("max_cost", 10)), max_length=4)
+        for item in (self.hp, self.mentality, self.cost, self.max_cost):
             self.add_item(item)
 
     async def on_submit(self, interaction: discord.Interaction):
@@ -888,12 +925,15 @@ class StatsModal(discord.ui.Modal, title="수치 수정"):
             hp = int(self.hp.value)
             mentality = int(self.mentality.value)
             cost = int(self.cost.value)
+            max_cost = int(self.max_cost.value)
+            if max_cost < 5:
+                raise ValueError
         except ValueError:
-            await reply_error(interaction, "체력 / 정신력 / 코스트는 정수여야 합니다.")
+            await reply_error(interaction, "체력 / 정신력 / 코스트는 정수여야 하며, 최대 코스트는 5 이상이어야 합니다.")
             return
 
         ch = CHARACTERS[self.uid]
-        ch["hp"], ch["mentality"], ch["cost"] = hp, mentality, cost
+        ch["hp"], ch["mentality"], ch["cost"], ch["max_cost"] = hp, mentality, cost, max_cost
         save_characters()
 
         await interaction.response.edit_message(
@@ -1049,6 +1089,194 @@ async def delete_character(interaction: discord.Interaction, user: Optional[disc
 
 
 # ==================================
+# 전투 시작 / 턴 진행
+# ==================================
+
+@bot.tree.command(name="전투시작", description="플레이어 팀과 테스트용 적 팀(플레이어 캐릭터 가능)으로 전투를 시작합니다.")
+@app_commands.describe(
+    player_ids="플레이어 팀 사용자 ID 목록 (쉼표로 구분)",
+    enemy_ids="적 팀 사용자 ID 목록 (테스트용 플레이어 ID 가능, 쉼표로 구분)",
+)
+async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_ids: str):
+    key = str(interaction.guild_id or interaction.channel_id)
+    if key in ACTIVE_BATTLES:
+        await reply_error(interaction, "이미 진행 중인 전투가 있습니다.")
+        return
+    try:
+        players = parse_member_ids(player_ids)
+        enemies = parse_member_ids(enemy_ids)
+    except ValueError as exc:
+        await reply_error(interaction, str(exc))
+        return
+    if set(players) & set(enemies):
+        await reply_error(interaction, "같은 캐릭터를 양 팀에 동시에 배치할 수 없습니다.")
+        return
+    missing = [uid for uid in players + enemies if uid not in CHARACTERS]
+    if missing:
+        await reply_error(interaction, "등록되지 않은 캐릭터 ID: " + ", ".join(missing))
+        return
+
+    costs = {}
+    for uid in players + enemies:
+        costs[uid] = randomize_combat_cost(uid)
+    ACTIVE_BATTLES[key] = {
+        "players": players,
+        "enemies": enemies,
+        "queues": {uid: [] for uid in players + enemies},
+        "round": 1,
+    }
+    save_characters()
+    for uid in players + enemies:
+        await refresh_sheet(uid)
+
+    desc = []
+    desc.append("**플레이어 팀**")
+    desc.extend(f"• {CHARACTERS[uid]['name']} — 코스트 {costs[uid]}" for uid in players)
+    desc.append("")
+    desc.append("**적 팀 (테스트용 플레이어 캐릭터)**")
+    desc.extend(f"• {CHARACTERS[uid]['name']} — 코스트 {costs[uid]}" for uid in enemies)
+    desc.append("")
+    desc.append("`/스킬사용`으로 기술을 예약하고 `/턴진행`으로 교전을 진행하세요.")
+    await interaction.response.send_message(embed=discord.Embed(
+        title="전투 시작 — 1턴",
+        description=clip("\\n".join(desc)),
+        color=discord.Color.dark_red(),
+    ))
+
+
+async def resolve_reserved_skill(uid: str, action: dict) -> discord.Embed:
+    ch = CHARACTERS[uid]
+    found = load_skills()[action["skill"]]
+    target_uid = action.get("target_uid")
+    target_ch = CHARACTERS.get(target_uid) if target_uid else None
+
+    results, rate = roll_skill(found, ch["mentality"])
+    total = sum(results)
+    final_total = total
+    lines = []
+    mult = found["multiplier"]
+    if mult:
+        if chance_hit(mult["chance"]):
+            final_total = int(total * mult["mult"])
+            lines.append(f"✅ 딜 {mult['mult']:g}배 ({mult['chance']:g}%) : {total} → {final_total}")
+        else:
+            lines.append(f"❌ 딜 {mult['mult']:g}배 ({mult['chance']:g}%) 실패")
+
+    touched = {uid}
+    for eff in found["effects"]:
+        kw, pct = eff["keyword"], eff["chance"]
+        if not chance_hit(pct):
+            lines.append(f"❌ {kw} 부여 ({pct:g}%) 실패")
+            continue
+        if eff["target"] == "본인":
+            who_ch, where = ch, "본인에게 적용"
+        elif target_ch is not None:
+            who_ch, where = target_ch, f"{target_ch['name']}에게 적용"
+            touched.add(target_uid)
+        else:
+            who_ch, where = None, "상대 대상 미지정"
+        if who_ch is not None:
+            who_ch["statuses"][kw] = who_ch["statuses"].get(kw, 0) + 1
+        lines.append(f"✅ {kw} 부여 ({pct:g}%) — {where}")
+
+    for effect in found["stat_effects"]:
+        ch[effect["stat"]] += effect["amount"]
+        lines.append(f"{effect['label']} {effect['amount']:+d} → `{ch[effect['stat']]}`")
+
+    embed = discord.Embed(
+        title=f"{ch['name']} — {found['name']}",
+        description=f"# {final_total}" if found["coins"] else "### 효과 발동",
+        color=discord.Color.orange(),
+    )
+    if found["coins"]:
+        embed.add_field(name="주사위 공식", value=f"`0+{found['coins']}d{found['value']}`", inline=True)
+        embed.add_field(name="정신력", value=f"`{ch['mentality']:+d}`", inline=True)
+        embed.add_field(name="최댓값 출현 확률", value=f"`{rate}%`", inline=True)
+        embed.add_field(name="개별 주사위", value=" · ".join(f"**{r}**" if r == found["value"] else str(r) for r in results), inline=False)
+        embed.add_field(name="계산식", value=f"`0 + {' + '.join(map(str, results))} = {total}`", inline=False)
+    if found["props"]:
+        embed.add_field(name="성질", value=" / ".join(found["props"]), inline=True)
+    embed.add_field(name="코스트", value=f"-{found['cost']} → 남은 코스트 {ch['cost']}", inline=True)
+    if target_ch:
+        embed.add_field(name="지정 대상", value=target_ch["name"], inline=True)
+    if lines:
+        embed.add_field(name="판정", value=clip("\\n".join(lines)), inline=False)
+    if found["keyword_defs"]:
+        embed.add_field(name="키워드", value=clip("\\n".join(f"**{k}**: {v}" for k, v in found["keyword_defs"].items())), inline=False)
+    if found["notes"]:
+        embed.add_field(name="메모", value=clip("\\n".join(f"• {n}" for n in found["notes"])), inline=False)
+    return embed, touched
+
+
+@bot.tree.command(name="턴진행", description="양 팀의 예약 스킬을 교대로 처리합니다.")
+async def progress_turn(interaction: discord.Interaction):
+    key = str(interaction.guild_id or interaction.channel_id)
+    battle = ACTIVE_BATTLES.get(key)
+    if not battle:
+        await reply_error(interaction, "진행 중인 전투가 없습니다. 먼저 `/전투시작`을 실행하세요.")
+        return
+
+    queues = battle["queues"]
+    players, enemies = battle["players"], battle["enemies"]
+    if not any(queues.values()):
+        await reply_error(interaction, "예약된 스킬이 없습니다. `/스킬사용`으로 먼저 예약하세요.")
+        return
+
+    actions = []
+    p_cursor = battle.get("player_cursor", 0)
+    e_cursor = battle.get("enemy_cursor", 0)
+
+    # 양 팀에 예약이 남아 있는 동안 플레이어/적을 한 번씩 교대한다.
+    while any(queues.get(uid) for uid in players) and any(queues.get(uid) for uid in enemies):
+        p_uid, p_cursor = next_actor(players, queues, p_cursor)
+        if p_uid is not None:
+            actions.append((p_uid, queues[p_uid].pop(0)))
+        e_uid, e_cursor = next_actor(enemies, queues, e_cursor)
+        if e_uid is not None:
+            actions.append((e_uid, queues[e_uid].pop(0)))
+
+    # 한 팀의 예약이 먼저 소진되면 남은 팀의 예약은 순서대로 연속 처리한다.
+    for team, cursor in ((players, p_cursor), (enemies, e_cursor)):
+        while True:
+            uid, cursor = next_actor(team, queues, cursor)
+            if uid is None:
+                break
+            actions.append((uid, queues[uid].pop(0)))
+
+    battle["player_cursor"] = p_cursor
+    battle["enemy_cursor"] = e_cursor
+
+    output = []
+    touched = set()
+    for uid, action in actions:
+        embed, changed = await resolve_reserved_skill(uid, action)
+        touched.update(changed)
+        output.append(embed)
+    save_characters()
+    for uid in touched:
+        await refresh_sheet(uid)
+
+    # 턴이 끝났으므로 참가자 모두에게 새 코스트를 배정한다.
+    next_costs = {}
+    for uid in players + enemies:
+        next_costs[uid] = randomize_combat_cost(uid)
+    battle["round"] += 1
+    battle["queues"] = {uid: [] for uid in players + enemies}
+    save_characters()
+    for uid in players + enemies:
+        await refresh_sheet(uid)
+
+    summary = discord.Embed(
+        title=f"{battle['round'] - 1}턴 처리 완료",
+        description="\\n".join(f"• {CHARACTERS[uid]['name']}: 다음 코스트 {cost}" for uid, cost in next_costs.items()),
+        color=discord.Color.dark_green(),
+    )
+    await interaction.response.send_message(embed=summary)
+    for start in range(0, len(output), 10):
+        await interaction.followup.send(embeds=output[start:start + 10])
+
+
+# ==================================
 # 스킬 사용
 # ==================================
 
@@ -1093,6 +1321,41 @@ async def use_skill(
     found = load_skills().get(skill)
     if not found:
         await reply_error(interaction, f"`{skill}` 스킬이 skills.json 에 없습니다.")
+        return
+
+    # 전투 중에는 스킬을 즉시 발동하지 않고 예약한다.
+    battle_key = str(interaction.guild_id or interaction.channel_id)
+    battle = ACTIVE_BATTLES.get(battle_key)
+    if battle:
+        participants = battle["players"] + battle["enemies"]
+        if uid not in participants:
+            await reply_error(interaction, "현재 전투의 참가자가 아닙니다.")
+            return
+        target_uid = str(target.id) if target else None
+        if target_uid and target_uid not in participants:
+            await reply_error(interaction, "전투 참가자만 스킬 대상으로 지정할 수 있습니다.")
+            return
+        # 예약 시점에도 장비/키워드 사용 조건을 확인한다.
+        keyword_names = {str(e["name"]) for e in load_status_keywords()}
+        for req in found["requires"]:
+            if req == "무기" and not has_weapon(ch):
+                await reply_error(interaction, "무기가 필요한 스킬입니다. /캐릭터관리에서 무기를 장착하세요.")
+                return
+            if req in keyword_names and ch["statuses"].get(req, 0) <= 0:
+                await reply_error(interaction, f"`{req}` 키워드가 필요합니다.")
+                return
+        if ch["cost"] < found["cost"]:
+            await reply_error(interaction, f"코스트가 부족합니다. (필요 {found['cost']} / 보유 {ch['cost']})")
+            return
+        ch["cost"] -= found["cost"]
+        battle["queues"][uid].append({"skill": skill, "target_uid": target_uid})
+        save_characters()
+        await refresh_sheet(uid)
+        target_name = CHARACTERS[target_uid]["name"] if target_uid else "미지정"
+        await interaction.response.send_message(
+            f"**{ch['name']}** — **{skill}** 예약 완료. (남은 코스트 {ch['cost']} / 대상: {target_name})",
+            ephemeral=True,
+        )
         return
 
     # --- 사용 조건 ---
