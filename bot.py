@@ -32,6 +32,24 @@ DEFAULT_SKILLS = {
     ]
 }
 
+ITEM_FILE = DATA_DIR / "items.json"          # 아이템 목록 (직접 수정 가능)
+STATUS_FILE = DATA_DIR / "statuses.json"     # 상태이상 키워드 목록 (직접 수정 가능)
+
+DEFAULT_ITEMS = {
+    "items": [
+        {"name": "붕대", "desc": "예시 - 자유롭게 수정하세요"},
+        {"name": "응급 키트", "desc": "예시 - 자유롭게 수정하세요"},
+    ]
+}
+DEFAULT_STATUSES = {
+    "keywords": [
+        {"name": "출혈", "desc": "예시 - 자유롭게 수정하세요"},
+        {"name": "화상", "desc": "예시 - 자유롭게 수정하세요"},
+        {"name": "중독", "desc": "예시 - 자유롭게 수정하세요"},
+        {"name": "기절", "desc": "예시 - 자유롭게 수정하세요"},
+    ]
+}
+
 DEFAULT_EQUIPMENT = {
     "weapons": [
         {"name": "맨주먹", "desc": "기본 무기"},
@@ -75,6 +93,9 @@ def load_characters() -> dict:
         # 이전 버전(스킬 전체를 저장) -> 스킬 이름 목록으로 변환
         for ch in data.values():
             ch["skills"] = [s["name"] if isinstance(s, dict) else s for s in ch.get("skills", [])]
+            # 이전 버전(상태이상 문자열 목록) -> {키워드: 수치}
+            if isinstance(ch.get("statuses"), list):
+                ch["statuses"] = {k: 1 for k in ch["statuses"]}
         return data
     return {}
 
@@ -99,6 +120,33 @@ def load_equipment() -> dict:
     return data
 
 
+def load_catalog(path: Path, default: dict, key: str) -> list:
+    """items.json / statuses.json 처럼 [{name, desc}, ...] 목록을 읽습니다. (호출마다 다시 읽음)"""
+    if not path.exists():
+        _atomic_write(path, default)
+        return default[key]
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        print(f"{path.name} 형식 오류 - 기본 목록을 사용합니다.")
+        return default[key]
+    entries = []
+    for e in data.get(key, []):
+        if isinstance(e, str):
+            e = {"name": e}
+        if isinstance(e, dict) and str(e.get("name", "")).strip():
+            entries.append(e)
+    return entries
+
+
+def load_items() -> list:
+    return load_catalog(ITEM_FILE, DEFAULT_ITEMS, "items")
+
+
+def load_status_keywords() -> list:
+    return load_catalog(STATUS_FILE, DEFAULT_STATUSES, "keywords")
+
+
 def new_character(name: str) -> dict:
     # 초기 세팅: 체력 100, 정신력 0
     return {
@@ -110,7 +158,7 @@ def new_character(name: str) -> dict:
         "armor": None,
         "artifact": None,
         "items": [],
-        "statuses": [],
+        "statuses": {},  # 키워드 -> 수치
         "skills": [],
         "sheet": None,   # 시공록 메시지 위치 {"channel_id", "message_id"}
     }
@@ -148,11 +196,11 @@ def parse_skill(text: str) -> dict:
         cost = int(brackets.pop())
     notes = [b for b in brackets if b]
 
-    # N코인 / 코인값 +V  ->  0+VdN  (주사위 V개, 각 최댓값 N)
-    if not 1 <= coins <= 1000:
-        raise ValueError("코인(주사위 최댓값)은 1~1000이어야 합니다.")
-    if not 1 <= value <= 100:
-        raise ValueError("코인값(주사위 개수)은 1~100이어야 합니다.")
+    # N코인 / 코인값 +V  ->  0+NdV  (주사위 N개, 각 최댓값 V)
+    if not 1 <= coins <= 100:
+        raise ValueError("코인(주사위 개수)은 1~100이어야 합니다.")
+    if not 1 <= value <= 1000:
+        raise ValueError("코인값(주사위 위력)은 1~1000이어야 합니다.")
 
     return {
         "name": name.strip(),
@@ -166,16 +214,16 @@ def parse_skill(text: str) -> dict:
 
 
 def roll_skill(skill: dict, mentality: int):
-    """스킬을 0+VdN 으로 굴립니다. (V = 코인값, N = 코인 수)
-    주사위마다 (50 + 정신력)% 확률로 최댓값 N, 아니면 0~N-1. 기존 /roll 과 같은 규칙입니다."""
+    """스킬을 0+NdV 로 굴립니다. (N = 코인 = 주사위 개수, V = 코인값 = 주사위 위력)
+    주사위마다 (50 + 정신력)% 확률로 최댓값 V, 아니면 0~V-1. 기존 /roll 과 같은 규칙입니다."""
     rate = max(0, min(100, 50 + mentality))
-    n = skill["coins"]
+    power = skill["value"]
     results = []
-    for _ in range(skill["value"]):
+    for _ in range(skill["coins"]):
         if random.random() < rate / 100:
-            results.append(n)
+            results.append(power)
         else:
-            results.append(random.randint(0, n - 1))
+            results.append(random.randint(0, power - 1))
     return results, rate
 
 
@@ -242,7 +290,7 @@ def build_sheet_embed(uid: str) -> discord.Embed:
     )
     embed.add_field(
         name="상태이상",
-        value=clip("\n".join(f"• {s}" for s in ch["statuses"]) or "없음"),
+        value=clip("\n".join(f"• {k} {v}" for k, v in ch["statuses"].items()) or "없음"),
         inline=False,
     )
     catalog = load_skills()
@@ -272,6 +320,17 @@ async def refresh_sheet(uid: str):
         # 메시지가 삭제되었거나 접근 불가 -> 연결 해제
         ch["sheet"] = None
         save_characters()
+    except discord.HTTPException:
+        pass
+
+
+async def delete_sheet_message(ch: dict):
+    sheet = ch.get("sheet")
+    if not sheet:
+        return
+    try:
+        channel = bot.get_channel(sheet["channel_id"]) or await bot.fetch_channel(sheet["channel_id"])
+        await channel.get_partial_message(sheet["message_id"]).delete()
     except discord.HTTPException:
         pass
 
@@ -399,8 +458,8 @@ async def roll(
 # 캐릭터 관리 UI
 # ==================================
 
-def split_list(text: str) -> list:
-    return [s.strip() for s in re.split(r"[,\n]+", text) if s.strip()]
+PAGE_GEAR = 0   # 장비 · 스킬
+PAGE_INV = 1    # 아이템 · 상태이상
 
 
 class EquipSelect(discord.ui.Select):
@@ -434,53 +493,7 @@ class EquipSelect(discord.ui.Select):
         CHARACTERS[self.uid][self.slot] = None if value == NONE_VALUE else value
         save_characters()
         await interaction.response.edit_message(
-            embed=build_sheet_embed(self.uid), view=ManageView(self.uid)
-        )
-        await refresh_sheet(self.uid)
-
-
-class StatsModal(discord.ui.Modal, title="수치 · 소지품 수정"):
-    def __init__(self, uid: str):
-        super().__init__()
-        self.uid = uid
-        ch = CHARACTERS[uid]
-        self.hp = discord.ui.TextInput(label="체력", default=str(ch["hp"]), max_length=9)
-        self.mentality = discord.ui.TextInput(label="정신력", default=str(ch["mentality"]), max_length=9)
-        self.cost = discord.ui.TextInput(label="코스트 (전투용)", default=str(ch["cost"]), max_length=9)
-        self.items = discord.ui.TextInput(
-            label="아이템 (쉼표/줄바꿈으로 구분)",
-            style=discord.TextStyle.paragraph,
-            required=False,
-            default=", ".join(ch["items"])[:1000],
-            max_length=1000,
-        )
-        self.statuses = discord.ui.TextInput(
-            label="상태이상 (쉼표/줄바꿈으로 구분)",
-            style=discord.TextStyle.paragraph,
-            required=False,
-            default=", ".join(ch["statuses"])[:1000],
-            max_length=1000,
-        )
-        for item in (self.hp, self.mentality, self.cost, self.items, self.statuses):
-            self.add_item(item)
-
-    async def on_submit(self, interaction: discord.Interaction):
-        try:
-            hp = int(self.hp.value)
-            mentality = int(self.mentality.value)
-            cost = int(self.cost.value)
-        except ValueError:
-            await reply_error(interaction, "체력 / 정신력 / 코스트는 정수여야 합니다.")
-            return
-
-        ch = CHARACTERS[self.uid]
-        ch["hp"], ch["mentality"], ch["cost"] = hp, mentality, cost
-        ch["items"] = split_list(self.items.value)
-        ch["statuses"] = split_list(self.statuses.value)
-        save_characters()
-
-        await interaction.response.edit_message(
-            embed=build_sheet_embed(self.uid), view=ManageView(self.uid)
+            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page)
         )
         await refresh_sheet(self.uid)
 
@@ -516,7 +529,7 @@ class SkillSelect(discord.ui.Select):
             # 선택지가 비어 있으면 Discord 가 거부하므로 안내용 비활성 드롭다운
             super().__init__(
                 placeholder="skills.json 에 스킬이 없습니다",
-                options=[discord.SelectOption(label="없음", value="__none__")],
+                options=[discord.SelectOption(label="없음", value=NONE_VALUE)],
                 disabled=True,
                 row=row,
             )
@@ -529,22 +542,269 @@ class SkillSelect(discord.ui.Select):
         ch["skills"] = keep + list(self.values)
         save_characters()
         await interaction.response.edit_message(
-            embed=build_sheet_embed(self.uid), view=ManageView(self.uid)
+            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page)
+        )
+        await refresh_sheet(self.uid)
+
+
+class ItemSelect(discord.ui.Select):
+    """아이템 드롭다운 - 여러 개 선택 가능 (items.json 기반)"""
+
+    def __init__(self, uid: str, row: int):
+        self.uid = uid
+        owned = set(CHARACTERS[uid]["items"])
+
+        options, seen = [], set()
+        for entry in load_items():
+            name = str(entry["name"])[:100]
+            if name in seen or len(options) >= 25:
+                continue
+            seen.add(name)
+            options.append(
+                discord.SelectOption(
+                    label=name,
+                    value=name,
+                    description=(str(entry.get("desc", ""))[:100] or None),
+                    default=name in owned,
+                )
+            )
+
+        if options:
+            super().__init__(
+                placeholder="아이템 선택 (여러 개 가능)",
+                min_values=0,
+                max_values=len(options),
+                options=options,
+                row=row,
+            )
+        else:
+            super().__init__(
+                placeholder="items.json 에 아이템이 없습니다",
+                options=[discord.SelectOption(label="없음", value=NONE_VALUE)],
+                disabled=True,
+                row=row,
+            )
+
+    async def callback(self, interaction: discord.Interaction):
+        ch = CHARACTERS[self.uid]
+        shown = {o.value for o in self.options}
+        keep = [n for n in ch["items"] if n not in shown]
+        ch["items"] = keep + list(self.values)
+        save_characters()
+        await interaction.response.edit_message(
+            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page)
+        )
+        await refresh_sheet(self.uid)
+
+
+class StatusKeywordSelect(discord.ui.Select):
+    """부여할 상태이상 키워드 드롭다운 (statuses.json 기반) -> 고르면 수치 입력창이 열림"""
+
+    def __init__(self, uid: str, row: int):
+        self.uid = uid
+        options, seen = [], set()
+        for entry in load_status_keywords():
+            name = str(entry["name"])[:100]
+            if name in seen or len(options) >= 25:
+                continue
+            seen.add(name)
+            options.append(
+                discord.SelectOption(
+                    label=name,
+                    value=name,
+                    description=(str(entry.get("desc", ""))[:100] or None),
+                )
+            )
+
+        if options:
+            super().__init__(placeholder="상태이상 부여 - 키워드 선택", options=options, row=row)
+        else:
+            super().__init__(
+                placeholder="statuses.json 에 키워드가 없습니다",
+                options=[discord.SelectOption(label="없음", value=NONE_VALUE)],
+                disabled=True,
+                row=row,
+            )
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.send_modal(
+            StatusValueModal(self.uid, self.values[0], self.view.page)
+        )
+
+
+class StatusRemoveSelect(discord.ui.Select):
+    """현재 걸린 상태이상을 골라 해제"""
+
+    def __init__(self, uid: str, row: int):
+        self.uid = uid
+        statuses = list(CHARACTERS[uid]["statuses"].items())[:25]
+        if statuses:
+            super().__init__(
+                placeholder="상태이상 해제 - 해제할 항목 선택",
+                min_values=1,
+                max_values=len(statuses),
+                options=[
+                    discord.SelectOption(label=f"{k} {v}"[:100], value=k[:100])
+                    for k, v in statuses
+                ],
+                row=row,
+            )
+        else:
+            super().__init__(
+                placeholder="해제할 상태이상 없음",
+                options=[discord.SelectOption(label="없음", value=NONE_VALUE)],
+                disabled=True,
+                row=row,
+            )
+
+    async def callback(self, interaction: discord.Interaction):
+        statuses = CHARACTERS[self.uid]["statuses"]
+        for key in self.values:
+            statuses.pop(key, None)
+        save_characters()
+        await interaction.response.edit_message(
+            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page)
+        )
+        await refresh_sheet(self.uid)
+
+
+class StatusValueModal(discord.ui.Modal):
+    """상태이상 수치 입력 (이미 걸려 있으면 입력한 값으로 덮어쓰기, 0 이면 해제)"""
+
+    def __init__(self, uid: str, keyword: str, page: int):
+        super().__init__(title=f"상태이상: {keyword}"[:45])
+        self.uid = uid
+        self.keyword = keyword
+        self.page = page
+        current = CHARACTERS[uid]["statuses"].get(keyword)
+        self.amount = discord.ui.TextInput(
+            label="부여할 수치 (0 이상의 정수, 0 = 해제)",
+            default=str(current) if current is not None else None,
+            placeholder="예: 3",
+            max_length=9,
+        )
+        self.add_item(self.amount)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        try:
+            amount = int(self.amount.value)
+            if amount < 0:
+                raise ValueError
+        except ValueError:
+            await reply_error(interaction, "수치는 0 이상의 정수여야 합니다.")
+            return
+
+        statuses = CHARACTERS[self.uid]["statuses"]
+        if amount == 0:
+            statuses.pop(self.keyword, None)
+        else:
+            statuses[self.keyword] = amount
+        save_characters()
+
+        await interaction.response.edit_message(
+            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.page)
+        )
+        await refresh_sheet(self.uid)
+
+
+class StatsModal(discord.ui.Modal, title="수치 수정"):
+    def __init__(self, uid: str, page: int):
+        super().__init__()
+        self.uid = uid
+        self.page = page
+        ch = CHARACTERS[uid]
+        self.hp = discord.ui.TextInput(label="체력", default=str(ch["hp"]), max_length=9)
+        self.mentality = discord.ui.TextInput(label="정신력", default=str(ch["mentality"]), max_length=9)
+        self.cost = discord.ui.TextInput(label="코스트 (전투용)", default=str(ch["cost"]), max_length=9)
+        for item in (self.hp, self.mentality, self.cost):
+            self.add_item(item)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        try:
+            hp = int(self.hp.value)
+            mentality = int(self.mentality.value)
+            cost = int(self.cost.value)
+        except ValueError:
+            await reply_error(interaction, "체력 / 정신력 / 코스트는 정수여야 합니다.")
+            return
+
+        ch = CHARACTERS[self.uid]
+        ch["hp"], ch["mentality"], ch["cost"] = hp, mentality, cost
+        save_characters()
+
+        await interaction.response.edit_message(
+            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.page)
         )
         await refresh_sheet(self.uid)
 
 
 class ManageView(discord.ui.View):
-    def __init__(self, uid: str):
+    """페이지 0: 무기 / 방어구 / 아티팩트 / 스킬   페이지 1: 아이템 / 상태이상 부여 / 상태이상 해제"""
+
+    def __init__(self, uid: str, page: int = PAGE_GEAR):
         super().__init__(timeout=900)
         self.uid = uid
-        for row, slot in enumerate(EQUIP_SLOTS):     # 행 0~2: 무기 / 방어구 / 아티팩트
-            self.add_item(EquipSelect(uid, slot, row))
-        self.add_item(SkillSelect(uid, row=3))        # 행 3: 스킬
+        self.page = page
 
-    @discord.ui.button(label="수치 · 소지품 수정", style=discord.ButtonStyle.primary, row=4)
+        if page == PAGE_GEAR:
+            for row, slot in enumerate(EQUIP_SLOTS):      # 행 0~2
+                self.add_item(EquipSelect(uid, slot, row))
+            self.add_item(SkillSelect(uid, row=3))
+        else:
+            self.add_item(ItemSelect(uid, row=0))
+            self.add_item(StatusKeywordSelect(uid, row=1))
+            self.add_item(StatusRemoveSelect(uid, row=2))
+
+        toggle = discord.ui.Button(
+            label="아이템 · 상태이상 ▶" if page == PAGE_GEAR else "◀ 장비 · 스킬",
+            style=discord.ButtonStyle.secondary,
+            row=4,
+        )
+        toggle.callback = self.toggle_page
+        self.add_item(toggle)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if self.uid not in CHARACTERS:
+            await interaction.response.send_message("이미 삭제된 캐릭터입니다.", ephemeral=True)
+            return False
+        return True
+
+    async def toggle_page(self, interaction: discord.Interaction):
+        new_page = PAGE_INV if self.page == PAGE_GEAR else PAGE_GEAR
+        await interaction.response.edit_message(
+            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, new_page)
+        )
+
+    @discord.ui.button(label="수치 수정", style=discord.ButtonStyle.primary, row=4)
     async def edit_stats(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_modal(StatsModal(self.uid))
+        await interaction.response.send_modal(StatsModal(self.uid, self.page))
+
+
+class DeleteConfirmView(discord.ui.View):
+    def __init__(self, uid: str, requester_id: int):
+        super().__init__(timeout=60)
+        self.uid = uid
+        self.requester_id = requester_id
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.requester_id:
+            await interaction.response.send_message("명령어를 실행한 사람만 누를 수 있습니다.", ephemeral=True)
+            return False
+        return True
+
+    @discord.ui.button(label="삭제", style=discord.ButtonStyle.danger)
+    async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button):
+        ch = CHARACTERS.pop(self.uid, None)
+        if ch is None:
+            await interaction.response.edit_message(content="이미 삭제된 캐릭터입니다.", view=None)
+            return
+        save_characters()
+        await interaction.response.edit_message(content=f"**{ch['name']}** 캐릭터를 삭제했습니다.", view=None)
+        await delete_sheet_message(ch)
+
+    @discord.ui.button(label="취소", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.edit_message(content="삭제를 취소했습니다.", view=None)
 
 
 # ==================================
@@ -600,6 +860,25 @@ async def manage(interaction: discord.Interaction, user: Optional[discord.User] 
 
     await interaction.response.send_message(
         embed=build_sheet_embed(uid), view=ManageView(uid), ephemeral=True
+    )
+
+
+@bot.tree.command(name="캐릭터삭제", description="캐릭터를 삭제합니다. (되돌릴 수 없음)")
+@app_commands.describe(user="삭제할 사용자 (생략 시 본인)")
+async def delete_character(interaction: discord.Interaction, user: Optional[discord.User] = None):
+    uid = str((user or interaction.user).id)
+    if uid not in CHARACTERS:
+        await reply_error(interaction, "등록되지 않은 사용자입니다.")
+        return
+    if not can_manage(interaction, uid):
+        await reply_error(interaction, "본인 캐릭터이거나 서버 관리 권한이 있어야 합니다.")
+        return
+
+    await interaction.response.send_message(
+        f"**{CHARACTERS[uid]['name']}** 캐릭터를 정말 삭제할까요?\n"
+        "체력, 장비, 스킬, 아이템, 상태이상 정보가 모두 사라지고 시공록 메시지도 삭제됩니다.",
+        view=DeleteConfirmView(uid, interaction.user.id),
+        ephemeral=True,
     )
 
 
@@ -659,14 +938,14 @@ async def use_skill(interaction: discord.Interaction, skill: str, user: Optional
     )
     embed.add_field(
         name="주사위 공식",
-        value=f"`0+{found['value']}d{found['coins']}` ({found['coins']}코인 / 코인값 +{found['value']})",
+        value=f"`0+{found['coins']}d{found['value']}` ({found['coins']}코인 / 코인값 +{found['value']})",
         inline=True,
     )
     embed.add_field(name="정신력", value=f"`{ch['mentality']:+d}`", inline=True)
     embed.add_field(name="최댓값 출현 확률", value=f"`{rate}%`", inline=True)
     embed.add_field(
         name="개별 주사위",
-        value=" · ".join(f"**{r}**" if r == found["coins"] else str(r) for r in results),
+        value=" · ".join(f"**{r}**" if r == found["value"] else str(r) for r in results),
         inline=False,
     )
     embed.add_field(name="계산식", value=f"`0 + {' + '.join(map(str, results))} = {total}`", inline=False)
