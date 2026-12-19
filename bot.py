@@ -43,16 +43,14 @@ DEFAULT_ITEMS = {
 }
 DEFAULT_STATUSES = {
     "keywords": [
-        {"name": "출혈", "desc": "예시 - 자유롭게 수정하세요"},
-        {"name": "화상", "desc": "예시 - 자유롭게 수정하세요"},
-        {"name": "중독", "desc": "예시 - 자유롭게 수정하세요"},
-        {"name": "기절", "desc": "예시 - 자유롭게 수정하세요"},
+        {"name": "화상", "desc": "매턴 1데미지"},
+        {"name": "마비", "desc": "20% 확률로 위력 코인 누락"},
+        {"name": "마나", "desc": "마나 필요 스킬의 사용 조건"},
     ]
 }
 
 DEFAULT_EQUIPMENT = {
     "weapons": [
-        {"name": "맨주먹", "desc": "기본 무기"},
         {"name": "단검", "desc": "예시 - 자유롭게 수정하세요"},
         {"name": "장검", "desc": "예시 - 자유롭게 수정하세요"},
     ],
@@ -151,6 +149,12 @@ def load_items() -> list:
 
 def load_status_keywords() -> list:
     return load_catalog(STATUS_FILE, DEFAULT_STATUSES, "keywords")
+
+
+def has_weapon(ch: dict) -> bool:
+    """장착한 무기가 equipment.json 의 무기 목록에 있어야 '무기 있음'으로 인정"""
+    names = {str(e.get("name", "")) for e in load_equipment().get("weapons", [])}
+    return bool(ch.get("weapon")) and ch["weapon"] in names
 
 
 def new_character(name: str) -> dict:
@@ -1092,9 +1096,15 @@ async def use_skill(
         return
 
     # --- 사용 조건 ---
-    if "무기" in found["requires"] and not ch["weapon"]:
-        await reply_error(interaction, "무기가 필요한 스킬입니다. `/캐릭터관리` 에서 무기를 장착하세요.")
-        return
+    keyword_names = {str(e["name"]) for e in load_status_keywords()}
+    for req in found["requires"]:
+        if req == "무기":
+            if not has_weapon(ch):
+                await reply_error(interaction, "무기가 필요한 스킬입니다. `/캐릭터관리` 에서 무기를 장착하세요.")
+                return
+        elif req in keyword_names and ch["statuses"].get(req, 0) <= 0:
+            await reply_error(interaction, f"`{req}` 키워드가 필요한 스킬입니다. (상태이상 `{req}` 보유 시 사용 가능)")
+            return
     if ch["cost"] < found["cost"]:
         await reply_error(
             interaction,
@@ -1179,7 +1189,7 @@ async def use_skill(
         embed.add_field(name="판정", value=clip("\n".join(lines)), inline=False)
 
     # 수동 확인이 필요한 조건 (무기는 자동 확인함)
-    manual = [f"{r} 필요" for r in found["requires"] if r != "무기"]
+    manual = [f"{r} 필요" for r in found["requires"] if r != "무기" and r not in keyword_names]
     if manual:
         embed.add_field(name="확인 필요", value=" · ".join(manual), inline=False)
     if found["keyword_defs"]:
