@@ -1273,9 +1273,9 @@ async def progress_turn(interaction: discord.Interaction):
         description="\n".join(f"• {CHARACTERS[uid]['name']}: 다음 코스트 {cost}" for uid, cost in next_costs.items()),
         color=discord.Color.dark_green(),
     )
-    await interaction.followup.send(embed=summary)
     for start in range(0, len(output), 10):
         await interaction.followup.send(embeds=output[start:start + 10])
+    await interaction.followup.send(embed=summary)
 
 
 # ==================================
