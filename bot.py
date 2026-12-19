@@ -90,6 +90,7 @@ def load_characters() -> dict:
             return {}
         # 이전 버전(스킬 전체를 저장) -> 스킬 이름 목록으로 변환
         for ch in data.values():
+            ch.setdefault("max_cost", 10)
             ch["skills"] = [s["name"] if isinstance(s, dict) else s for s in ch.get("skills", [])]
             # 이전 버전(아이템 이름 목록) -> {이름: 개수}
             if isinstance(ch.get("items"), list):
@@ -1222,6 +1223,7 @@ async def progress_turn(interaction: discord.Interaction):
         await reply_error(interaction, "예약된 스킬이 없습니다. `/스킬사용`으로 먼저 예약하세요.")
         return
 
+    await interaction.response.defer()
     actions = []
     p_cursor = battle.get("player_cursor", 0)
     e_cursor = battle.get("enemy_cursor", 0)
@@ -1271,7 +1273,7 @@ async def progress_turn(interaction: discord.Interaction):
         description="\\n".join(f"• {CHARACTERS[uid]['name']}: 다음 코스트 {cost}" for uid, cost in next_costs.items()),
         color=discord.Color.dark_green(),
     )
-    await interaction.response.send_message(embed=summary)
+    await interaction.followup.send(embed=summary)
     for start in range(0, len(output), 10):
         await interaction.followup.send(embeds=output[start:start + 10])
 
