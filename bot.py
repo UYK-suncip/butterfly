@@ -2048,6 +2048,10 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
         bonus = 0
     else:
         bonus = int(entry.get("other_power", 0))
+    # 검왕은 장착 무기의 기본 위력 증가량에 +2를 더합니다.
+    if weapon and int(ch.setdefault("statuses", {}).get("검왕", 0)) > 0:
+        bonus += 2
+        lines.append("검왕: 무기 위력 증가 효과 +2")
     if weapon == "파시아":
         max_hp = max(1, int(ch.get("max_hp", 100)))
         lost = max(0, max_hp - int(ch.get("hp", 0)))
