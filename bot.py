@@ -740,13 +740,14 @@ def combat_cost_modifier(ch: dict) -> int:
     """장비의 cost_modifier는 스킬 비용이 아닌 전투 코스트 배정량에 적용합니다."""
     equipment = load_equipment()
     modifier = 0
-    for slot, group in (("weapon", "weapons"), ("armor", "armors"), ("artifact", "artifacts")):
+    all_entries = [entry for group in ("weapons", "armors", "artifacts") for entry in equipment.get(group, [])]
+    for slot in ("weapon", "armor", "artifact"):
         name = ch.get(slot)
         if name:
-            entry = next((e for e in equipment.get(group, []) if e.get("name") == name), {})
+            entry = next((e for e in all_entries if e.get("name") == name), {})
             modifier += int(entry.get("cost_modifier", 0))
     # 주먹도끼 목걸이는 아티팩트이며, 소지 중에도 코스트 효과가 적용됩니다.
-    if ch.get("artifact") != "주먹도끼 목걸이" and int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) > 0:
+    if not has_equipped_gear(ch, "주먹도끼 목걸이") and int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) > 0:
         necklace = next((e for e in equipment.get("artifacts", []) if e.get("name") == "주먹도끼 목걸이"), {})
         modifier += int(necklace.get("cost_modifier", 0))
     return modifier
@@ -1141,14 +1142,13 @@ def equip_character_item(ch: dict, slot: str, selected: Optional[str]) -> None:
     """장비 슬롯을 변경하고 무기 장착 시 필요한 초기 효과를 적용합니다."""
     previous = ch.get(slot)
     ch[slot] = selected
-    if slot == "weapon":
     if slot == "artifact":
         if selected == "예지안" and previous != "예지안":
             ch.setdefault("statuses", {})["예지안"] = 20
         elif previous == "예지안" and selected != "예지안":
             ch.setdefault("statuses", {}).pop("예지안", None)
-        if selected == "천퇴성도" and previous != "천퇴성도":
-            ch.setdefault("weapon_state", {}).setdefault("천퇴성도_uses", 0)
+    if slot == "weapon" and selected == "천퇴성도" and previous != "천퇴성도":
+        ch.setdefault("weapon_state", {}).setdefault("천퇴성도_uses", 0)
 
 
 async def equipment_autocomplete(interaction: discord.Interaction, current: str):
@@ -2474,7 +2474,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
     weapon_bonus = 0
     weapon = ch.get("weapon")
     if skill_activates and is_opponent and found.get("coins"):
-        if weapon == "주먹도끼" and int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) <= 0 and chance_hit(30):
+        if weapon == "주먹도끼" and ch.get("artifact") != "주먹도끼 목걸이" and int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) <= 0 and chance_hit(30):
             attack_missed = True
             skill_activates = False
             lines.append("주먹도끼: 30% 확률 빗나감")
