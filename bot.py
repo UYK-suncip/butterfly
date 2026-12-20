@@ -23,6 +23,7 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 CHAR_FILE = DATA_DIR / "characters.json"     # 사용자 ID -> 캐릭터 정보
+BATTLE_FILE = DATA_DIR / "active_battles.json" # 진행 중인 전투 상태
 EQUIP_FILE = DATA_DIR / "equipment.json"     # 무기/방어구/아티팩트 목록 (직접 수정 가능)
 SKILL_FILE = DATA_DIR / "skills.json"        # 스킬 목록 (직접 수정 가능)
 
@@ -137,6 +138,8 @@ CHARACTERS: dict = load_characters()
 
 def save_characters() -> None:
     _atomic_write(CHAR_FILE, CHARACTERS)
+    if "ACTIVE_BATTLES" in globals():
+        _atomic_write(BATTLE_FILE, ACTIVE_BATTLES)
 
 
 def classify_equipment_entry(entry: dict, fallback_group: str) -> str:
@@ -783,10 +786,32 @@ async def delete_sheet_message(ch: dict):
 
 
 # ==================================
-# 전투 상태 (서버별 단일 전투, 재시작 시 초기화)
+# 전투 상태 (서버별 단일 전투, 재시작 후 복구)
 # ==================================
 
-ACTIVE_BATTLES: dict = {}
+def load_active_battles() -> dict:
+    if not BATTLE_FILE.exists():
+        return {}
+    try:
+        data = json.loads(BATTLE_FILE.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        print("active_battles.json 을 읽지 못해 진행 중인 전투를 복구하지 못했습니다.")
+        return {}
+    restored = {}
+    for key, battle in data.items():
+        participants = battle.get("players", []) + battle.get("enemies", [])
+        if not participants or any(uid not in CHARACTERS for uid in participants):
+            print(f"전투 {key}: 참가자 정보가 없어 복구를 건너뜁니다.")
+            continue
+        battle.setdefault("queues", {})
+        for uid in participants:
+            battle["queues"].setdefault(uid, [])
+        battle.setdefault("round", 1)
+        restored[str(key)] = battle
+    return restored
+
+
+ACTIVE_BATTLES: dict = load_active_battles()
 
 
 def battle_team_for(ch: dict) -> list[str]:
@@ -2498,7 +2523,7 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
         target_kw("괴괴(怪壞)")
 
 
-async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[discord.Embed, set[str]]:
+async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_context: Optional[dict] = None) -> tuple[discord.Embed, set[str]]:
     ch = CHARACTERS[uid]
     if int(ch.setdefault("statuses", {}).get("흐트러짐", 0)) > 0:
         return discord.Embed(title=f"{ch['name']} — 행동 불가", description="흐트러짐 상태로 행동을 건너뜁니다.", color=discord.Color.dark_grey()), {uid}
@@ -2530,6 +2555,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
             add_keyword(ch, "카르마", 5)
             special["directive_failed"] = True
     target_uid = action.get("target_uid")
+    if clash_context and clash_context.get("opponent_uid"):
+        target_uid = clash_context["opponent_uid"]
     target_ch = CHARACTERS.get(target_uid) if target_uid else None
     if found.get("support") and target_ch is None:
         target_uid, target_ch = uid, ch
@@ -2562,7 +2589,15 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
         touched.add(special["linked_uid"])
 
     clash_rounds, clash_won = [], True
-    if is_opponent and not found.get("no_clash", False):
+    if clash_context is not None:
+        clash_rounds = clash_context.get("rounds", [])
+        clash_won = bool(clash_context.get("won", True))
+        for idx, cd in enumerate(clash_rounds, 1):
+            lines.append(
+                f"합 {idx}: {ch['name']} {' + '.join(map(str, cd['attack']))} = {cd['attack_sum']} "
+                f"대 {target_ch['name']} {' + '.join(map(str, cd['defend']))} = {cd['defend_sum']}"
+            )
+    elif is_opponent and not found.get("no_clash", False):
         force_zero = special["base_name"] == "육참" and int(ch.setdefault("statuses", {}).get("원한", 0)) > 0
         attack_coin_reduction = 1 if target_ch.get("weapon") == "베제 드 비파르장" else 0
         defend_coin_reduction = 1 if ch.get("weapon") == "발레느 아시드" else 0
@@ -2933,7 +2968,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
         embed.add_field(name="추가 조건", value=clip("\n".join(f"• {n}" for n in found["notes"])), inline=False)
     return embed, touched
 
-@bot.tree.command(name="턴진행", description="양 팀의 예약 스킬을 교대로 처리합니다.")
+@bot.tree.command(name="턴진행", description="양 팀의 예약 스킬을 순서대로 합쳐 처리합니다.")
 async def progress_turn(interaction: discord.Interaction):
     key = str(interaction.guild_id or interaction.channel_id)
     battle = ACTIVE_BATTLES.get(key)
@@ -2951,34 +2986,66 @@ async def progress_turn(interaction: discord.Interaction):
     actions = []
     p_cursor = battle.get("player_cursor", 0)
     e_cursor = battle.get("enemy_cursor", 0)
-
-    # 양 팀에 예약이 남아 있는 동안 플레이어/적을 한 번씩 교대한다.
-    while any(queues.get(uid) and not is_dead(CHARACTERS[uid]) for uid in players) and any(queues.get(uid) and not is_dead(CHARACTERS[uid]) for uid in enemies):
+    paired_actions = []
+    # 양 팀의 예약 순서대로 스킬을 1:1 대응한다.
+    while True:
         p_uid, p_cursor = next_actor(players, queues, p_cursor)
-        if p_uid is not None:
-            actions.append((p_uid, queues[p_uid].pop(0)))
         e_uid, e_cursor = next_actor(enemies, queues, e_cursor)
-        if e_uid is not None:
-            actions.append((e_uid, queues[e_uid].pop(0)))
+        if p_uid is None or e_uid is None:
+            if p_uid is not None:
+                paired_actions.append((p_uid, queues[p_uid].pop(0), None))
+            if e_uid is not None:
+                paired_actions.append((e_uid, queues[e_uid].pop(0), None))
+            break
+        p_action = queues[p_uid].pop(0)
+        e_action = queues[e_uid].pop(0)
+        p_skill = load_skills().get(p_action["skill"])
+        e_skill = load_skills().get(e_action["skill"])
+        can_clash = bool(p_skill and e_skill and p_skill.get("coins", 0) > 0
+                         and e_skill.get("coins", 0) > 0
+                         and not p_skill.get("no_clash") and not e_skill.get("no_clash"))
+        if can_clash:
+            p_found, _ = prepare_effective_skill(p_skill, CHARACTERS[p_uid], p_uid, set(players))
+            e_found, _ = prepare_effective_skill(e_skill, CHARACTERS[e_uid], e_uid, set(enemies))
+            p_mod = clash_modifier(CHARACTERS[p_uid], True, p_found)
+            e_mod = clash_modifier(CHARACTERS[e_uid], True, e_found)
+            clash_rounds = []
+            while True:
+                p_rolls, p_rate, _ = roll_skill(p_found, CHARACTERS[p_uid]["mentality"], CHARACTERS[p_uid].get("statuses", {}))
+                e_rolls, e_rate, _ = roll_skill(e_found, CHARACTERS[e_uid]["mentality"], CHARACTERS[e_uid].get("statuses", {}))
+                p_total, e_total = sum(p_rolls) + p_mod, sum(e_rolls) + e_mod
+                clash_rounds.append({
+                    "attack": p_rolls, "defend": e_rolls, "attack_rate": p_rate, "defend_rate": e_rate,
+                    "attack_sum": p_total, "defend_sum": e_total,
+                    "removed_attack": 0, "removed_defend": 0,
+                })
+                if p_total != e_total:
+                    break
+            p_won = p_total > e_total
+            paired_actions.append((p_uid, p_action, {"rounds": clash_rounds, "won": p_won, "opponent_uid": e_uid}))
+            paired_actions.append((e_uid, e_action, {"rounds": clash_rounds, "won": not p_won, "opponent_uid": p_uid}))
+        else:
+            paired_actions.append((p_uid, p_action, None))
+            paired_actions.append((e_uid, e_action, None))
 
-    # 한 팀의 예약이 먼저 소진되면 남은 팀의 예약은 순서대로 연속 처리한다.
+    # 짝이 없는 잔여 예약은 합 없이 발동한다.
     for team, cursor in ((players, p_cursor), (enemies, e_cursor)):
         while True:
             uid, cursor = next_actor(team, queues, cursor)
             if uid is None:
                 break
-            actions.append((uid, queues[uid].pop(0)))
-
+            actions.append((uid, queues[uid].pop(0), None))
+    actions = paired_actions + actions
     battle["player_cursor"] = p_cursor
     battle["enemy_cursor"] = e_cursor
 
     output = []
     touched = set()
     battle_ended = False
-    for uid, action in actions:
+    for uid, action, clash_context in actions:
         if is_dead(CHARACTERS[uid]):
             continue
-        target_uid = action.get("target_uid")
+        target_uid = clash_context.get("opponent_uid") if clash_context else action.get("target_uid")
         if target_uid and is_dead(CHARACTERS[target_uid]):
             output.append(discord.Embed(
                 title=f"{CHARACTERS[uid]['name']} — 행동 취소",
@@ -2986,7 +3053,14 @@ async def progress_turn(interaction: discord.Interaction):
                 color=discord.Color.dark_grey(),
             ))
             continue
-        embed, changed = await resolve_reserved_skill(uid, action, battle)
+        if clash_context is not None and not clash_context["won"]:
+            output.append(discord.Embed(
+                title=f"{CHARACTERS[uid]['name']} — {action['skill']}",
+                description="합 패배 — 상대 스킬만 발동합니다.",
+                color=discord.Color.dark_grey(),
+            ))
+            continue
+        embed, changed = await resolve_reserved_skill(uid, action, battle, clash_context)
         touched.update(changed)
         output.append(embed)
         if battle_outcome(battle) is not None:
@@ -3157,9 +3231,6 @@ async def use_skill(
     if not found:
         await reply_error(interaction, f"`{skill}` 스킬이 skills.json 에 없습니다.")
         return
-    if found["coins"] > 0 and target is None:
-        await reply_error(interaction, "공격 기술은 대상을 지정해야 합니다.")
-        return
     if "합값으로 계산" in found["raw"] and target is None:
         await reply_error(interaction, "이 기술은 상대를 지정해야 마지막 합산값을 위력으로 적용할 수 있습니다.")
         return
@@ -3178,14 +3249,20 @@ async def use_skill(
             await reply_error(interaction, "현재 전투의 참가자가 아닙니다.")
             return
         target_uid = str(target.id) if target else None
-        if target_uid and target_uid not in participants:
-            await reply_error(interaction, "전투 참가자만 스킬 대상으로 지정할 수 있습니다.")
+        opposing_team_ids = battle["enemies"] if uid in battle["players"] else battle["players"]
+        if target_uid and (target_uid not in participants or is_dead(CHARACTERS[target_uid])):
+            await reply_error(interaction, "대상은 현재 전투에 참가 중인 생존 캐릭터만 지정할 수 있습니다.")
             return
         if found["coins"] > 0:
-            own_team_ids = battle["players"] if uid in battle["players"] else battle["enemies"]
-            if target_uid in own_team_ids:
-                await reply_error(interaction, "공격 기술은 상대 팀 캐릭터를 대상으로 지정해야 합니다.")
+            if target_uid and target_uid not in opposing_team_ids:
+                await reply_error(interaction, "공격 기술의 대상은 현재 전투 중인 상대 팀 캐릭터여야 합니다.")
                 return
+            if target_uid is None:
+                living_targets = [x for x in opposing_team_ids if not is_dead(CHARACTERS[x])]
+                if not living_targets:
+                    await reply_error(interaction, "대상으로 지정할 수 있는 생존 적이 없습니다.")
+                    return
+                target_uid = random.choice(living_targets)
         # 예약 시점에도 장비/키워드 사용 조건을 확인한다.
         special_gear = missing_special_gear(ch, found)
         if special_gear:
@@ -3214,6 +3291,11 @@ async def use_skill(
             f"**{ch['name']}** — **{skill}** 예약 완료. (남은 코스트 {ch['cost']} / 대상: {target_name})",
             ephemeral=True,
         )
+        return
+
+    # 전투 밖에서는 공격 기술의 대상을 직접 지정해야 합니다.
+    if found["coins"] > 0 and target is None:
+        await reply_error(interaction, "공격 기술은 대상을 지정해야 합니다.")
         return
 
     # --- 사용 조건 ---
