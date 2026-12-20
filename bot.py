@@ -93,7 +93,13 @@ def load_characters() -> dict:
         # 이전 버전(스킬 전체를 저장) -> 스킬 이름 목록으로 변환
         for ch in data.values():
             ch.setdefault("max_cost", 10)
-            ch["skills"] = [s["name"] if isinstance(s, dict) else s for s in ch.get("skills", [])][:4]
+            previous_skills = [s["name"] if isinstance(s, dict) else s for s in ch.get("skills", [])]
+            temporary = list(ch.get("temporary_skills", []))
+            for granted in ("처분", "푸리오소-레플리카"):
+                if granted in previous_skills and granted not in temporary:
+                    temporary.append(granted)
+            ch["temporary_skills"] = temporary
+            ch["skills"] = [name for name in previous_skills if name not in ("처분", "푸리오소-레플리카")][:4]
             # 이전 버전(아이템 이름 목록) -> {이름: 개수}
             if isinstance(ch.get("items"), list):
                 counted = {}
@@ -583,8 +589,17 @@ def build_sheet_embed(uid: str) -> discord.Embed:
         for n in ch["skills"]
     ]
     embed.add_field(
-        name="스킬",
+        name="보유 스킬 (최대 4개)",
         value=clip("\n".join(skill_lines) or "없음"),
+        inline=False,
+    )
+    temporary_lines = [
+        f"• **{n}** — {skill_bits(catalog[n])}" if n in catalog else f"• {n} (skills.json 에 없음)"
+        for n in ch.get("temporary_skills", [])
+    ]
+    embed.add_field(
+        name="임시 스킬",
+        value=clip("\n".join(temporary_lines) or "없음"),
         inline=False,
     )
     embed.set_footer(text=f"사용자 ID: {uid}")
@@ -1582,6 +1597,7 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
 
     start_effects = {}
     for uid in players + enemies:
+        CHARACTERS[uid]["temporary_skills"] = []
         start_effects[uid] = apply_turn_start_effects(uid)
     costs = {}
     for uid in players + enemies:
@@ -1650,12 +1666,13 @@ def equipped_armor_entry(ch: dict) -> dict:
     return next((e for e in load_equipment().get("armors", []) if e.get("name") == ch.get("armor")), {})
 
 
-def add_character_skill(ch: dict, name: str) -> bool:
-    owned = ch.setdefault("skills", [])
-    if name in load_skills() and name not in owned and len(owned) < 4:
-        owned.append(name)
-        return True
-    return name in owned
+def add_temporary_skill(ch: dict, name: str) -> bool:
+    temporary = ch.setdefault("temporary_skills", [])
+    if name not in load_skills():
+        return False
+    if name not in temporary:
+        temporary.append(name)
+    return True
 
 
 def apply_mirror_passive(owner: dict, other: dict, lines: list[str], owner_label: str) -> bool:
@@ -2055,8 +2072,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
                 if target_ch["statuses"]["예지안"] <= 0:
                     target_ch["statuses"].pop("예지안", None)
                     add_keyword(target_ch, "예지안 과열")
-                    added = add_character_skill(target_ch, "처분")
-                    lines.append("예지안 소진: 예지안 과열 획득" + (" / 처분 스킬 추가" if added else " / 스킬 보유 한도(4개)로 처분 추가 불가"))
+                    added = add_temporary_skill(target_ch, "처분")
+                    lines.append("예지안 소진: 예지안 과열 획득" + (" / 임시 스킬 처분 획득" if added else " / 처분 스킬 지급 실패"))
             else:
                 lines.append("예지안 회피 실패")
         if clash_won:
@@ -2371,13 +2388,13 @@ async def progress_turn(interaction: discord.Interaction):
     for participant_uid in players + enemies:
         state = CHARACTERS[participant_uid].setdefault("weapon_state", {})
         if state.get("pending_furioso", False):
-            added = add_character_skill(CHARACTERS[participant_uid], "푸리오소-레플리카")
+            added = add_temporary_skill(CHARACTERS[participant_uid], "푸리오소-레플리카")
             if added:
                 state["pending_furioso"] = False
                 state["directive_skill"] = "푸리오소-레플리카"
-                boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: 지령 9회 달성 — 푸리오소-레플리카 추가")
+                boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: 지령 9회 달성 — 임시 스킬 푸리오소-레플리카 획득")
             else:
-                boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: 지령 9회 달성 — 스킬 보유 한도(4개)로 푸리오소-레플리카 추가 보류")
+                boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: 푸리오소-레플리카 지급 실패")
 
     # 턴이 끝났으므로 참가자 모두에게 새 코스트를 배정한다.
     next_costs = {}
@@ -2435,9 +2452,14 @@ async def skill_autocomplete(interaction: discord.Interaction, current: str):
     ch = CHARACTERS.get(uid)
     if not ch:
         return []
+    battle = ACTIVE_BATTLES.get(str(interaction.guild_id or interaction.channel_id))
+    in_battle = bool(battle and uid in battle["players"] + battle["enemies"])
+    available = list(ch["skills"])
+    if in_battle:
+        available.extend(n for n in ch.get("temporary_skills", []) if n not in available)
     return [
         app_commands.Choice(name=n[:100], value=n[:100])
-        for n in ch["skills"]
+        for n in available
         if current.lower() in n.lower()
     ][:25]
 
@@ -2495,8 +2517,15 @@ async def use_skill(
         await reply_error(interaction, "본인 캐릭터이거나 서버 관리 권한이 있어야 합니다.")
         return
 
-    if skill not in ch["skills"]:
-        await reply_error(interaction, f"`{skill}` 스킬을 보유하고 있지 않습니다. `/캐릭터관리` 에서 선택하세요.")
+    battle_key = str(interaction.guild_id or interaction.channel_id)
+    battle = ACTIVE_BATTLES.get(battle_key)
+    temporary_available = bool(
+        battle
+        and uid in battle["players"] + battle["enemies"]
+        and skill in ch.get("temporary_skills", [])
+    )
+    if skill not in ch["skills"] and not temporary_available:
+        await reply_error(interaction, f"`{skill}` 스킬을 보유하고 있지 않거나 현재 사용할 수 있는 임시 스킬이 아닙니다.")
         return
     found = load_skills().get(skill)
     if not found:
@@ -2517,8 +2546,6 @@ async def use_skill(
         target = user or interaction.user
 
     # 전투 중에는 스킬을 즉시 발동하지 않고 예약한다.
-    battle_key = str(interaction.guild_id or interaction.channel_id)
-    battle = ACTIVE_BATTLES.get(battle_key)
     if battle:
         participants = battle["players"] + battle["enemies"]
         if uid not in participants:
