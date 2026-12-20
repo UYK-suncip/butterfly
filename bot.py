@@ -713,13 +713,26 @@ async def delete_sheet_message(ch: dict):
 ACTIVE_BATTLES: dict = {}
 
 
-def parse_member_ids(raw: str) -> list[str]:
-    ids = [part.strip().strip("<@!>") for part in raw.split(",") if part.strip()]
-    if not ids or len(ids) > 20 or len(set(ids)) != len(ids):
-        raise ValueError("참가자 ID는 중복 없이 1~20명까지 쉼표로 구분해 입력하세요.")
-    if not all(uid.isdigit() for uid in ids):
-        raise ValueError("참가자는 Discord 사용자 ID(숫자)로 입력하세요.")
-    return ids
+def parse_member_ids(raw: str, allow_names: bool = False) -> list[str]:
+    selected = []
+    for part in raw.split(","):
+        token = part.strip().strip("<@!>")
+        if not token:
+            continue
+        if token.isdigit():
+            uid = token
+        elif allow_names:
+            matches = [uid for uid, ch in CHARACTERS.items()
+                       if str(ch.get("name", "")).casefold() == token.casefold()]
+            if len(matches) != 1:
+                raise ValueError(f"적 캐릭터 이름을 하나로 확인할 수 없습니다: {token}")
+            uid = matches[0]
+        else:
+            raise ValueError("플레이어는 Discord 사용자 ID(숫자)로 입력하세요.")
+        selected.append(uid)
+    if not selected or len(selected) > 20 or len(set(selected)) != len(selected):
+        raise ValueError("참가자는 중복 없이 1~20명까지 쉼표로 구분해 입력하세요.")
+    return selected
 
 
 def combat_cost_modifier(ch: dict) -> int:
@@ -1826,15 +1839,40 @@ async def delete_character(interaction: discord.Interaction, user: Optional[disc
     )
 
 
+async def battle_selection_autocomplete(interaction: discord.Interaction, current: str, enemy_names: bool):
+    parts = current.split(",")
+    prefix = ", ".join(parts[:-1]).strip()
+    prefix = f"{prefix}, " if prefix else ""
+    query = parts[-1].strip().casefold()
+    choices = []
+    for uid, ch in CHARACTERS.items():
+        name = str(ch.get("name", uid))
+        if query and query not in name.casefold() and query not in uid:
+            continue
+        value = prefix + (name if enemy_names else uid)
+        if len(value) <= 100:
+            choices.append(app_commands.Choice(name=f"{name} ({uid})"[:100], value=value))
+    return choices[:25]
+
+
+async def player_ids_autocomplete(interaction: discord.Interaction, current: str):
+    return await battle_selection_autocomplete(interaction, current, False)
+
+
+async def enemy_ids_autocomplete(interaction: discord.Interaction, current: str):
+    return await battle_selection_autocomplete(interaction, current, True)
+
+
 # ==================================
 # 전투 시작 / 턴 진행
 # ==================================
 
 @bot.tree.command(name="전투시작", description="플레이어 팀과 테스트용 적 팀(플레이어 캐릭터 가능)으로 전투를 시작합니다.")
 @app_commands.describe(
-    player_ids="플레이어 팀 사용자 ID 목록 (쉼표로 구분)",
-    enemy_ids="적 팀 사용자 ID 목록 (테스트용 플레이어 ID 가능, 쉼표로 구분)",
+    player_ids="플레이어 팀 ID 선택 (여러 명은 쉼표로 구분)",
+    enemy_ids="적 팀 캐릭터 이름 선택 (여러 명은 쉼표로 구분)",
 )
+@app_commands.autocomplete(player_ids=player_ids_autocomplete, enemy_ids=enemy_ids_autocomplete)
 async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_ids: str):
     key = str(interaction.guild_id or interaction.channel_id)
     if key in ACTIVE_BATTLES:
@@ -1842,7 +1880,7 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
         return
     try:
         players = parse_member_ids(player_ids)
-        enemies = parse_member_ids(enemy_ids)
+        enemies = parse_member_ids(enemy_ids, allow_names=True)
     except ValueError as exc:
         await reply_error(interaction, str(exc))
         return
@@ -2031,7 +2069,7 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
 
 def missing_special_gear(ch: dict, skill: dict) -> Optional[str]:
     raw, name = skill.get("raw", ""), skill.get("name", "")
-    if name == "무기 예열" and not has_named_gear(ch, "라미에르[여명]", "라미에르[황혼]", "스티그마제 공방"):
+    if name == "무기 예열" and not has_named_gear(ch, "라미에르[여명]", "라미에르[황혼]", "스티그마 공방제 무기"):
         return "라미에르[여명] / 라미에르[황혼] / 스티그마제 공방 무기 중 하나"
     if "차원검 필요" in raw and not has_named_gear(ch, "차원검"):
         return "차원검"
@@ -2125,6 +2163,16 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
             skill["name"], skill["coins"], skill["value"] = "꿰뚫기[연계]", 4, 3
             special["extra_coin_groups"] = [{"coins": 1, "value": 30}]
             special["linked_uid"], special["variant"] = linked, "연계"
+    if name in SWORDSMANSHIP_SKILLS and ch.get("armor") == "어검도복":
+        skill["value"] += 1
+        special["afterglow_bonus"] = 1
+    if name == "일회참삼첨작사절괴괴사사살":
+        max_hp = max(1, int(ch.get("max_hp", 100)))
+        lost_hp = max(0, max_hp - int(ch.get("hp", 0)))
+        bonus = (lost_hp * 4) // max_hp
+        skill["value"] += bonus
+        if bonus:
+            special["lost_hp_power"] = bonus
     if ch.get("weapon") == "혈겁마도-업(業)" and skill.get("coins", 0):
         if chance_hit(40):
             skill["coins"] += 1
@@ -2138,6 +2186,8 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     statuses = ch.setdefault("statuses", {})
     modifier = 0
     modifier += 2 * int(statuses.get("용의 기운", 0))
+    if is_attacker and skill.get("base_name", skill.get("name", "")) in SWORDSMANSHIP_SKILLS and ch.get("artifact") == "검영참":
+        modifier += 1
     if not is_attacker and skill.get("name") != "회격":
         modifier += 2 * int(statuses.get("잔영", 0)) + int(statuses.get("회피값", 0))
     modifier -= 2 * int(statuses.get("빙결", 0))
@@ -2298,6 +2348,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
     is_opponent = bool(target_uid and target_ch is not None and (target_uid in other_team or ch.get("weapon") == "혈겁마도-업(業)"))
     is_ally = bool(target_uid and target_uid in own_team and target_ch is not None)
     lines, touched = [], {uid}
+    if special.get("afterglow_bonus"):
+        lines.append("잔향: 어검술 위력 +1")
+    if special.get("lost_hp_power"):
+        lines.append(f"잃은 체력 25%당 코인 위력 +1: 코인 위력 +{special['lost_hp_power']}")
     if special.get("directive_success"):
         lines.append(f"지령 성공: 코인값 +2 ({special.get('directive_progress', 0)}/9)")
     elif special.get("directive_failed"):
@@ -2356,7 +2410,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
         found["name"], found["coins"], found["value"] = "골단", 4, 5
         clash_won, 골단 = True, True
         lines.append(f"육참 합 패배: 정신력 +10 → {ch['mentality']} / 골단 발동")
-    skill_activates = (clash_won or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
+    skill_activates = clash_won and not special.get("oracle_evaded")
+    if not clash_won and found.get("unbreakable_coin", False):
+        lines.append("합 패배 — 파괴불가코인 파괴, 스킬 발동 실패")
     attack_missed = False
     weapon_bonus = 0
     weapon = ch.get("weapon")
