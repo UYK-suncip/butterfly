@@ -415,6 +415,19 @@ def roll_decisive_clash(attacker_mentality: int, defender_mentality: int, attack
         if attack_sum != defend_sum:
             return rounds, attack_sum > defend_sum
 
+def apply_damage(ch: dict, amount: int) -> int:
+    """피해를 적용하되 체력은 0 아래로 내려가지 않게 합니다. 실제 적용 피해량을 반환합니다."""
+    current_hp = max(0, int(ch.get("hp", 0)))
+    damage = min(current_hp, max(0, int(amount)))
+    ch["hp"] = current_hp - damage
+    return damage
+
+
+def is_dead(ch: dict) -> bool:
+    """체력이 0이면 사망 상태입니다."""
+    return int(ch.get("hp", 0)) <= 0
+
+
 def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: dict) -> int:
     """최종 위력에서 방어 기술의 턴 한정 감소량을 차감합니다."""
     defenses = defender.setdefault("turn_defenses", [])
@@ -445,6 +458,8 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
 def apply_turn_boundary_effects(uid: str) -> list[str]:
     """양 팀의 행동이 모두 끝난 턴 경계에서 보유 키워드 효과를 처리합니다."""
     ch = CHARACTERS[uid]
+    if is_dead(ch):
+        return []
     statuses = ch.setdefault("statuses", {})
     defenses = ch.setdefault("turn_defenses", [])
     for effect in list(defenses):
@@ -457,14 +472,16 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
     if ch.get("weapon") in ("라미에르[여명]", "라미에르[황혼]"):
         burn_reduction += 2
     for keyword, stacks in list(statuses.items()):
+        if is_dead(ch):
+            break
         stacks = max(0, int(stacks))
         if stacks <= 0:
             statuses.pop(keyword, None)
             continue
         if keyword == "화상":
             damage = max(0, stacks - burn_reduction)
-            ch["hp"] -= damage
-            lines.append(f"화상 {stacks}스택: 체력 -{damage}")
+            actual = apply_damage(ch, damage)
+            lines.append(f"화상 {stacks}스택: 체력 -{actual}")
         elif keyword == "공포":
             change = -3 * stacks
             ch["mentality"] += change
@@ -490,21 +507,23 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
                 lines.append(f"수해: 체력 +{healed}")
         elif keyword == "방사능":
             damage = stacks * 2
-            ch["hp"] -= damage
-            lines.append(f"방사능 {stacks}스택: 체력 -{damage}")
+            actual = apply_damage(ch, damage)
+            lines.append(f"방사능 {stacks}스택: 체력 -{actual}")
         elif keyword == "밀랍 날개":
             cost = stacks * 3
             ch["mentality"] -= cost
             lines.append(f"밀랍 날개 {stacks}스택: 정신력 -{cost}")
         elif keyword == "갈망" and ch.get("weapon") == "혈겁마도-업(業)" and ch["hp"] <= int(ch.get("max_hp", 100)) * 0.5:
             loss = max(1, int(ch.get("max_hp", 100) * 0.02))
-            ch["hp"] -= loss
-            lines.append(f"갈망: 체력 -{loss}")
+            actual = apply_damage(ch, loss)
+            lines.append(f"갈망: 체력 -{actual}")
     return lines
 
 
 def apply_turn_start_effects(uid: str) -> list[str]:
     ch = CHARACTERS[uid]
+    if is_dead(ch):
+        return []
     statuses = ch.setdefault("statuses", {})
     lines = []
     weapon_state = ch.setdefault("weapon_state", {})
@@ -579,7 +598,7 @@ def build_sheet_embed(uid: str) -> discord.Embed:
     ch = CHARACTERS[uid]
     embed = discord.Embed(title=f"⏳ 시공록 — {ch['name']}", color=discord.Color.blurple())
 
-    embed.add_field(name="체력", value=f"`{ch['hp']}`", inline=True)
+    embed.add_field(name="체력", value=f"`{max(0, int(ch['hp']))}`" + (" (사망)" if is_dead(ch) else ""), inline=True)
     embed.add_field(name="정신력", value=f"`{ch['mentality']:+d}`", inline=True)
     embed.add_field(name="코스트", value=f"`{ch['cost']} / {ch.get('max_cost', 10)}`", inline=True)
 
@@ -706,9 +725,22 @@ def next_actor(team: list[str], queues: dict, cursor: int) -> tuple[Optional[str
     for offset in range(len(team)):
         index = (cursor + offset) % len(team)
         uid = team[index]
-        if queues.get(uid):
+        if queues.get(uid) and not is_dead(CHARACTERS[uid]):
             return uid, (index + 1) % len(team)
     return None, cursor
+
+
+def battle_outcome(battle: dict) -> Optional[str]:
+    """한쪽 팀이 전멸했으면 승리 팀을, 양쪽 모두 전멸했으면 무승부를 반환합니다."""
+    players_alive = any(not is_dead(CHARACTERS[uid]) for uid in battle["players"])
+    enemies_alive = any(not is_dead(CHARACTERS[uid]) for uid in battle["enemies"])
+    if players_alive and enemies_alive:
+        return None
+    if players_alive:
+        return "players"
+    if enemies_alive:
+        return "enemies"
+    return "draw"
 
 
 # ==================================
@@ -1793,6 +1825,12 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
     if missing:
         await reply_error(interaction, "등록되지 않은 캐릭터 ID: " + ", ".join(missing))
         return
+    if not any(not is_dead(CHARACTERS[uid]) for uid in players):
+        await reply_error(interaction, "플레이어 팀에 생존한 캐릭터가 없습니다.")
+        return
+    if not any(not is_dead(CHARACTERS[uid]) for uid in enemies):
+        await reply_error(interaction, "적 팀에 생존한 캐릭터가 없습니다.")
+        return
 
     start_effects = {}
     for uid in players + enemies:
@@ -1875,17 +1913,17 @@ def add_temporary_skill(ch: dict, name: str) -> bool:
 
 
 def apply_mirror_passive(owner: dict, other: dict, lines: list[str], owner_label: str) -> bool:
-    if owner.get("weapon") != "거울" or not chance_hit(10):
+    if is_dead(owner) or owner.get("weapon") != "거울" or not chance_hit(10):
         return False
     damage = calculate_damage(10, owner, other, {"props": ["베기"]})
-    other["hp"] -= damage
+    actual = apply_damage(other, damage)
     owner["weapon"] = None
     inv = owner.setdefault("equipment_inventory", {})
     if int(inv.get("거울", 0)) > 0:
         inv["거울"] -= 1
         if inv["거울"] <= 0:
             inv.pop("거울", None)
-    lines.append(f"{owner_label} 거울 반사: 베기 피해 {damage}, 거울 파괴")
+    lines.append(f"{owner_label} 거울 반사: 베기 피해 {actual}, 거울 파괴")
     return True
 
 
@@ -1949,8 +1987,8 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         add_keyword(defender, "방사능", 1)
         radiation_stacks = int(defender.setdefault("statuses", {}).get("방사능", 0))
         radiation = 3 * max(1, coin_count) * radiation_stacks
-        defender["hp"] -= radiation
-        lines.append(f"방사선: 방사능 {radiation_stacks} 부여 및 코인 피해 {radiation}")
+        actual = apply_damage(defender, radiation)
+        lines.append(f"방사선: 방사능 {radiation_stacks} 부여 및 코인 피해 {actual}")
     fracture_chance = 10 if weapon == "뼈오함마" else 15 if weapon == "오함마" else 0
     if weapon == "후회-오함마":
         fracture_chance = 25
@@ -2255,11 +2293,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
         removed_by_defender = sum(int(r.get("removed_attack", 0)) for r in clash_rounds)
         removed_total = removed_by_attacker + removed_by_defender
         if removed_total and ch.get("weapon") == "르 베제 드 모르":
-            target_ch["hp"] -= 2 * removed_total
-            lines.append(f"악독: 합 중 코인 {removed_total}개 제거로 피해 {2 * removed_total}")
+            actual = apply_damage(target_ch, 2 * removed_total)
+            lines.append(f"악독: 합 중 코인 {removed_total}개 제거로 피해 {actual}")
         if removed_total and target_ch.get("weapon") == "르 베제 드 모르":
-            ch["hp"] -= 2 * removed_total
-            lines.append(f"악독: 합 중 코인 {removed_total}개 제거로 피해 {2 * removed_total}")
+            actual = apply_damage(ch, 2 * removed_total)
+            lines.append(f"악독: 합 중 코인 {removed_total}개 제거로 피해 {actual}")
         if not clash_won and int(target_ch.setdefault("statuses", {}).get("예지안", 0)) > 0:
             _, evade_won = roll_decisive_clash(
                 target_ch["mentality"], ch["mentality"],
@@ -2406,8 +2444,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
                 lines.append(f"{target_ch['name']} 피격 없음")
             else:
                 damage = calculate_damage(final_total, ch, target_ch, found)
-                target_ch["hp"] -= damage
-                lines.append(f"{target_ch['name']} 피해: {damage} (체력 {target_ch['hp']})")
+                actual = apply_damage(target_ch, damage)
+                lines.append(f"{target_ch['name']} 피해: {actual} (체력 {target_ch['hp']})")
                 if skill_activates:
                     apply_weapon_hit_passives(ch, target_ch, found, found["coins"], lines)
                     wax = int(ch.setdefault("statuses", {}).get("밀랍 날개", 0))
@@ -2421,34 +2459,34 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
                                 continue
                             extra_target = CHARACTERS[extra_uid]
                             extra_damage = calculate_damage(final_total, ch, extra_target, found)
-                            extra_target["hp"] -= extra_damage
+                            actual_extra = apply_damage(extra_target, extra_damage)
                             touched.add(extra_uid)
-                            lines.append(f"광역 난사: {extra_target['name']} 피해 {extra_damage}")
+                            lines.append(f"광역 난사: {extra_target['name']} 피해 {actual_extra}")
                     apply_mirror_passive(ch, target_ch, lines, "공격자")
                     apply_mirror_passive(target_ch, ch, lines, "피격자")
             bleed_multiplier = 2 if target_ch.get("weapon") == "매화첨" else 1
             bleed = 0 if guarded or not skill_activates else int(target_ch.setdefault("statuses", {}).get("출혈", 0)) * int(found["coins"]) * bleed_multiplier
             if bleed:
-                target_ch["hp"] -= bleed
-                lines.append(f"출혈 발동: {bleed}")
+                actual = apply_damage(target_ch, bleed)
+                lines.append(f"출혈 발동: {actual}")
             ruin = 0 if guarded or not skill_activates else int(target_ch.setdefault("statuses", {}).get("괴괴(怪壞)", 0))
             if ruin:
                 extra = (int(found["coins"]) // 2) * ruin
-                target_ch["hp"] -= extra
-                lines.append(f"괴괴(怪壞) 피해: {extra}")
+                actual = apply_damage(target_ch, extra)
+                lines.append(f"괴괴(怪壞) 피해: {actual}")
             if target_ch["hp"] <= 0 and ch.get("weapon") == "혈겁마도-업(業)":
                 ch["hp"] += 10
                 lines.append("혈겁: 적 처치, 체력 +10")
             touched.add(target_uid)
-            counter = 0 if guarded or not skill_activates else sum(int(e.get("amount", 0)) for e in target_ch.setdefault("turn_defenses", []) if e.get("kind") == "counter_damage")
+            counter = 0 if guarded or not skill_activates or is_dead(target_ch) else sum(int(e.get("amount", 0)) for e in target_ch.setdefault("turn_defenses", []) if e.get("kind") == "counter_damage")
             if counter:
-                ch["hp"] -= counter
-                lines.append(f"반격 피해: {ch['name']} 체력 -{counter} (체력 {ch['hp']})")
+                actual = apply_damage(ch, counter)
+                lines.append(f"반격 피해: {ch['name']} 체력 -{actual} (체력 {ch['hp']})")
                 touched.add(uid)
 
         if special.get("maehwa_execute") and skill_activates:
-            ch["hp"] -= 20
-            lines.append("오혈읍루: 사용 후 자신의 체력 -20")
+            actual = apply_damage(ch, 20)
+            lines.append(f"오혈읍루: 사용 후 자신의 체력 -{actual}")
 
         for kind, amount in found.get("defense", {}).items():
             if amount:
@@ -2483,8 +2521,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
                 continue
             if effect["stat"] == "mentality" and "자신의 정신력 -5" in found["raw"]:
                 continue
-            ch[effect["stat"]] += effect["amount"]
-            lines.append(f"{effect['label']} {effect['amount']:+d} → {ch[effect['stat']]}")
+            if effect["stat"] == "hp" and int(effect["amount"]) < 0:
+                actual = apply_damage(ch, -int(effect["amount"]))
+                lines.append(f"{effect['label']} -{actual} → {ch['hp']}")
+            else:
+                ch[effect["stat"]] += effect["amount"]
+                lines.append(f"{effect['label']} {effect['amount']:+d} → {ch[effect['stat']]}")
 
         grant_skill_keywords(special["base_name"], ch, target_ch, own_team, uid, special,
                              lines, touched, found["coins"], skill_activates)
@@ -2542,7 +2584,7 @@ async def progress_turn(interaction: discord.Interaction):
     e_cursor = battle.get("enemy_cursor", 0)
 
     # 양 팀에 예약이 남아 있는 동안 플레이어/적을 한 번씩 교대한다.
-    while any(queues.get(uid) for uid in players) and any(queues.get(uid) for uid in enemies):
+    while any(queues.get(uid) and not is_dead(CHARACTERS[uid]) for uid in players) and any(queues.get(uid) and not is_dead(CHARACTERS[uid]) for uid in enemies):
         p_uid, p_cursor = next_actor(players, queues, p_cursor)
         if p_uid is not None:
             actions.append((p_uid, queues[p_uid].pop(0)))
@@ -2563,17 +2605,60 @@ async def progress_turn(interaction: discord.Interaction):
 
     output = []
     touched = set()
+    battle_ended = False
     for uid, action in actions:
+        if is_dead(CHARACTERS[uid]):
+            continue
+        target_uid = action.get("target_uid")
+        if target_uid and is_dead(CHARACTERS[target_uid]):
+            output.append(discord.Embed(
+                title=f"{CHARACTERS[uid]['name']} — 행동 취소",
+                description=f"대상 {CHARACTERS[target_uid]['name']}이(가) 이미 사망했습니다.",
+                color=discord.Color.dark_grey(),
+            ))
+            continue
         embed, changed = await resolve_reserved_skill(uid, action, battle)
         touched.update(changed)
         output.append(embed)
-    # 모든 예약 행동이 끝난 뒤, 턴 경계 효과를 양 팀 전체에 처리합니다.
+        if battle_outcome(battle) is not None:
+            battle_ended = True
+            break
+
+    # 한쪽이 전멸했다면 남은 예약과 턴 효과를 처리하지 않고 전투를 종료합니다.
     boundary_lines = []
-    for participant_uid in players + enemies:
-        effects = apply_turn_boundary_effects(participant_uid)
-        if effects:
+    if not battle_ended:
+        for participant_uid in players + enemies:
+            effects = apply_turn_boundary_effects(participant_uid)
+            if effects:
+                touched.add(participant_uid)
+                boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: " + " / ".join(effects))
+        if battle_outcome(battle) is not None:
+            battle_ended = True
+
+    if battle_ended:
+        outcome = battle_outcome(battle)
+        for participant_uid in players + enemies:
+            CHARACTERS[participant_uid]["statuses"] = {}
+            CHARACTERS[participant_uid]["turn_defenses"] = []
             touched.add(participant_uid)
-            boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: " + " / ".join(effects))
+        ACTIVE_BATTLES.pop(key, None)
+        save_characters()
+        for participant_uid in players + enemies:
+            await refresh_sheet(participant_uid)
+        for start in range(0, len(output), 10):
+            await interaction.followup.send(embeds=output[start:start + 10])
+        if outcome == "players":
+            result_text = "플레이어 팀 승리!"
+        elif outcome == "enemies":
+            result_text = "적 팀 승리!"
+        else:
+            result_text = "양 팀 전멸 — 무승부!"
+        await interaction.followup.send(embed=discord.Embed(
+            title="전투 종료",
+            description=result_text + "\n모든 참가자의 상태이상을 초기화했습니다.",
+            color=discord.Color.gold(),
+        ))
+        return
 
     for participant_uid in players + enemies:
         start_effects = apply_turn_start_effects(participant_uid)
@@ -2811,8 +2896,12 @@ async def use_skill(
 
     # --- 즉시 스탯 변화 (예: 정신력 +10) ---
     for e in found["stat_effects"]:
-        ch[e["stat"]] += e["amount"]
-        lines.append(f"{e['label']} {e['amount']:+d} → `{ch[e['stat']]}`")
+        if e["stat"] == "hp" and int(e["amount"]) < 0:
+            actual = apply_damage(ch, -int(e["amount"]))
+            lines.append(f"{e['label']} -{actual} → `{ch['hp']}`")
+        else:
+            ch[e["stat"]] += e["amount"]
+            lines.append(f"{e['label']} {e['amount']:+d} → `{ch[e['stat']]}`")
 
     save_characters()
 
