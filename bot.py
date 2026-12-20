@@ -223,6 +223,10 @@ BRACKET_RE = re.compile(r"\[([^\]]*)\]")
 STAT_EFFECT_RE = re.compile(r"(체력|정신력|코스트)\s*([+-]\s*\d+)")
 STAT_KEYS = {"체력": "hp", "정신력": "mentality", "코스트": "cost"}
 
+# 개별 스킬 이름으로 구성된 기술 계열. 계열명 자체는 skills.json의 스킬이 아닙니다.
+WEDGE_SPEAR_SKILLS = {"쐐기 대형 전개", "쾌속찌르기", "섬광의창", "꿰뚫기"}
+SWORDSMANSHIP_SKILLS = {"비섬보", "비검잔위", "무진검결", "만검귀종"}
+
 PROP_RE = re.compile(r"^성질\s*[:：]\s*(.*)$")                                   # [성질:마법/불]
 REQUIRE_RE = re.compile(r"^(.+?)\s*필요$")                                        # [무기 필요]
 MULT_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*%\s*확률로\s*딜\s*(\d+(?:\.\d+)?)\s*배")  # [10%확률로 딜 2배 증가]
@@ -343,11 +347,16 @@ def chance_hit(percent: float) -> bool:
     return random.random() * 100 < percent
 
 
+def skill_group_power_bonus(skill: dict, statuses: dict) -> int:
+    base_name = skill.get("base_name", skill.get("name", ""))
+    return 2 if base_name in WEDGE_SPEAR_SKILLS and int(statuses.get("승기", 0)) > 0 else 0
+
+
 def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None):
     """각 위력 코인을 굴립니다. 마비는 코인별 20% 확률로 해당 코인을 누락시키며 소모되지 않습니다."""
     rate = max(0, min(100, 50 + mentality))
     statuses = statuses or {}
-    value = max(0, int(skill["value"]) + int(statuses.get("신속", 0)) + 2 * int(statuses.get("질풍", 0)) + 6 * int(statuses.get("낭랑검법", 0)) - int(statuses.get("둔화", 0)))
+    value = max(0, int(skill["value"]) + int(statuses.get("신속", 0)) + 2 * int(statuses.get("질풍", 0)) + 6 * int(statuses.get("낭랑검법", 0)) - int(statuses.get("둔화", 0))) + skill_group_power_bonus(skill, statuses)
     results, omitted = [], 0
     eat_omissions = max(0, int(statuses.get("먹", 0)))
     for _ in range(skill["coins"]):
@@ -1954,6 +1963,7 @@ def find_ally_with_gear(team: set[str], uid: str, *tokens: str) -> Optional[str]
 
 def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) -> tuple[dict, dict]:
     skill = copy.deepcopy(base)
+    skill["base_name"] = base["name"]
     special = {"base_name": base["name"], "flat_power": 0, "linked_uid": None,
                "heal_burn": False, "remove_sun": False, "mental_gain": 0}
     name = base["name"]
@@ -2300,8 +2310,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
                 ch["statuses"].pop(key, None)
             lines.append(f"패 모두 소모, 추가 위력 +{bonus}")
         if found["name"] == "꿰뚫기[연계]":
-            first, rate, omitted = roll_skill({"coins": 1, "value": 30}, ch["mentality"], ch["statuses"])
-            second, _, omitted2 = roll_skill({"coins": 3, "value": 3}, ch["mentality"], ch["statuses"])
+            first, rate, omitted = roll_skill({"coins": 1, "value": 30, "base_name": "꿰뚫기"}, ch["mentality"], ch["statuses"])
+            second, _, omitted2 = roll_skill({"coins": 3, "value": 3, "base_name": "꿰뚫기"}, ch["mentality"], ch["statuses"])
             results, omitted = first + second, omitted + omitted2
             lines.append("연계 위력 구성: 1코인 +30 / 3코인 +3")
         else:
@@ -2476,7 +2486,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
     if clash_rounds:
         embed.add_field(name="합 판정 (6d1)", value="\n".join(f"**{i+1}회차** {cd['attack_sum']} 대 {cd['defend_sum']}" for i, cd in enumerate(clash_rounds)), inline=False)
     if found["coins"]:
-        embed.add_field(name="위력 코인", value=f"{found['coins']}코인 / 코인값 +{found['value']}", inline=True)
+        embed.add_field(name="위력 코인", value=f"{found['coins']}코인 / 코인값 +{found['value'] + skill_group_power_bonus(found, ch['statuses'])}", inline=True)
         embed.add_field(name="정신력", value=f"{ch['mentality']:+d}", inline=True)
         embed.add_field(name="최댓값 출현 확률", value=f"{rate}%", inline=True)
         embed.add_field(name="개별 주사위", value=" · ".join(map(str, results)) if results else "합 패배로 발동하지 않음", inline=False)
@@ -2610,9 +2620,9 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
     name = skill.get("name", "")
     if weapon in ("라미에르[여명]", "라미에르[황혼]") and name in ("새벽식 검술", "노을식 검술"):
         cost -= 2
-    if weapon == "벤티쿠네오스" and name == "쐐기식 창술":
+    if weapon == "벤티쿠네오스" and name in WEDGE_SPEAR_SKILLS:
         cost -= 2
-    if name == "어검술" and int(ch.setdefault("statuses", {}).get("결심응진", 0)) > 0:
+    if name in SWORDSMANSHIP_SKILLS and int(ch.setdefault("statuses", {}).get("결심응진", 0)) > 0:
         cost -= 2
     return max(0, cost)
 
@@ -2800,7 +2810,7 @@ async def use_skill(
     if found["coins"]:
         embed.add_field(
             name="주사위 공식",
-            value=f"`0+{found['coins']}d{found['value']}` ({found['coins']}코인 / 코인값 +{found['value']})",
+            value=f"`0+{found['coins']}d{found['value'] + skill_group_power_bonus(found, ch['statuses'])}` ({found['coins']}코인 / 코인값 +{found['value'] + skill_group_power_bonus(found, ch['statuses'])})",
             inline=True,
         )
         embed.add_field(name="정신력", value=f"`{ch['mentality']:+d}`", inline=True)
