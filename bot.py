@@ -139,17 +139,45 @@ def save_characters() -> None:
     _atomic_write(CHAR_FILE, CHARACTERS)
 
 
+def classify_equipment_entry(entry: dict, fallback_group: str) -> str:
+    """효과란의 문구를 기준으로 장비 슬롯을 판별합니다."""
+    effect = str(entry.get("effect", ""))
+    if "코스트" in effect:
+        return "artifacts"
+    if "받는 위력" in effect:
+        return "armors"
+    if "위력" in effect:
+        return "weapons"
+    return fallback_group
+
+
+def normalize_equipment_groups(data: dict) -> dict:
+    """효과란에 명시된 장비 종류가 현재 목록 위치와 다르면 올바른 슬롯으로 이동합니다."""
+    groups = ("weapons", "armors", "artifacts")
+    normalized = {group: [] for group in groups}
+    for group in groups:
+        for entry in data.get(group, []):
+            if not isinstance(entry, dict):
+                continue
+            target = classify_equipment_entry(entry, group)
+            entry["slot"] = {"weapons": "weapon", "armors": "armor", "artifacts": "artifact"}[target]
+            normalized[target].append(entry)
+    for group in groups:
+        data[group] = normalized[group]
+    return data
+
+
 def load_equipment() -> dict:
     """호출할 때마다 파일을 읽으므로 봇을 끄지 않고도 목록을 수정할 수 있습니다."""
     if not EQUIP_FILE.exists():
         _atomic_write(EQUIP_FILE, DEFAULT_EQUIPMENT)
-        return DEFAULT_EQUIPMENT
+        return normalize_equipment_groups(copy.deepcopy(DEFAULT_EQUIPMENT))
     try:
         data = json.loads(EQUIP_FILE.read_text(encoding="utf-8"))
     except json.JSONDecodeError:
         print("equipment.json 형식 오류 - 기본 목록을 사용합니다.")
-        return DEFAULT_EQUIPMENT
-    return data
+        return normalize_equipment_groups(copy.deepcopy(DEFAULT_EQUIPMENT))
+    return normalize_equipment_groups(data)
 
 
 def load_catalog(path: Path, default: dict, key: str) -> list:

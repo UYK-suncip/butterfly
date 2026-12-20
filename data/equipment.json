@@ -887,6 +887,32 @@
         }
       ],
       "burn_damage_reduction": 5
+    },
+    {
+      "name": "어검도복",
+      "slot": "armor",
+      "effect": "받는 위력 -3; 잔향: 어검술의 위력 +1",
+      "incoming_power_reduction": 3,
+      "materials": [
+        {
+          "name": "가죽",
+          "amount": 3
+        },
+        {
+          "name": "수정",
+          "amount": 5
+        },
+        {
+          "name": "금강석",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "잔향",
+          "description": "어검술의 위력 +1."
+        }
+      ]
     }
   ],
   "artifacts": [
@@ -897,6 +923,32 @@
     {
       "name": "부서진 시계",
       "desc": "예시 아티팩트 - 자유롭게 수정하세요"
+    },
+    {
+      "name": "검영참",
+      "slot": "artifact",
+      "effect": "코스트 +2; 검영: 어검술 사용 시 합 위력 +1",
+      "cost_modifier": 2,
+      "materials": [
+        {
+          "name": "수정",
+          "amount": 5
+        },
+        {
+          "name": "금강석",
+          "amount": 1
+        },
+        {
+          "name": "도깨비석",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "검영",
+          "description": "어검술 사용 시 합 위력 +1."
+        }
+      ]
     }
   ],
   "power_rules": {
