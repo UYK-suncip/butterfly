@@ -337,6 +337,8 @@ def parse_skill(text: str) -> dict:
         if km:
             defense["incoming_power_reduction"] = max(defense["incoming_power_reduction"], int(km.group(1)))
 
+    weight_match = re.search(r"가중치\s*\+\s*(\d+)", body)
+    weight = int(weight_match.group(1)) if weight_match else 0
     support = ("합값으로 계산" not in body and "상대 위력" not in body) and (any(x in body for x in ("아군 전체", "자신에게", "본인에게", "자신의 정신력", "자신의 체력", "자신에게 질풍", "자신에게 용의 기운")) or defense["incoming_power_reduction"] > 0 or defense["incoming_damage_reduction"] > 0 or defense["counter_damage"] > 0)
     if not coins and not stat_effects and not defense["incoming_power_reduction"] and not defense["incoming_damage_reduction"] and not defense["counter_damage"] and "합값으로 계산" not in body:
         # 코인이 없는 버프/상태 기술도 원문을 보존해 카탈로그에서 누락하지 않습니다.
@@ -349,7 +351,7 @@ def parse_skill(text: str) -> dict:
         "multiplier": multiplier, "keyword_defs": keyword_defs, "stat_effects": stat_effects,
         "no_clash": any(n in ("합 불가", "상대의 합을 무시하고 발동") for n in notes) or ("상대 위력" in body and coins == 0),
         "notes": notes, "defense": defense, "support": support,
-        "unbreakable_coin": "파괴불가코인" in notes,
+        "unbreakable_coin": "파괴불가코인" in notes, "weight": weight,
     }
 
 def skill_bits(sk: dict) -> str:
@@ -1993,6 +1995,45 @@ def apply_mirror_passive(owner: dict, other: dict, lines: list[str], owner_label
     return True
 
 
+def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
+                        lines: list[str], label: str) -> int:
+    """합 없이 처리되는 추가 대상/지원 공격의 단일 타격을 적용합니다."""
+    if is_dead(defender):
+        lines.append(f"{label}: {defender['name']}은(는) 이미 사망해 공격을 건너뜀")
+        return 0
+    damage = calculate_damage(power, attacker, defender, skill)
+    actual = apply_damage(defender, damage)
+    lines.append(f"{label}: {defender['name']}에게 피해 {actual} (체력 {defender['hp']})")
+    apply_weapon_hit_passives(attacker, defender, skill, int(skill.get("coins", 1)), lines)
+    wax = int(attacker.setdefault("statuses", {}).get("밀랍 날개", 0))
+    if wax:
+        add_keyword(defender, "화상", wax * 2)
+        attacker["mentality"] += 5
+        lines.append(f"밀랍 날개: 화상 {wax * 2} 부여, 정신력 +5")
+    bleed_multiplier = 2 if defender.get("weapon") == "매화첨" else 1
+    bleed = int(defender.setdefault("statuses", {}).get("출혈", 0)) * int(skill.get("coins", 1)) * bleed_multiplier
+    if bleed:
+        actual_bleed = apply_damage(defender, bleed)
+        lines.append(f"{label} 출혈 발동: {actual_bleed}")
+    ruin = int(defender.setdefault("statuses", {}).get("괴괴(怪壞)", 0))
+    if ruin:
+        extra = (int(skill.get("coins", 1)) // 2) * ruin
+        actual_ruin = apply_damage(defender, extra)
+        lines.append(f"{label} 괴괴(怪壞) 피해: {actual_ruin}")
+    apply_mirror_passive(attacker, defender, lines, "공격자")
+    apply_mirror_passive(defender, attacker, lines, "피격자")
+    if defender["hp"] <= 0 and attacker.get("weapon") == "혈겁마도-업(業)":
+        attacker["hp"] += 10
+        lines.append("혈겁: 적 처치, 체력 +10")
+    if not is_dead(defender):
+        counter = sum(int(e.get("amount", 0)) for e in defender.setdefault("turn_defenses", [])
+                      if e.get("kind") == "counter_damage")
+        if counter:
+            actual_counter = apply_damage(attacker, counter)
+            lines.append(f"{label} 반격 피해: {attacker['name']} 체력 -{actual_counter}")
+    return actual
+
+
 def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
     weapon = ch.get("weapon")
     entry = equipped_weapon_entry(ch)
@@ -2131,6 +2172,7 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         special["flat_power"], special["variant"] = 5, "체력 50% 이하"
     if name == "노을빛 검" and wax:
         skill["value"] += max(1, wax // 2)
+        skill["weight"] = int(skill.get("weight", 0)) + 1
         special["variant"] = "밀랍 날개"
     if name == "돌진" and wax:
         skill["value"] += wax
@@ -2175,7 +2217,7 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
             special["lost_hp_power"] = bonus
     if ch.get("weapon") == "혈겁마도-업(業)" and skill.get("coins", 0):
         if chance_hit(40):
-            skill["coins"] += 1
+            skill["weight"] = int(skill.get("weight", 0)) + 1
             special["madness_weight"] = True
         if chance_hit(10):
             special["indiscriminate"] = True
@@ -2341,10 +2383,17 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
     if found["coins"] == 0 and target_ch is None and found.get("support"):
         target_uid, target_ch = uid, ch
     if special.get("indiscriminate") and found.get("coins"):
-        possible_targets = [x for x in player_team | enemy_team if x != uid]
+        possible_targets = [x for x in player_team | enemy_team if x != uid and not is_dead(CHARACTERS[x])]
         if possible_targets:
             target_uid = random.choice(possible_targets)
             target_ch = CHARACTERS[target_uid]
+    weight = max(0, int(found.get("weight", 0)))
+    extra_target_pool = player_team | enemy_team if special.get("indiscriminate") else other_team
+    extra_target_candidates = [
+        x for x in extra_target_pool
+        if x not in (uid, target_uid) and not is_dead(CHARACTERS[x])
+    ]
+    extra_target_uids = random.sample(extra_target_candidates, min(weight, len(extra_target_candidates)))
     is_opponent = bool(target_uid and target_ch is not None and (target_uid in other_team or ch.get("weapon") == "혈겁마도-업(業)"))
     is_ally = bool(target_uid and target_uid in own_team and target_ch is not None)
     lines, touched = [], {uid}
@@ -2410,9 +2459,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
         found["name"], found["coins"], found["value"] = "골단", 4, 5
         clash_won, 골단 = True, True
         lines.append(f"육참 합 패배: 정신력 +10 → {ch['mentality']} / 골단 발동")
-    skill_activates = clash_won and not special.get("oracle_evaded")
-    if not clash_won and found.get("unbreakable_coin", False):
-        lines.append("합 패배 — 파괴불가코인 파괴, 스킬 발동 실패")
+    skill_activates = (clash_won or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
     attack_missed = False
     weapon_bonus = 0
     weapon = ch.get("weapon")
@@ -2439,7 +2486,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
                 found["value"] += 2
                 lines.append("갈망: 코인값 +2")
         if special.get("madness_weight"):
-            lines.append("광기: 스킬 가중치 +1")
+            lines.append("광기: 공격 대상 +1 (가중치)")
         if skill_activates:
             weapon_bonus += weapon_attack_bonus(ch, found, lines)
     if skill_activates:
@@ -2567,6 +2614,25 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
                 actual = apply_damage(ch, counter)
                 lines.append(f"반격 피해: {ch['name']} 체력 -{actual} (체력 {ch['hp']})")
                 touched.add(uid)
+
+        if skill_activates and is_opponent and extra_target_uids:
+            lines.append(f"가중치: 추가 대상 {len(extra_target_uids)}명 — 합 없이 공격")
+            for extra_uid in extra_target_uids:
+                extra_target = CHARACTERS[extra_uid]
+                apply_unopposed_hit(ch, extra_target, found, final_total, lines, "가중치 추가 공격")
+                touched.add(extra_uid)
+
+        if (weapon == "유운잔영검" and skill_activates and is_opponent and found.get("coins")
+                and target_ch is not None and not is_dead(target_ch)):
+            support_skill = {
+                "name": "어검 지원 공격", "base_name": "어검 지원 공격",
+                "coins": 2, "value": 3, "props": ["베기"],
+                "raw": "어검 지원 공격: 2코인 / 코인값 +3 [성질:베기]",
+            }
+            support_results, support_rate, support_omitted = roll_skill(support_skill, ch["mentality"], ch["statuses"])
+            support_power = sum(support_results) + weapon_attack_bonus(ch, support_skill, lines)
+            lines.append(f"유운잔영검 지원 공격 (합 없음): {' + '.join(map(str, support_results))} / 위력 {support_power}")
+            apply_unopposed_hit(ch, target_ch, support_skill, support_power, lines, "유운잔영검")
 
         if special.get("maehwa_execute") and skill_activates:
             actual = apply_damage(ch, 20)
