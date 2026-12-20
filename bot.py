@@ -1104,6 +1104,94 @@ async def equip(interaction: discord.Interaction, slot: app_commands.Choice[str]
     )
 
 
+async def transfer_asset_autocomplete(interaction: discord.Interaction, current: str):
+    uid = str(interaction.user.id)
+    ch = CHARACTERS.get(uid)
+    category = getattr(interaction.namespace, "category", None)
+    if not ch:
+        return []
+    if category == "아이템":
+        inventory = ch.setdefault("items", {})
+        valid_names = {str(e.get("name", "")) for e in load_items()}
+    elif category == "재화":
+        inventory = ch.setdefault("currencies", {})
+        valid_names = {str(e.get("name", "")) for e in load_currencies()}
+    elif category in ("무기", "방어구", "아티팩트"):
+        group = {"무기": "weapons", "방어구": "armors", "아티팩트": "artifacts"}[category]
+        inventory = ch.setdefault("equipment_inventory", {})
+        valid_names = {str(e.get("name", "")) for e in load_equipment().get(group, [])}
+    else:
+        return []
+    return [
+        app_commands.Choice(name=f"{name} ×{int(count)}"[:100], value=name[:100])
+        for name, count in inventory.items()
+        if name in valid_names and int(count) > 0 and current.lower() in name.lower()
+    ][:25]
+
+
+@bot.tree.command(name="양도", description="보유한 아이템·재화·장비를 다른 플레이어에게 양도합니다.")
+@app_commands.describe(recipient="받을 플레이어", category="양도할 물품 종류", asset="양도할 물품", amount="양도할 수량")
+@app_commands.choices(category=[
+    app_commands.Choice(name="아이템", value="아이템"),
+    app_commands.Choice(name="재화", value="재화"),
+    app_commands.Choice(name="무기", value="무기"),
+    app_commands.Choice(name="방어구", value="방어구"),
+    app_commands.Choice(name="아티팩트", value="아티팩트"),
+])
+@app_commands.autocomplete(asset=transfer_asset_autocomplete)
+async def transfer_asset(interaction: discord.Interaction, recipient: discord.Member, category: app_commands.Choice[str], asset: str, amount: app_commands.Range[int, 1, 100000000] = 1):
+    sender_uid = str(interaction.user.id)
+    recipient_uid = str(recipient.id)
+    if sender_uid == recipient_uid:
+        await reply_error(interaction, "자기 자신에게는 양도할 수 없습니다.")
+        return
+    sender = CHARACTERS.get(sender_uid)
+    receiver = CHARACTERS.get(recipient_uid)
+    if not sender:
+        await reply_error(interaction, "등록된 캐릭터가 없습니다. 먼저 /등록을 해주세요.")
+        return
+    if not receiver:
+        await reply_error(interaction, "받는 플레이어가 캐릭터를 등록하지 않았습니다.")
+        return
+    kind = category.value
+    if kind == "아이템":
+        inventory_key = "items"
+        valid_names = {str(e.get("name", "")) for e in load_items()}
+    elif kind == "재화":
+        inventory_key = "currencies"
+        valid_names = {str(e.get("name", "")) for e in load_currencies()}
+    elif kind in ("무기", "방어구", "아티팩트"):
+        inventory_key = "equipment_inventory"
+        group = {"무기": "weapons", "방어구": "armors", "아티팩트": "artifacts"}[kind]
+        valid_names = {str(e.get("name", "")) for e in load_equipment().get(group, [])}
+    else:
+        await reply_error(interaction, "올바르지 않은 물품 종류입니다.")
+        return
+    if asset not in valid_names:
+        await reply_error(interaction, "해당 종류에 존재하지 않는 물품입니다.")
+        return
+    sender_inventory = sender.setdefault(inventory_key, {})
+    owned = int(sender_inventory.get(asset, 0))
+    if owned < amount:
+        await reply_error(interaction, f"보유 수량이 부족합니다. (보유 {owned} / 요청 {amount})")
+        return
+    sender_inventory[asset] = owned - amount
+    if sender_inventory[asset] <= 0:
+        sender_inventory.pop(asset, None)
+    receiver_inventory = receiver.setdefault(inventory_key, {})
+    receiver_inventory[asset] = int(receiver_inventory.get(asset, 0)) + amount
+    if inventory_key == "equipment_inventory" and int(sender_inventory.get(asset, 0)) <= 0:
+        for slot in ("weapon", "armor", "artifact"):
+            if sender.get(slot) == asset:
+                equip_character_item(sender, slot, None)
+    save_characters()
+    await refresh_sheet(sender_uid)
+    await refresh_sheet(recipient_uid)
+    await interaction.response.send_message(
+        f"**{sender['name']}** → **{receiver['name']}**\n{kind} **{asset}** ×{amount} 양도 완료.",
+        ephemeral=True,
+    )
+
 # ==================================
 # 캐릭터 관리 UI
 # ==================================
