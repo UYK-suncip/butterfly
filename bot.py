@@ -34,6 +34,7 @@ DEFAULT_SKILLS = {
 }
 
 ITEM_FILE = DATA_DIR / "items.json"          # 아이템 목록 (직접 수정 가능)
+CURRENCY_FILE = DATA_DIR / "currencies.json" # 재화 목록
 STATUS_FILE = DATA_DIR / "statuses.json"     # 상태이상 키워드 목록 (직접 수정 가능)
 
 DEFAULT_ITEMS = {
@@ -103,6 +104,10 @@ def load_characters() -> dict:
             if isinstance(ch.get("statuses"), list):
                 ch["statuses"] = {k: 1 for k in ch["statuses"]}
             ch.setdefault("max_cost", 10)
+            ch.setdefault("max_hp", 100)
+            ch.setdefault("currencies", {})
+            ch.setdefault("equipment_inventory", {})
+            ch.setdefault("weapon_state", {})
         return data
     return {}
 
@@ -154,6 +159,10 @@ def load_status_keywords() -> list:
     return load_catalog(STATUS_FILE, DEFAULT_STATUSES, "keywords")
 
 
+def load_currencies() -> list:
+    return load_catalog(CURRENCY_FILE, {"currencies": []}, "currencies")
+
+
 def has_weapon(ch: dict) -> bool:
     """장착한 무기가 equipment.json 의 무기 목록에 있어야 '무기 있음'으로 인정"""
     names = {str(e.get("name", "")) for e in load_equipment().get("weapons", [])}
@@ -168,6 +177,10 @@ def new_character(name: str) -> dict:
         "mentality": 0,
         "cost": 0,
         "max_cost": 10,
+        "max_hp": 100,
+        "currencies": {},
+        "equipment_inventory": {},
+        "weapon_state": {},
         "weapon": None,
         "armor": None,
         "artifact": None,
@@ -337,18 +350,37 @@ def roll_clash(mentality: int) -> tuple[list[int], int]:
     return rolls, rate
 
 
-def roll_decisive_clash(attacker_mentality: int, defender_mentality: int, attack_modifier: int = 0, defend_modifier: int = 0, attack_force_zero: bool = False):
+def roll_decisive_clash(attacker_mentality: int, defender_mentality: int, attack_modifier: int = 0, defend_modifier: int = 0, attack_force_zero: bool = False, attack_coin_reduction: int = 0, defend_coin_reduction: int = 0):
     """합산값이 같으면 양측 모두 새 6d1을 굴려 다시 비교합니다."""
     rounds = []
+    remaining_attack_reduction = max(0, attack_coin_reduction)
+    remaining_defend_reduction = max(0, defend_coin_reduction)
     while True:
         attack, attack_rate = roll_clash(attacker_mentality)
         defend, defend_rate = roll_clash(defender_mentality)
+        removed_attack = 0
+        removed_defend = 0
+        for _ in range(remaining_attack_reduction):
+            candidates = [i for i, value in enumerate(attack) if value > 0]
+            if not candidates:
+                break
+            attack[random.choice(candidates)] = 0
+            removed_attack += 1
+        for _ in range(remaining_defend_reduction):
+            candidates = [i for i, value in enumerate(defend) if value > 0]
+            if not candidates:
+                break
+            defend[random.choice(candidates)] = 0
+            removed_defend += 1
+        remaining_attack_reduction = 0
+        remaining_defend_reduction = 0
         attack_sum = 0 if attack_force_zero else sum(attack) + attack_modifier
         defend_sum = sum(defend) + defend_modifier
         rounds.append({
             "attack": attack, "defend": defend,
             "attack_rate": attack_rate, "defend_rate": defend_rate,
             "attack_sum": attack_sum, "defend_sum": defend_sum,
+            "removed_attack": removed_attack, "removed_defend": removed_defend,
         })
         if attack_sum != defend_sum:
             return rounds, attack_sum > defend_sum
@@ -363,7 +395,22 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     )
     outgoing = sum(int(effect.get("amount", 0)) for effect in attacker.setdefault("turn_defenses", []) if effect.get("kind") == "outgoing_power_reduction")
     reduction += int(defender.setdefault("statuses", {}).get("금강", 0))
-    return max(0, int(final_power) - reduction - outgoing)
+    reduction += int(equipped_armor_entry(defender).get("incoming_power_reduction", 0))
+    karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
+    damage = max(0, int(final_power) - reduction - outgoing)
+    damage += int(defender.setdefault("statuses", {}).get("예지안 과열", 0)) * 3
+    damage += karma // 10
+    if attacker.get("weapon") == "샌즈뼈":
+        damage += 1
+    if defender.get("weapon") == "샌즈뼈":
+        damage += 1
+    fracture = int(attacker.setdefault("statuses", {}).get("골절", 0))
+    damage = max(0, damage - fracture)
+    if int(defender.setdefault("statuses", {}).get("울림", 0)) and "타격" in skill.get("props", []):
+        damage += 3 * int(defender["statuses"]["울림"])
+    if karma >= 20:
+        damage = int(damage * (1 + 0.05 * (karma // 20)))
+    return max(0, damage)
 
 def apply_turn_boundary_effects(uid: str) -> list[str]:
     """양 팀의 행동이 모두 끝난 턴 경계에서 보유 키워드 효과를 처리합니다."""
@@ -375,13 +422,17 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         if effect["turns"] <= 0:
             defenses.remove(effect)
     lines = []
+    armor = equipped_armor_entry(ch)
+    burn_reduction = int(armor.get("burn_damage_reduction", 0))
+    if ch.get("weapon") in ("라미에르[여명]", "라미에르[황혼]"):
+        burn_reduction += 2
     for keyword, stacks in list(statuses.items()):
         stacks = max(0, int(stacks))
         if stacks <= 0:
             statuses.pop(keyword, None)
             continue
         if keyword == "화상":
-            damage = stacks
+            damage = max(0, stacks - burn_reduction)
             ch["hp"] -= damage
             lines.append(f"화상 {stacks}스택: 체력 -{damage}")
         elif keyword == "공포":
@@ -407,6 +458,37 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             if healed:
                 ch["hp"] += healed
                 lines.append(f"수해: 체력 +{healed}")
+        elif keyword == "방사능":
+            damage = stacks * 2
+            ch["hp"] -= damage
+            lines.append(f"방사능 {stacks}스택: 체력 -{damage}")
+        elif keyword == "밀랍 날개":
+            cost = stacks * 3
+            ch["mentality"] -= cost
+            lines.append(f"밀랍 날개 {stacks}스택: 정신력 -{cost}")
+        elif keyword == "갈망" and ch.get("weapon") == "혈겁마도-업(業)" and ch["hp"] <= int(ch.get("max_hp", 100)) * 0.5:
+            loss = max(1, int(ch.get("max_hp", 100) * 0.02))
+            ch["hp"] -= loss
+            lines.append(f"갈망: 체력 -{loss}")
+    return lines
+
+
+def apply_turn_start_effects(uid: str) -> list[str]:
+    ch = CHARACTERS[uid]
+    statuses = ch.setdefault("statuses", {})
+    lines = []
+    wax = int(statuses.get("밀랍 날개", 0))
+    if wax > 0 and int(ch.get("mentality", 0)) < 0:
+        gain = wax * 3
+        ch["mentality"] += gain
+        statuses.pop("밀랍 날개", None)
+        lines.append(f"밀랍 날개: 정신력 +{gain}, 밀랍 날개 {wax}스택 소모")
+    if ch.get("weapon") == "혈겁마도-업(業)" and ch["hp"] <= int(ch.get("max_hp", 100)) * 0.5:
+        statuses["갈망"] = 1
+    if ch.get("weapon") == "도깨비팔":
+        bonus = random.randint(1, 2)
+        ch.setdefault("weapon_state", {})["turn_power_bonus"] = bonus
+        lines.append(f"추력: 이번 턴 위력 +{bonus}")
     return lines
 
 
@@ -469,6 +551,16 @@ def build_sheet_embed(uid: str) -> discord.Embed:
     embed.add_field(
         name="아이템",
         value=clip("\n".join(f"• {k} ×{v}" for k, v in ch["items"].items()) or "없음"),
+        inline=False,
+    )
+    embed.add_field(
+        name="재화",
+        value=clip("\n".join(f"• {k} ×{v}" for k, v in ch.get("currencies", {}).items()) or "없음"),
+        inline=False,
+    )
+    embed.add_field(
+        name="제작 장비",
+        value=clip("\n".join(f"• {k} ×{v}" for k, v in ch.get("equipment_inventory", {}).items()) or "없음"),
         inline=False,
     )
     embed.add_field(
@@ -671,6 +763,231 @@ async def roll(
     await interaction.response.send_message(embed=embed)
 
 
+
+# ==================================
+# 재화 / 제작 / 아이템 사용
+# ==================================
+
+def crafting_recipes() -> list[dict]:
+    equipment = load_equipment()
+    recipes = []
+    for group in ("weapons", "armors", "artifacts"):
+        recipes.extend(e for e in equipment.get(group, []) if e.get("materials"))
+    recipes.extend(e for e in load_items() if e.get("materials"))
+    return recipes
+
+
+def material_count(ch: dict, name: str) -> int:
+    if name == "체력":
+        return int(ch.get("hp", 0))
+    return (
+        int(ch.setdefault("currencies", {}).get(name, 0))
+        + int(ch.setdefault("items", {}).get(name, 0))
+        + int(ch.setdefault("equipment_inventory", {}).get(name, 0))
+    )
+
+
+def can_craft(ch: dict, recipe: dict) -> bool:
+    for material in recipe.get("materials", []):
+        name, amount = str(material.get("name", "")), int(material.get("amount", 0))
+        if material_count(ch, name) < amount:
+            return False
+    return True
+
+
+async def craft_recipe_autocomplete(interaction: discord.Interaction, current: str):
+    uid = str(interaction.user.id)
+    ch = CHARACTERS.get(uid)
+    if not ch:
+        return []
+    matches = [
+        app_commands.Choice(
+            name=f"{entry['name']} ({entry.get('tier', '제작')})"[:100],
+            value=str(entry["name"])[:100],
+        )
+        for entry in crafting_recipes()
+        if current.lower() in str(entry.get("name", "")).lower() and can_craft(ch, entry)
+    ]
+    return matches[:25]
+
+
+@bot.tree.command(name="제작", description="보유 재료로 제작 가능한 장비나 아이템을 제작합니다.")
+@app_commands.describe(recipe="현재 재료로 제작 가능한 항목")
+@app_commands.autocomplete(recipe=craft_recipe_autocomplete)
+async def craft(interaction: discord.Interaction, recipe: Optional[str] = None):
+    uid = str(interaction.user.id)
+    ch = CHARACTERS.get(uid)
+    if not ch:
+        await reply_error(interaction, "등록된 캐릭터가 없습니다. /등록을 먼저 해주세요.")
+        return
+    if not can_manage(interaction, uid):
+        await reply_error(interaction, "본인 캐릭터만 제작할 수 있습니다.")
+        return
+    available = [e for e in crafting_recipes() if can_craft(ch, e)]
+    if recipe is None:
+        if not available:
+            await interaction.response.send_message("현재 보유 재료로 제작할 수 있는 장비나 아이템이 없습니다.", ephemeral=True)
+            return
+        lines = []
+        for entry in available:
+            costs = ", ".join(f"{m['name']} ×{m['amount']}" for m in entry.get("materials", []))
+            lines.append(f"• **{entry['name']}** — {costs}")
+        embed = discord.Embed(
+            title="현재 제작 가능한 목록",
+            description=clip("\n".join(lines), 4000),
+            color=discord.Color.blurple(),
+        )
+        embed.set_footer(text="제작하려면 /제작 명령어에서 항목을 선택하세요.")
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+        return
+    entry = next((e for e in crafting_recipes() if e.get("name") == recipe), None)
+    if not entry:
+        await reply_error(interaction, "해당 제작법을 찾을 수 없습니다.")
+        return
+    if not can_craft(ch, entry):
+        await reply_error(interaction, "재료가 부족합니다. /시공록에서 보유 재화를 확인하세요.")
+        return
+
+    spent = []
+    for material in entry.get("materials", []):
+        name, amount = str(material["name"]), int(material["amount"])
+        if name == "체력":
+            ch["hp"] -= amount
+        else:
+            remaining = amount
+            for inventory_key in ("currencies", "items", "equipment_inventory"):
+                inventory = ch.setdefault(inventory_key, {})
+                take = min(remaining, int(inventory.get(name, 0)))
+                if take:
+                    inventory[name] -= take
+                    remaining -= take
+                    if inventory[name] <= 0:
+                        inventory.pop(name, None)
+                if remaining <= 0:
+                    break
+        spent.append(f"{name} ×{amount}")
+        if name != "체력" and int(ch.setdefault("equipment_inventory", {}).get(name, 0)) <= 0:
+            for slot in ("weapon", "armor", "artifact"):
+                if ch.get(slot) == name:
+                    ch[slot] = None
+                    if name == "예지안":
+                        ch.setdefault("statuses", {}).pop("예지안", None)
+
+    item_names = {e["name"] for e in load_items()}
+    if entry["name"] in item_names:
+        inventory = ch.setdefault("items", {})
+    else:
+        inventory = ch.setdefault("equipment_inventory", {})
+    inventory[entry["name"]] = int(inventory.get(entry["name"], 0)) + 1
+    save_characters()
+    await refresh_sheet(uid)
+    embed = discord.Embed(
+        title=f"제작 완료 — {entry['name']}",
+        description="소모 재료\n" + "\n".join(f"• {x}" for x in spent),
+        color=discord.Color.green(),
+    )
+    embed.add_field(name="보유 수량", value=str(inventory[entry["name"]]), inline=True)
+    await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
+async def currency_autocomplete(interaction: discord.Interaction, current: str):
+    return [
+        app_commands.Choice(name=str(entry["name"])[:100], value=str(entry["name"])[:100])
+        for entry in load_currencies()
+        if current.lower() in str(entry.get("name", "")).lower()
+    ][:25]
+
+
+@bot.tree.command(name="재화변경", description="캐릭터의 재화 보유량을 설정합니다. (관리용)")
+@app_commands.describe(currency="변경할 재화", amount="보유할 수량 (0이면 제거)", user="대상 사용자 (생략 시 본인)")
+@app_commands.autocomplete(currency=currency_autocomplete)
+async def change_currency(
+    interaction: discord.Interaction,
+    currency: str,
+    amount: app_commands.Range[int, 0, 100000000],
+    user: Optional[discord.User] = None,
+):
+    uid = str((user or interaction.user).id)
+    ch = CHARACTERS.get(uid)
+    if not ch:
+        await reply_error(interaction, "등록된 캐릭터가 없습니다.")
+        return
+    if not can_manage(interaction, uid):
+        await reply_error(interaction, "본인 캐릭터이거나 서버 관리 권한이 있어야 합니다.")
+        return
+    if currency not in {str(e["name"]) for e in load_currencies()}:
+        await reply_error(interaction, "재화 목록에 없는 항목입니다.")
+        return
+    inventory = ch.setdefault("currencies", {})
+    if amount == 0:
+        inventory.pop(currency, None)
+    else:
+        inventory[currency] = amount
+    save_characters()
+    await refresh_sheet(uid)
+    await interaction.response.send_message(
+        f"**{ch['name']}** — {currency}: ×{amount}", ephemeral=True
+    )
+
+
+async def item_use_autocomplete(interaction: discord.Interaction, current: str):
+    ch = CHARACTERS.get(str(interaction.user.id))
+    if not ch:
+        return []
+    usable = {e["name"] for e in load_items() if e.get("type") == "usable"}
+    return [
+        app_commands.Choice(name=f"{name} ×{count}"[:100], value=name[:100])
+        for name, count in ch.setdefault("items", {}).items()
+        if name in usable and count > 0 and current.lower() in name.lower()
+    ][:25]
+
+
+@bot.tree.command(name="아이템사용", description="보유한 사용 아이템을 사용합니다.")
+@app_commands.describe(item="사용할 아이템")
+@app_commands.autocomplete(item=item_use_autocomplete)
+async def use_item(interaction: discord.Interaction, item: str):
+    uid = str(interaction.user.id)
+    ch = CHARACTERS.get(uid)
+    if not ch:
+        await reply_error(interaction, "등록된 캐릭터가 없습니다.")
+        return
+    if not can_manage(interaction, uid):
+        await reply_error(interaction, "본인 캐릭터만 아이템을 사용할 수 있습니다.")
+        return
+    catalog = next((e for e in load_items() if e.get("name") == item), None)
+    if not catalog or catalog.get("type") != "usable":
+        await reply_error(interaction, "사용할 수 있는 아이템이 아닙니다.")
+        return
+    inventory = ch.setdefault("items", {})
+    if int(inventory.get(item, 0)) <= 0:
+        await reply_error(interaction, "아이템을 보유하고 있지 않습니다.")
+        return
+    activation = catalog.get("activation", {})
+    condition = activation.get("condition", {})
+    stat = condition.get("stat")
+    value = int(condition.get("value", 0))
+    if stat and int(ch.get(stat, 0)) < value:
+        await reply_error(interaction, f"사용 조건을 만족하지 않습니다. (필요 {value} / 현재 {ch.get(stat, 0)})")
+        return
+    cost = activation.get("cost", {})
+    cost_stat, cost_amount = cost.get("stat"), int(cost.get("amount", 0))
+    if cost_stat:
+        ch[cost_stat] = int(ch.get(cost_stat, 0)) - cost_amount
+    grant = activation.get("grant", {})
+    if grant.get("status"):
+        add_keyword(ch, str(grant["status"]), int(grant.get("amount", 1)))
+    inventory[item] -= 1
+    if inventory[item] <= 0:
+        inventory.pop(item, None)
+    save_characters()
+    await refresh_sheet(uid)
+    await interaction.response.send_message(
+        f"**{item}** 사용 완료 — {grant.get('status', '효과')} 적용. "
+        f"{cost.get('stat', '')} -{cost_amount}",
+        ephemeral=True,
+    )
+
+
 # ==================================
 # 캐릭터 관리 UI
 # ==================================
@@ -682,15 +999,18 @@ PAGE_INV = 1    # 아이템 · 상태이상
 class EquipSelect(discord.ui.Select):
     """무기 / 방어구 / 아티팩트 드롭다운 (equipment.json 기반)"""
 
-    def __init__(self, uid: str, slot: str, row: int):
+    def __init__(self, uid: str, slot: str, row: int, weapon_page: int = 0):
         label, key = EQUIP_SLOTS[slot]
         self.uid = uid
         self.slot = slot
         current = CHARACTERS[uid].get(slot)
+        entries = load_equipment().get(key, [])
+        if slot == "weapon":
+            entries = entries[weapon_page * 24:(weapon_page + 1) * 24]
 
         options = [discord.SelectOption(label="없음", value=NONE_VALUE, default=current is None)]
         seen = set()
-        for entry in load_equipment().get(key, []):
+        for entry in entries:
             name = str(entry.get("name", ""))[:100]
             if not name or name in seen or len(options) >= 25:
                 continue
@@ -707,10 +1027,20 @@ class EquipSelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction):
         value = self.values[0]
-        CHARACTERS[self.uid][self.slot] = None if value == NONE_VALUE else value
+        ch = CHARACTERS[self.uid]
+        previous = ch.get(self.slot)
+        selected = None if value == NONE_VALUE else value
+        ch[self.slot] = selected
+        if self.slot == "weapon":
+            if selected == "예지안" and previous != "예지안":
+                ch.setdefault("statuses", {})["예지안"] = 20
+            elif previous == "예지안" and selected != "예지안":
+                ch.setdefault("statuses", {}).pop("예지안", None)
+            if selected == "천퇴성도" and previous != "천퇴성도":
+                ch.setdefault("weapon_state", {}).setdefault("천퇴성도_uses", 0)
         save_characters()
         await interaction.response.edit_message(
-            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page, self.view.skill_page)
+            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page, self.view.skill_page, self.view.weapon_page)
         )
         await refresh_sheet(self.uid)
 
@@ -762,7 +1092,7 @@ class SkillSelect(discord.ui.Select):
         ch["skills"] = keep + list(self.values)
         save_characters()
         await interaction.response.edit_message(
-            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page, self.view.skill_page)
+            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page, self.view.skill_page, self.view.weapon_page)
         )
         await refresh_sheet(self.uid)
 
@@ -1015,6 +1345,7 @@ class StatsModal(discord.ui.Modal, title="수치 수정"):
 
         ch = CHARACTERS[self.uid]
         ch["hp"], ch["mentality"], ch["cost"], ch["max_cost"] = hp, mentality, cost, max_cost
+        ch["max_hp"] = max(int(ch.get("max_hp", 100)), hp)
         save_characters()
 
         await interaction.response.edit_message(
@@ -1027,15 +1358,16 @@ class ManageView(discord.ui.View):
     """페이지 0: 무기 / 방어구 / 아티팩트 / 스킬
     페이지 1: 아이템 지급 / 아이템 제거 / 상태이상 부여 / 상태이상 해제"""
 
-    def __init__(self, uid: str, page: int = PAGE_GEAR, skill_page: int = 0):
+    def __init__(self, uid: str, page: int = PAGE_GEAR, skill_page: int = 0, weapon_page: int = 0):
         super().__init__(timeout=900)
         self.uid = uid
         self.page = page
         self.skill_page = skill_page
+        self.weapon_page = weapon_page
 
         if page == PAGE_GEAR:
             for row, slot in enumerate(EQUIP_SLOTS):      # 행 0~2
-                self.add_item(EquipSelect(uid, slot, row))
+                self.add_item(EquipSelect(uid, slot, row, weapon_page))
             self.add_item(SkillSelect(uid, row=3, page=skill_page))
             page_count = max(1, (len(load_skills()) + 24) // 25)
             previous = discord.ui.Button(label="◀ 기술", style=discord.ButtonStyle.secondary, row=4, disabled=skill_page <= 0)
@@ -1044,6 +1376,15 @@ class ManageView(discord.ui.View):
             following.callback = self.next_skill_page
             self.add_item(previous)
             self.add_item(following)
+            weapon_page_count = max(1, (len(load_equipment().get("weapons", [])) + 23) // 24)
+            if weapon_page_count > 1:
+                weapon_button = discord.ui.Button(
+                    label=f"무기 목록 {weapon_page + 1}/{weapon_page_count}",
+                    style=discord.ButtonStyle.secondary,
+                    row=4,
+                )
+                weapon_button.callback = self.toggle_weapon_page
+                self.add_item(weapon_button)
         else:
             self.add_item(ItemAddSelect(uid, row=0))
             self.add_item(ItemRemoveSelect(uid, row=1))
@@ -1067,20 +1408,28 @@ class ManageView(discord.ui.View):
     async def previous_skill_page(self, interaction: discord.Interaction):
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid),
-            view=ManageView(self.uid, self.page, max(0, self.skill_page - 1)),
+            view=ManageView(self.uid, self.page, max(0, self.skill_page - 1), self.weapon_page),
         )
 
     async def next_skill_page(self, interaction: discord.Interaction):
         page_count = max(1, (len(load_skills()) + 24) // 25)
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid),
-            view=ManageView(self.uid, self.page, min(page_count - 1, self.skill_page + 1)),
+            view=ManageView(self.uid, self.page, min(page_count - 1, self.skill_page + 1), self.weapon_page),
         )
 
     async def toggle_page(self, interaction: discord.Interaction):
         new_page = PAGE_INV if self.page == PAGE_GEAR else PAGE_GEAR
         await interaction.response.edit_message(
-            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, new_page, self.skill_page)
+            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, new_page, self.skill_page, self.weapon_page)
+        )
+
+    async def toggle_weapon_page(self, interaction: discord.Interaction):
+        page_count = max(1, (len(load_equipment().get("weapons", [])) + 23) // 24)
+        next_page = (self.weapon_page + 1) % page_count
+        await interaction.response.edit_message(
+            embed=build_sheet_embed(self.uid),
+            view=ManageView(self.uid, self.page, self.skill_page, next_page),
         )
 
     @discord.ui.button(label="수치 수정", style=discord.ButtonStyle.primary, row=4)
@@ -1218,6 +1567,9 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
         await reply_error(interaction, "등록되지 않은 캐릭터 ID: " + ", ".join(missing))
         return
 
+    start_effects = {}
+    for uid in players + enemies:
+        start_effects[uid] = apply_turn_start_effects(uid)
     costs = {}
     for uid in players + enemies:
         costs[uid] = randomize_combat_cost(uid)
@@ -1238,6 +1590,9 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
     desc.append("**적 팀 (테스트용 플레이어 캐릭터)**")
     desc.extend(f"• {CHARACTERS[uid]['name']} — 코스트 {costs[uid]}" for uid in enemies)
     desc.append("")
+    for uid, effects in start_effects.items():
+        if effects:
+            desc.append(f"• {CHARACTERS[uid]['name']} 턴 시작: " + " / ".join(effects))
     desc.append("`/스킬사용`으로 기술을 예약하고 `/턴진행`으로 교전을 진행하세요.")
     await interaction.response.send_message(embed=discord.Embed(
         title="전투 시작 — 1턴",
@@ -1274,6 +1629,108 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
     return gained
 
 
+def equipped_weapon_entry(ch: dict) -> dict:
+    return next((e for e in load_equipment().get("weapons", []) if e.get("name") == ch.get("weapon")), {})
+
+
+def equipped_armor_entry(ch: dict) -> dict:
+    return next((e for e in load_equipment().get("armors", []) if e.get("name") == ch.get("armor")), {})
+
+
+def add_character_skill(ch: dict, name: str) -> None:
+    if name in load_skills() and name not in ch.setdefault("skills", []):
+        ch["skills"].append(name)
+
+
+def apply_mirror_passive(owner: dict, other: dict, lines: list[str], owner_label: str) -> bool:
+    if owner.get("weapon") != "거울" or not chance_hit(10):
+        return False
+    damage = calculate_damage(10, owner, other, {"props": ["베기"]})
+    other["hp"] -= damage
+    owner["weapon"] = None
+    inv = owner.setdefault("equipment_inventory", {})
+    if int(inv.get("거울", 0)) > 0:
+        inv["거울"] -= 1
+        if inv["거울"] <= 0:
+            inv.pop("거울", None)
+    lines.append(f"{owner_label} 거울 반사: 베기 피해 {damage}, 거울 파괴")
+    return True
+
+
+def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
+    weapon = ch.get("weapon")
+    entry = equipped_weapon_entry(ch)
+    props = skill.get("props", [])
+    if ((weapon == "주먹도끼 목걸이" and int(ch.get("equipment_inventory", {}).get("주먹도끼", 0)) > 0)
+            or (weapon == "주먹도끼" and int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) > 0)):
+        bonus = 6
+        lines.append("주먹도끼의 신: 주먹도끼 강화, 위력 +6")
+    elif "베기" in props:
+        bonus = int(entry.get("slashing_power", 0))
+    elif "마법" in props:
+        bonus = 0
+    else:
+        bonus = int(entry.get("other_power", 0))
+    if weapon == "파시아":
+        max_hp = max(1, int(ch.get("max_hp", 100)))
+        lost = max(0, max_hp - int(ch.get("hp", 0)))
+        bonus += (lost // max(1, int(max_hp * 0.20))) * 2
+    if weapon == "도깨비팔":
+        bonus += int(ch.setdefault("weapon_state", {}).get("turn_power_bonus", 1))
+    if weapon == "라미에르[황혼]":
+        bonus += 4
+    if weapon == "벤티쿠네오스" and chance_hit(30):
+        bonus += 4
+        lines.append("쐐기 창술 발동: 위력 +4")
+    if weapon == "무딘 날 단검" and chance_hit(20):
+        bonus += 3
+        lines.append("제발 한 번만 발동: 위력 +3")
+    if weapon == "코프레 드 샹드르":
+        bonus += 2 * int(skill.get("coins", 0))
+    if weapon == "천퇴성도":
+        uses = int(ch.setdefault("weapon_state", {}).get("천퇴성도_uses", 0))
+        if uses < 4:
+            bonus += 1
+            lines.append("효표탄: 위력 +1")
+        elif uses < 8:
+            bonus += 2
+            lines.append("맹호표탄: 위력 +2")
+        else:
+            bonus -= 4
+            lines.append("오버히트: 위력 -4")
+        ch["weapon_state"]["천퇴성도_uses"] = uses + 1
+        if ch["weapon_state"]["천퇴성도_uses"] == 4:
+            lines.append("효표탄 4회 사용: 맹호표탄으로 변경")
+        elif ch["weapon_state"]["천퇴성도_uses"] == 8:
+            add_keyword(ch, "오버히트")
+            lines.append("맹호표탄 4회 사용: 오버히트")
+    return bonus
+
+
+def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_count: int, lines: list[str]) -> None:
+    weapon = attacker.get("weapon")
+    statuses = defender.setdefault("statuses", {})
+    if weapon in ("라미에르[여명]", "라미에르[황혼]"):
+        add_keyword(defender, "화상", 2)
+        lines.append(f"{weapon}: 화상 2 부여 (턴당 피해 2)")
+    if weapon == "마르토 뒤 시엘":
+        add_keyword(defender, "방사능", 1)
+        radiation_stacks = int(defender.setdefault("statuses", {}).get("방사능", 0))
+        radiation = 3 * max(1, coin_count) * radiation_stacks
+        defender["hp"] -= radiation
+        lines.append(f"방사선: 방사능 {radiation_stacks} 부여 및 코인 피해 {radiation}")
+    fracture_chance = 10 if weapon == "뼈오함마" else 15 if weapon == "오함마" else 0
+    if weapon == "후회-오함마":
+        fracture_chance = 25
+    if fracture_chance and chance_hit(fracture_chance):
+        keyword = "울림" if weapon == "후회-오함마" else "골절"
+        add_keyword(defender, keyword, 1)
+        lines.append(f"{weapon}: {keyword} 부여 ({fracture_chance}%)")
+    if weapon == "혈겁마도-업(業)" and chance_hit(15):
+        add_keyword(defender, "출혈", 1)
+        lines.append("고정된 가능성: 출혈 부여")
+
+
 def missing_special_gear(ch: dict, skill: dict) -> Optional[str]:
     raw, name = skill.get("raw", ""), skill.get("name", "")
     if name == "무기 예열" and not has_named_gear(ch, "라미에르[여명]", "라미에르[황혼]", "스티그마제 공방"):
@@ -1296,8 +1753,6 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
                "heal_burn": False, "remove_sun": False, "mental_gain": 0}
     name = base["name"]
     wax = int(ch.setdefault("statuses", {}).get("밀랍 날개", 0))
-    if has_named_gear(ch, "밀랍 날개"):
-        wax = max(wax, 1)
     variants = {
         "블리자드": ("SnowBall", 4, 2), "신속선": ("seotive", 3, 3),
         "유채": ("므양", 2, 4), "사자난탄": ("뉴갓", 4, 3),
@@ -1324,6 +1779,10 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         skill["coins"], skill["value"], special["variant"] = 2, 5, "벽새"
     if name == "낙인" and int(ch.get("mentality", 0)) >= 20:
         skill["coins"], skill["value"], special["variant"] = 2, 8, "정신력 20 이상"
+    if name == "낙인" and wax:
+        skill["name"] = "타오르는 일격"
+        special["variant"] = "밀랍 날개"
+        special["wax_strike"] = True
     if name == "기사회생" and int(ch.get("hp", 0)) <= 10:
         skill["coins"], skill["value"], special["mental_gain"], special["variant"] = 5, 5, 30, "기사회생"
     if name == "세치오나투라 디 체르보" and int(ch.get("hp", 0)) <= 50:
@@ -1362,6 +1821,12 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
             skill["name"], skill["coins"], skill["value"] = "꿰뚫기[연계]", 4, 3
             special["extra_coin_groups"] = [{"coins": 1, "value": 30}]
             special["linked_uid"], special["variant"] = linked, "연계"
+    if ch.get("weapon") == "혈겁마도-업(業)" and skill.get("coins", 0):
+        if chance_hit(40):
+            skill["coins"] += 1
+            special["madness_weight"] = True
+        if chance_hit(10):
+            special["indiscriminate"] = True
     return skill, special
 
 
@@ -1501,27 +1966,78 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
     own_team = player_team if uid in player_team else enemy_team
     other_team = enemy_team if uid in player_team else player_team
     found, special = prepare_effective_skill(base, ch, uid, own_team)
+    if ch.get("weapon") == "카두세우스" and found.get("coins"):
+        state = ch.setdefault("weapon_state", {})
+        if state.get("directive_skill") == special["base_name"]:
+            found["value"] += 2
+            state["directive_count"] = int(state.get("directive_count", 0)) + 1
+            special["directive_success"] = True
+            special["directive_progress"] = state["directive_count"]
+            if state["directive_count"] >= 9:
+                state["pending_furioso"] = True
+                state["directive_progress"] = 9
+                state["directive_count"] = 0
+        else:
+            add_keyword(ch, "카르마", 5)
+            special["directive_failed"] = True
     target_uid = action.get("target_uid")
     target_ch = CHARACTERS.get(target_uid) if target_uid else None
     if found.get("support") and target_ch is None:
         target_uid, target_ch = uid, ch
     if found["coins"] == 0 and target_ch is None and found.get("support"):
         target_uid, target_ch = uid, ch
-    is_opponent = bool(target_uid and target_uid in other_team and target_ch is not None)
+    if special.get("indiscriminate") and found.get("coins"):
+        possible_targets = [x for x in player_team | enemy_team if x != uid]
+        if possible_targets:
+            target_uid = random.choice(possible_targets)
+            target_ch = CHARACTERS[target_uid]
+    is_opponent = bool(target_uid and target_ch is not None and (target_uid in other_team or ch.get("weapon") == "혈겁마도-업(業)"))
     is_ally = bool(target_uid and target_uid in own_team and target_ch is not None)
     lines, touched = [], {uid}
+    if special.get("directive_success"):
+        lines.append(f"지령 성공: 코인값 +2 ({special.get('directive_progress', 0)}/9)")
+    elif special.get("directive_failed"):
+        lines.append("지령 실패: 카르마 5 획득")
     if special.get("linked_uid"):
         touched.add(special["linked_uid"])
 
     clash_rounds, clash_won = [], True
     if is_opponent and not found.get("no_clash", False):
         force_zero = special["base_name"] == "육참" and int(ch.setdefault("statuses", {}).get("원한", 0)) > 0
+        attack_coin_reduction = 1 if target_ch.get("weapon") == "베제 드 비파르장" else 0
+        defend_coin_reduction = 1 if ch.get("weapon") == "발레느 아시드" else 0
         clash_rounds, clash_won = roll_decisive_clash(
             ch["mentality"], target_ch["mentality"],
-            clash_modifier(ch, True, found), clash_modifier(target_ch, False, found), force_zero
+            clash_modifier(ch, True, found), clash_modifier(target_ch, False, found), force_zero,
+            attack_coin_reduction, defend_coin_reduction
         )
         for idx, cd in enumerate(clash_rounds, 1):
             lines.append(f"합 {idx}: {ch['name']} {' + '.join(map(str, cd['attack']))} = {cd['attack_sum']} 대 {target_ch['name']} {' + '.join(map(str, cd['defend']))} = {cd['defend_sum']}")
+        removed_by_attacker = sum(int(r.get("removed_defend", 0)) for r in clash_rounds)
+        removed_by_defender = sum(int(r.get("removed_attack", 0)) for r in clash_rounds)
+        removed_total = removed_by_attacker + removed_by_defender
+        if removed_total and ch.get("weapon") == "르 베제 드 모르":
+            target_ch["hp"] -= 2 * removed_total
+            lines.append(f"악독: 합 중 코인 {removed_total}개 제거로 피해 {2 * removed_total}")
+        if removed_total and target_ch.get("weapon") == "르 베제 드 모르":
+            ch["hp"] -= 2 * removed_total
+            lines.append(f"악독: 합 중 코인 {removed_total}개 제거로 피해 {2 * removed_total}")
+        if not clash_won and int(target_ch.setdefault("statuses", {}).get("예지안", 0)) > 0:
+            _, evade_won = roll_decisive_clash(
+                target_ch["mentality"], ch["mentality"],
+                clash_modifier(target_ch, True, found), clash_modifier(ch, False, found)
+            )
+            if evade_won:
+                target_ch["statuses"]["예지안"] -= 1
+                special["oracle_evaded"] = True
+                lines.append(f"예지안 회피 성공 (잔여 {target_ch['statuses']['예지안']})")
+                if target_ch["statuses"]["예지안"] <= 0:
+                    target_ch["statuses"].pop("예지안", None)
+                    add_keyword(target_ch, "예지안 과열")
+                    add_character_skill(target_ch, "처분")
+                    lines.append("예지안 소진: 예지안 과열 획득, 처분 스킬 추가")
+            else:
+                lines.append("예지안 회피 실패")
         if clash_won:
             lines.append("합 승리 — 스킬 발동")
         elif found.get("unbreakable_coin", False):
@@ -1536,7 +2052,36 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
         found["name"], found["coins"], found["value"] = "골단", 4, 5
         clash_won, 골단 = True, True
         lines.append(f"육참 합 패배: 정신력 +10 → {ch['mentality']} / 골단 발동")
-    skill_activates = clash_won or bool(found.get("unbreakable_coin", False))
+    skill_activates = (clash_won or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
+    attack_missed = False
+    weapon_bonus = 0
+    weapon = ch.get("weapon")
+    if skill_activates and is_opponent and found.get("coins"):
+        if weapon == "주먹도끼" and int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) <= 0 and chance_hit(30):
+            attack_missed = True
+            skill_activates = False
+            lines.append("주먹도끼: 30% 확률 빗나감")
+        if weapon == "매화첨":
+            if ch["hp"] >= int(ch.get("max_hp", 100)) * 0.70:
+                add_keyword(ch, "오혈")
+                add_keyword(ch, "출혈")
+                weapon_bonus += 3
+                lines.append("오혈: 오혈/출혈 1, 최종 위력 +3")
+            else:
+                ch.setdefault("statuses", {}).pop("오혈", None)
+                ch["statuses"].pop("출혈", None)
+                found["name"], found["coins"], found["value"] = "오혈읍루", 3, 11
+                found["props"] = ["타격", "베기"]
+                special["maehwa_execute"] = True
+                lines.append("오혈 해제: 오혈읍루 발동")
+        if weapon == "혈겁마도-업(業)":
+            if ch["hp"] <= int(ch.get("max_hp", 100)) * 0.5:
+                found["value"] += 2
+                lines.append("갈망: 코인값 +2")
+        if special.get("madness_weight"):
+            lines.append("광기: 스킬 가중치 +1")
+        if skill_activates:
+            weapon_bonus += weapon_attack_bonus(ch, found, lines)
     if skill_activates:
         if special["base_name"] == "코오쟌":
             bonus = sum((int(ch.setdefault("statuses", {}).get(k, 0)) // 2) * 6 for k in ("송학", "억새", "청벚꽃"))
@@ -1555,8 +2100,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
         rate, results, omitted = max(0, min(100, 50 + ch["mentality"])), [], 0
     if omitted:
         lines.append(f"상태 효과로 위력 코인 {omitted}개 누락")
+    if skill_activates and ch.get("weapon") == "어느 가능성" and results and chance_hit(30):
+        reused = random.choice(results)
+        results.append(reused)
+        lines.append(f"가능성: 코인 재사용 ({reused})")
     total = sum(results)
-    final_total = total + int(special.get("flat_power", 0))
+    final_total = total + int(special.get("flat_power", 0)) + weapon_bonus
     status = ch.setdefault("statuses", {})
     if special["base_name"] == "츠루기리":
         final_total += (int(status.get("송학", 0)) // 2) * 2
@@ -1615,27 +2164,53 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
                 touched.add(guard_uid)
                 lines.append(f"원호방어 — {guard['name']} 피격 전 합 판정: " + ("방어 성공" if guard_won else "방어 실패"))
                 guarded = guard_won
-            if guarded:
-                lines.append(f"{target_ch['name']} 피격 방지")
+            if guarded or not skill_activates:
+                lines.append(f"{target_ch['name']} 피격 없음")
             else:
                 damage = calculate_damage(final_total, ch, target_ch, found)
                 target_ch["hp"] -= damage
                 lines.append(f"{target_ch['name']} 피해: {damage} (체력 {target_ch['hp']})")
-            bleed = 0 if guarded else int(target_ch.setdefault("statuses", {}).get("출혈", 0)) * int(found["coins"])
+                if skill_activates:
+                    apply_weapon_hit_passives(ch, target_ch, found, found["coins"], lines)
+                    wax = int(ch.setdefault("statuses", {}).get("밀랍 날개", 0))
+                    if wax:
+                        add_keyword(target_ch, "화상", wax * 2)
+                        ch["mentality"] += 5
+                        lines.append(f"밀랍 날개: 화상 {wax * 2} 부여, 정신력 +5")
+                    if found["name"] == "푸리오소-레플리카":
+                        for extra_uid in other_team:
+                            if extra_uid == target_uid:
+                                continue
+                            extra_target = CHARACTERS[extra_uid]
+                            extra_damage = calculate_damage(final_total, ch, extra_target, found)
+                            extra_target["hp"] -= extra_damage
+                            touched.add(extra_uid)
+                            lines.append(f"광역 난사: {extra_target['name']} 피해 {extra_damage}")
+                    apply_mirror_passive(ch, target_ch, lines, "공격자")
+                    apply_mirror_passive(target_ch, ch, lines, "피격자")
+            bleed_multiplier = 2 if target_ch.get("weapon") == "매화첨" else 1
+            bleed = 0 if guarded or not skill_activates else int(target_ch.setdefault("statuses", {}).get("출혈", 0)) * int(found["coins"]) * bleed_multiplier
             if bleed:
                 target_ch["hp"] -= bleed
                 lines.append(f"출혈 발동: {bleed}")
-            ruin = 0 if guarded else int(target_ch.setdefault("statuses", {}).get("괴괴(怪壞)", 0))
+            ruin = 0 if guarded or not skill_activates else int(target_ch.setdefault("statuses", {}).get("괴괴(怪壞)", 0))
             if ruin:
                 extra = (int(found["coins"]) // 2) * ruin
                 target_ch["hp"] -= extra
                 lines.append(f"괴괴(怪壞) 피해: {extra}")
+            if target_ch["hp"] <= 0 and ch.get("weapon") == "혈겁마도-업(業)":
+                ch["hp"] += 10
+                lines.append("혈겁: 적 처치, 체력 +10")
             touched.add(target_uid)
-            counter = 0 if guarded else sum(int(e.get("amount", 0)) for e in target_ch.setdefault("turn_defenses", []) if e.get("kind") == "counter_damage")
+            counter = 0 if guarded or not skill_activates else sum(int(e.get("amount", 0)) for e in target_ch.setdefault("turn_defenses", []) if e.get("kind") == "counter_damage")
             if counter:
                 ch["hp"] -= counter
                 lines.append(f"반격 피해: {ch['name']} 체력 -{counter} (체력 {ch['hp']})")
                 touched.add(uid)
+
+        if special.get("maehwa_execute") and skill_activates:
+            ch["hp"] -= 20
+            lines.append("오혈읍루: 사용 후 자신의 체력 -20")
 
         for kind, amount in found.get("defense", {}).items():
             if amount:
@@ -1680,6 +2255,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
             heal = found["coins"] * (2 if 골단 else 1) * grudge
             ch["hp"] += heal
             lines.append(f"원한: 체력 +{heal}")
+        if weapon == "카두세우스" and found["name"] == "푸리오소-레플리카":
+            ch.setdefault("weapon_state", {})["directive_count"] = 0
     elif not skill_activates:
         final_total = 0
 
@@ -1760,9 +2337,22 @@ async def progress_turn(interaction: discord.Interaction):
             touched.add(participant_uid)
             boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: " + " / ".join(effects))
 
+    for participant_uid in players + enemies:
+        start_effects = apply_turn_start_effects(participant_uid)
+        if start_effects:
+            touched.add(participant_uid)
+            boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']} 턴 시작**: " + " / ".join(start_effects))
+
     save_characters()
     for uid in touched:
         await refresh_sheet(uid)
+
+    for participant_uid in players + enemies:
+        state = CHARACTERS[participant_uid].setdefault("weapon_state", {})
+        if state.pop("pending_furioso", False):
+            add_character_skill(CHARACTERS[participant_uid], "푸리오소-레플리카")
+            state["directive_skill"] = "푸리오소-레플리카"
+            boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: 지령 9회 달성 — 다음 턴 푸리오소-레플리카 추가")
 
     # 턴이 끝났으므로 참가자 모두에게 새 코스트를 배정한다.
     next_costs = {}
@@ -1799,9 +2389,19 @@ async def progress_turn(interaction: discord.Interaction):
 
 def effective_skill_cost(ch: dict, skill: dict) -> int:
     cost = int(skill.get("cost", 0))
-    if skill.get("name") == "어검술" and int(ch.setdefault("statuses", {}).get("결심응진", 0)) > 0:
-        cost = max(0, cost - 2)
-    return cost
+    weapon = ch.get("weapon")
+    entry = equipped_weapon_entry(ch)
+    cost += int(entry.get("cost_modifier", 0))
+    if weapon != "주먹도끼 목걸이" and int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) > 0:
+        cost -= 3
+    name = skill.get("name", "")
+    if weapon in ("라미에르[여명]", "라미에르[황혼]") and name in ("새벽식 검술", "노을식 검술"):
+        cost -= 2
+    if weapon == "벤티쿠네오스" and name == "쐐기식 창술":
+        cost -= 2
+    if name == "어검술" and int(ch.setdefault("statuses", {}).get("결심응진", 0)) > 0:
+        cost -= 2
+    return max(0, cost)
 
 
 async def skill_autocomplete(interaction: discord.Interaction, current: str):
@@ -1815,6 +2415,36 @@ async def skill_autocomplete(interaction: discord.Interaction, current: str):
         for n in ch["skills"]
         if current.lower() in n.lower()
     ][:25]
+
+
+
+@bot.tree.command(name="지령", description="카두세우스의 지령 대상으로 스킬을 지정합니다.")
+@app_commands.describe(skill="지령 대상으로 지정할 보유 스킬")
+@app_commands.autocomplete(skill=skill_autocomplete)
+async def set_directive(interaction: discord.Interaction, skill: str):
+    uid = str(interaction.user.id)
+    ch = CHARACTERS.get(uid)
+    if not ch:
+        await reply_error(interaction, "등록된 캐릭터가 없습니다.")
+        return
+    if not can_manage(interaction, uid):
+        await reply_error(interaction, "본인 캐릭터만 지령을 지정할 수 있습니다.")
+        return
+    if ch.get("weapon") != "카두세우스":
+        await reply_error(interaction, "카두세우스를 장착해야 지령을 지정할 수 있습니다.")
+        return
+    if skill not in ch.get("skills", []):
+        await reply_error(interaction, "보유한 스킬만 지령 대상으로 지정할 수 있습니다.")
+        return
+    state = ch.setdefault("weapon_state", {})
+    selected_skill = "푸리오소-레플리카" if "푸리오소-레플리카" in ch.get("skills", []) else skill
+    state["directive_skill"] = selected_skill
+    state["directive_count"] = 0
+    save_characters()
+    await interaction.response.send_message(
+        f"카두세우스 지령 지정 완료: **{selected_skill}** (9회 달성 시 푸리오소-레플리카 획득)",
+        ephemeral=True,
+    )
 
 
 @bot.tree.command(name="스킬사용", description="보유한 스킬을 사용합니다. (코스트 차감)")
