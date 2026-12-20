@@ -675,10 +675,28 @@ def parse_member_ids(raw: str) -> list[str]:
     return ids
 
 
+def combat_cost_modifier(ch: dict) -> int:
+    """장비의 cost_modifier는 스킬 비용이 아닌 전투 코스트 배정량에 적용합니다."""
+    equipment = load_equipment()
+    modifier = 0
+    for slot, group in (("weapon", "weapons"), ("armor", "armors"), ("artifact", "artifacts")):
+        name = ch.get(slot)
+        if name:
+            entry = next((e for e in equipment.get(group, []) if e.get("name") == name), {})
+            modifier += int(entry.get("cost_modifier", 0))
+    # 주먹도끼 목걸이는 장착하지 않아도 소지 중이면 패시브가 적용됩니다.
+    if ch.get("weapon") != "주먹도끼 목걸이" and int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) > 0:
+        necklace = next((e for e in equipment.get("weapons", []) if e.get("name") == "주먹도끼 목걸이"), {})
+        modifier += int(necklace.get("cost_modifier", 0))
+    return modifier
+
+
 def randomize_combat_cost(uid: str) -> int:
     ch = CHARACTERS[uid]
     maximum = max(5, int(ch.get("max_cost", 10)))
-    ch["cost"] = random.randint(5, maximum)
+    base_cost = random.randint(5, maximum)
+    modifier = combat_cost_modifier(ch)
+    ch["cost"] = max(0, base_cost + modifier)
     return ch["cost"]
 
 
@@ -2613,10 +2631,6 @@ async def progress_turn(interaction: discord.Interaction):
 def effective_skill_cost(ch: dict, skill: dict) -> int:
     cost = int(skill.get("cost", 0))
     weapon = ch.get("weapon")
-    entry = equipped_weapon_entry(ch)
-    cost += int(entry.get("cost_modifier", 0))
-    if weapon != "주먹도끼 목걸이" and int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) > 0:
-        cost -= 3
     name = skill.get("name", "")
     if weapon in ("라미에르[여명]", "라미에르[황혼]") and name in ("새벽식 검술", "노을식 검술"):
         cost -= 2
