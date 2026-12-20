@@ -3183,10 +3183,10 @@ async def skill_autocomplete(interaction: discord.Interaction, current: str):
     if not ch:
         return []
     battle = ACTIVE_BATTLES.get(str(interaction.guild_id or interaction.channel_id))
-    in_battle = bool(battle and uid in battle["players"] + battle["enemies"])
+    if not battle or uid not in battle["players"] + battle["enemies"]:
+        return []
     available = list(ch["skills"])
-    if in_battle:
-        available.extend(n for n in ch.get("temporary_skills", []) if n not in available)
+    available.extend(n for n in ch.get("temporary_skills", []) if n not in available)
     return [
         app_commands.Choice(name=n[:100], value=n[:100])
         for n in available
@@ -3219,6 +3219,13 @@ async def use_skill(
 
     battle_key = str(interaction.guild_id or interaction.channel_id)
     battle = ACTIVE_BATTLES.get(battle_key)
+    if not battle:
+        await reply_error(interaction, "현재 진행 중인 전투가 없습니다. /전투시작으로 전투를 시작한 뒤 사용할 수 있습니다.")
+        return
+    participants = battle["players"] + battle["enemies"]
+    if uid not in participants:
+        await reply_error(interaction, "현재 전투에 참여 중인 캐릭터만 /스킬사용을 사용할 수 있습니다.")
+        return
     temporary_available = bool(
         battle
         and uid in battle["players"] + battle["enemies"]
