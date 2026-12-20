@@ -1,0 +1,242 @@
+{
+  "currencies": [
+    {
+      "name": "돌",
+      "tier": "5급",
+      "category": "재화"
+    },
+    {
+      "name": "나무",
+      "tier": "5급",
+      "category": "재화"
+    },
+    {
+      "name": "흙",
+      "tier": "5급",
+      "category": "재화"
+    },
+    {
+      "name": "뼈",
+      "tier": "5급",
+      "category": "재화"
+    },
+    {
+      "name": "고무",
+      "tier": "5급",
+      "category": "재화"
+    },
+    {
+      "name": "유리 조각",
+      "tier": "5급",
+      "category": "재화"
+    },
+    {
+      "name": "플라스틱",
+      "tier": "5급",
+      "category": "재화"
+    },
+    {
+      "name": "가죽",
+      "tier": "5급",
+      "category": "재화"
+    },
+    {
+      "name": "철",
+      "tier": "4급",
+      "category": "재화"
+    },
+    {
+      "name": "청동",
+      "tier": "4급",
+      "category": "재화"
+    },
+    {
+      "name": "수정",
+      "tier": "4급",
+      "category": "재화"
+    },
+    {
+      "name": "주석",
+      "tier": "4급",
+      "category": "재화"
+    },
+    {
+      "name": "화약",
+      "tier": "4급",
+      "category": "재화"
+    },
+    {
+      "name": "구리",
+      "tier": "4급",
+      "category": "재화"
+    },
+    {
+      "name": "마나석",
+      "tier": "3급",
+      "category": "재화"
+    },
+    {
+      "name": "금강석",
+      "tier": "3급",
+      "category": "재화"
+    },
+    {
+      "name": "백옥",
+      "tier": "3급",
+      "category": "재화"
+    },
+    {
+      "name": "루비",
+      "tier": "3급",
+      "category": "재화"
+    },
+    {
+      "name": "사파이어",
+      "tier": "3급",
+      "category": "재화"
+    },
+    {
+      "name": "에메랄드",
+      "tier": "3급",
+      "category": "재화"
+    },
+    {
+      "name": "미스릴",
+      "tier": "3급",
+      "category": "재화"
+    },
+    {
+      "name": "흑요석",
+      "tier": "3급",
+      "category": "재화"
+    },
+    {
+      "name": "합금",
+      "tier": "3급",
+      "category": "재화"
+    },
+    {
+      "name": "월석",
+      "tier": "3급",
+      "category": "재화"
+    },
+    {
+      "name": "진공간척",
+      "tier": "3급",
+      "category": "재화"
+    },
+    {
+      "name": "반도체",
+      "tier": "3급",
+      "category": "재화"
+    },
+    {
+      "name": "강화석",
+      "tier": "2급",
+      "category": "재화"
+    },
+    {
+      "name": "운석",
+      "tier": "2급",
+      "category": "재화"
+    },
+    {
+      "name": "도깨비석",
+      "tier": "2급",
+      "category": "재화"
+    },
+    {
+      "name": "마법석(원하는 속성)",
+      "tier": "2급",
+      "category": "재화"
+    },
+    {
+      "name": "용의 정수",
+      "tier": "2급",
+      "category": "재화"
+    },
+    {
+      "name": "새벽석",
+      "tier": "2급",
+      "category": "재화"
+    },
+    {
+      "name": "차원 파편",
+      "tier": "2급",
+      "category": "재화"
+    },
+    {
+      "name": "노을석",
+      "tier": "2급",
+      "category": "재화"
+    },
+    {
+      "name": "청춘석",
+      "tier": "2급",
+      "category": "재화"
+    },
+    {
+      "name": "마법석(화염)",
+      "tier": "2급",
+      "category": "재화"
+    },
+    {
+      "name": "마법석(질풍)",
+      "tier": "2급",
+      "category": "재화"
+    },
+    {
+      "name": "조커석(원하는 재화)",
+      "tier": "1급",
+      "category": "재화"
+    },
+    {
+      "name": "우라늄",
+      "tier": "특급",
+      "category": "재화"
+    },
+    {
+      "name": "옥타나이트로큐베인",
+      "tier": "특급",
+      "category": "재화"
+    },
+    {
+      "name": "플루오로안티몬산",
+      "tier": "특급",
+      "category": "재화"
+    },
+    {
+      "name": "디메틸수은",
+      "tier": "특급",
+      "category": "재화"
+    },
+    {
+      "name": "폴로늄-210",
+      "tier": "특급",
+      "category": "재화"
+    },
+    {
+      "name": "보툴리눔 독소",
+      "tier": "특급",
+      "category": "재화"
+    },
+    {
+      "name": "붉은 매듭",
+      "tier": null,
+      "category": "재화",
+      "note": "등급 미지정 추가 재화"
+    },
+    {
+      "name": "흰 매듭",
+      "tier": null,
+      "category": "재화",
+      "note": "등급 미지정 추가 재화"
+    },
+    {
+      "name": "주홍 매듭",
+      "tier": null,
+      "category": "재화",
+      "note": "등급 미지정 추가 재화"
+    }
+  ]
+}

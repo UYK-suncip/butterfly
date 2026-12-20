@@ -1,6 +1,45 @@
 {
   "items": [
-    {"name": "붕대", "desc": "예시 - 자유롭게 수정하세요"},
-    {"name": "응급 키트", "desc": "예시 - 자유롭게 수정하세요"}
+    {
+      "name": "붕대",
+      "desc": "예시 - 자유롭게 수정하세요"
+    },
+    {
+      "name": "응급 키트",
+      "desc": "예시 - 자유롭게 수정하세요"
+    },
+    {
+      "name": "밀랍 양초",
+      "desc": "정신력이 25 이상일 때 정신력 10을 소모해 밀랍 날개 1을 획득할 수 있다.",
+      "type": "usable",
+      "activation": {
+        "condition": {
+          "stat": "mentality",
+          "operator": ">=",
+          "value": 25
+        },
+        "cost": {
+          "stat": "mentality",
+          "amount": 10
+        },
+        "grant": {
+          "status": "밀랍 날개",
+          "amount": 1
+        }
+      },
+      "skill_variants": [
+        {
+          "skill": "낙인",
+          "variant": "타오르는 일격",
+          "condition": "밀랍 날개를 보유하고 있을 때"
+        }
+      ]
+    },
+    {
+      "name": "꽃 피우지 않은 불꽃",
+      "desc": "어느 가능성 제작에 사용되는 재료 아이템.",
+      "type": "crafting_material",
+      "crafting_material": true
+    }
   ]
 }

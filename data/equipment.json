@@ -7,6 +7,849 @@
     {
       "name": "장검",
       "desc": "예시 무기 - 자유롭게 수정하세요"
+    },
+    {
+      "name": "주먹도끼",
+      "tier": "4급",
+      "slot": "weapon",
+      "slashing_power": 1,
+      "other_power": 1,
+      "materials": [
+        {
+          "name": "돌",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "불안정한 도끼날",
+          "description": "공격 시 30% 확률로 빗나감."
+        }
+      ]
+    },
+    {
+      "name": "목검",
+      "tier": "4급",
+      "slot": "weapon",
+      "slashing_power": 1,
+      "other_power": -1,
+      "materials": [
+        {
+          "name": "나무",
+          "amount": 3
+        }
+      ],
+      "passives": []
+    },
+    {
+      "name": "무딘 날 단검",
+      "tier": "4급",
+      "slot": "weapon",
+      "slashing_power": -1,
+      "other_power": -1,
+      "materials": [
+        {
+          "name": "나무",
+          "amount": 1
+        },
+        {
+          "name": "돌",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "제발 한 번만",
+          "description": "공격 시 20% 확률로 최종 위력 +3."
+        }
+      ]
+    },
+    {
+      "name": "도자기너클",
+      "tier": "4급",
+      "slot": "weapon",
+      "slashing_power": -1,
+      "other_power": 1,
+      "materials": [
+        {
+          "name": "흙",
+          "amount": 5
+        }
+      ],
+      "passives": []
+    },
+    {
+      "name": "돌검",
+      "tier": "4급",
+      "slot": "weapon",
+      "slashing_power": 2,
+      "other_power": -1,
+      "materials": [
+        {
+          "name": "돌",
+          "amount": 3
+        },
+        {
+          "name": "나무",
+          "amount": 1
+        }
+      ],
+      "passives": []
+    },
+    {
+      "name": "거울",
+      "tier": "4급",
+      "slot": "weapon",
+      "slashing_power": -2,
+      "other_power": 1,
+      "materials": [
+        {
+          "name": "유리 조각",
+          "amount": 7
+        }
+      ],
+      "passives": [
+        {
+          "name": "반사",
+          "description": "공격하거나 공격받을 때 10% 확률로 상대에게 베기 피해 10을 주고 거울이 파괴됨."
+        }
+      ],
+      "durability": "파괴형"
+    },
+    {
+      "name": "뼈오함마",
+      "tier": "4급",
+      "slot": "weapon",
+      "slashing_power": -1,
+      "other_power": 2,
+      "materials": [
+        {
+          "name": "나무",
+          "amount": 1
+        },
+        {
+          "name": "뼈",
+          "amount": 1
+        },
+        {
+          "name": "돌",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "골절",
+          "description": "공격 적중 시 10% 확률로 골절 부여. 골절 대상은 가하는 피해 -1."
+        }
+      ]
+    },
+    {
+      "name": "비파형 동검",
+      "tier": "3급",
+      "slot": "weapon",
+      "slashing_power": 3,
+      "other_power": -2,
+      "materials": [
+        {
+          "name": "청동",
+          "amount": 2
+        }
+      ],
+      "passives": []
+    },
+    {
+      "name": "철 검",
+      "tier": "3급",
+      "slot": "weapon",
+      "slashing_power": 4,
+      "other_power": -2,
+      "materials": [
+        {
+          "name": "철",
+          "amount": 3
+        },
+        {
+          "name": "나무",
+          "amount": 2
+        }
+      ],
+      "passives": []
+    },
+    {
+      "name": "철제 너클",
+      "tier": "3급",
+      "slot": "weapon",
+      "slashing_power": -4,
+      "other_power": 4,
+      "materials": [
+        {
+          "name": "철",
+          "amount": 4
+        }
+      ],
+      "passives": []
+    },
+    {
+      "name": "오함마",
+      "tier": "3급",
+      "slot": "weapon",
+      "slashing_power": -2,
+      "other_power": 3,
+      "materials": [
+        {
+          "name": "철",
+          "amount": 1
+        },
+        {
+          "name": "흙",
+          "amount": 1
+        },
+        {
+          "name": "뼈오함마",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "뼈 때리기",
+          "description": "공격 적중 시 15% 확률로 골절 부여. 골절 대상은 가하는 피해 -1."
+        }
+      ]
+    },
+    {
+      "name": "스티그마 공방제 무기",
+      "tier": "3급",
+      "slot": "weapon",
+      "slashing_power": 2,
+      "other_power": -1,
+      "materials": [
+        {
+          "name": "철",
+          "amount": 2
+        },
+        {
+          "name": "화약",
+          "amount": 1
+        },
+        {
+          "name": "마나석",
+          "amount": 1
+        }
+      ],
+      "passives": []
+    },
+    {
+      "name": "미스릴 소드",
+      "tier": "2급",
+      "slot": "weapon",
+      "slashing_power": 5,
+      "other_power": -2,
+      "materials": [
+        {
+          "name": "미스릴",
+          "amount": 3
+        },
+        {
+          "name": "돌",
+          "amount": 4
+        }
+      ],
+      "passives": []
+    },
+    {
+      "name": "샌즈뼈",
+      "tier": "2급",
+      "slot": "weapon",
+      "slashing_power": 4,
+      "other_power": 4,
+      "materials": [
+        {
+          "name": "뼈",
+          "amount": 99
+        }
+      ],
+      "passives": [
+        {
+          "name": "죄악",
+          "description": "가하는 피해와 받는 피해가 각각 +1."
+        }
+      ]
+    },
+    {
+      "name": "파시아",
+      "tier": "2급",
+      "slot": "weapon",
+      "slashing_power": 4,
+      "other_power": 3,
+      "materials": [
+        {
+          "name": "뼈",
+          "amount": 50
+        },
+        {
+          "name": "체력",
+          "amount": 90,
+          "unit": "총합"
+        }
+      ],
+      "passives": [
+        {
+          "name": "재료가 된 육체의 맥동",
+          "description": "제작 재료로 사용된 체력 20%마다 위력 +2."
+        }
+      ]
+    },
+    {
+      "name": "주먹도끼 목걸이",
+      "tier": "2급",
+      "slot": "weapon",
+      "slashing_power": 0,
+      "other_power": 0,
+      "materials": [
+        {
+          "name": "주먹도끼",
+          "amount": 150
+        }
+      ],
+      "passives": [
+        {
+          "name": "주먹도끼의 신",
+          "description": "주먹도끼를 보유하면 해당 주먹도끼의 베기/타격 위력을 각각 +6으로 변경하고 30% 빗나감 효과를 제거."
+        }
+      ],
+      "cost_modifier": -3
+    },
+    {
+      "name": "후회-오함마",
+      "tier": "2급",
+      "slot": "weapon",
+      "slashing_power": -4,
+      "other_power": 6,
+      "materials": [
+        {
+          "name": "진공간척",
+          "amount": 1
+        },
+        {
+          "name": "오함마",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "뼈 때리기",
+          "description": "공격 적중 시 25% 확률로 울림 부여. 울림 상태는 타격 피해를 3 더 받음."
+        }
+      ]
+    },
+    {
+      "name": "도깨비팔",
+      "tier": "1급",
+      "slot": "weapon",
+      "slashing_power": 8,
+      "other_power": 8,
+      "materials": [
+        {
+          "name": "도깨비석",
+          "amount": 1
+        },
+        {
+          "name": "합금",
+          "amount": 4
+        },
+        {
+          "name": "화약",
+          "amount": 5
+        }
+      ],
+      "passives": [
+        {
+          "name": "추력",
+          "description": "턴마다 최종 위력 +1~2, 코스트 +3."
+        }
+      ],
+      "cost_modifier": 3
+    },
+    {
+      "name": "유운잔영검",
+      "tier": "1급",
+      "slot": "weapon",
+      "slashing_power": 8,
+      "other_power": -10,
+      "materials": [
+        {
+          "name": "도깨비석",
+          "amount": 1
+        },
+        {
+          "name": "합금",
+          "amount": 3
+        },
+        {
+          "name": "수정",
+          "amount": 5
+        },
+        {
+          "name": "금강석",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "어검",
+          "description": "스킬 사용 후 검이 지원 공격. 2코인, 코인값 +3, 베기."
+        }
+      ]
+    },
+    {
+      "name": "천퇴성도",
+      "tier": "1급",
+      "slot": "weapon",
+      "slashing_power": 8,
+      "other_power": 6,
+      "materials": [
+        {
+          "name": "합금",
+          "amount": 3
+        },
+        {
+          "name": "마법석(화염)",
+          "amount": 1
+        },
+        {
+          "name": "강화석",
+          "amount": 1
+        },
+        {
+          "name": "화약",
+          "amount": 5
+        }
+      ],
+      "passives": [
+        {
+          "name": "효표탄",
+          "description": "위력 +1. 4회 사용 후 맹호표탄으로 변경."
+        },
+        {
+          "name": "맹호표탄",
+          "description": "위력 +2. 4회 사용 후 오버히트 획득."
+        },
+        {
+          "name": "오버히트",
+          "description": "무기 효과 비활성화, 합 -2, 최종 위력 -4."
+        }
+      ]
+    },
+    {
+      "name": "라미에르[여명]",
+      "tier": "1급",
+      "slot": "weapon",
+      "slashing_power": 8,
+      "other_power": -4,
+      "materials": [
+        {
+          "name": "새벽석",
+          "amount": 1
+        },
+        {
+          "name": "합금",
+          "amount": 4
+        },
+        {
+          "name": "수정",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "여명등",
+          "description": "공격 적중 시 화상 부여. 코스트 +2. 자신의 화상 피해 -2. 새벽식 검술 코스트 -2."
+        }
+      ],
+      "cost_modifier": 2
+    },
+    {
+      "name": "라미에르[황혼]",
+      "tier": "1급",
+      "slot": "weapon",
+      "slashing_power": 8,
+      "other_power": -4,
+      "materials": [
+        {
+          "name": "노을석",
+          "amount": 1
+        },
+        {
+          "name": "합금",
+          "amount": 4
+        },
+        {
+          "name": "수정",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "노을등",
+          "description": "공격 적중 시 화상 부여. 최종 위력 +4. 자신의 화상 피해 -2. 노을식 검술 코스트 -2."
+        }
+      ]
+    },
+    {
+      "name": "벤티쿠네오스",
+      "tier": "1급",
+      "slot": "weapon",
+      "slashing_power": 10,
+      "other_power": -10,
+      "materials": [
+        {
+          "name": "마법석(질풍)",
+          "amount": 1
+        },
+        {
+          "name": "합금",
+          "amount": 4
+        },
+        {
+          "name": "흑요석",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "쐐기 창술",
+          "description": "30% 확률로 최종 위력 +4. 쐐기식 창술 코스트 -2."
+        }
+      ]
+    },
+    {
+      "name": "매화첨",
+      "tier": "1급",
+      "slot": "weapon",
+      "slashing_power": -4,
+      "other_power": 10,
+      "materials": [
+        {
+          "name": "용의 정수",
+          "amount": 1
+        },
+        {
+          "name": "마나석",
+          "amount": 3
+        },
+        {
+          "name": "수정",
+          "amount": 5
+        }
+      ],
+      "passives": [
+        {
+          "name": "오혈",
+          "description": "체력 70% 이상이면 자신에게 출혈을 부여하고 위력 +3. 체력 70% 미만이면 오혈과 출혈을 제거하고 오혈읍루로 발동."
+        },
+        {
+          "name": "오혈읍루",
+          "description": "3코인, 코인값 +11, [타격/베기]. 사용 후 자신에게 피해 20."
+        },
+        {
+          "name": "출혈",
+          "description": "코인당 피해 2."
+        }
+      ]
+    },
+    {
+      "name": "어느 가능성",
+      "tier": "1급",
+      "slot": "weapon",
+      "slashing_power": 3,
+      "other_power": 3,
+      "materials": [
+        {
+          "name": "나무",
+          "amount": 99
+        },
+        {
+          "name": "마나석",
+          "amount": 1
+        },
+        {
+          "name": "운석",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "가능성",
+          "description": "30% 확률로 코인 재사용."
+        }
+      ],
+      "crafting_material": true
+    },
+    {
+      "name": "카두세우스",
+      "tier": "1급",
+      "slot": "weapon",
+      "slashing_power": 0,
+      "other_power": 0,
+      "materials": [
+        {
+          "name": "반도체",
+          "amount": 3
+        },
+        {
+          "name": "운석",
+          "amount": 1
+        },
+        {
+          "name": "합금",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "지령",
+          "description": "4개 스킬 중 하나를 지정. 지정 스킬 사용 시 코인값 +2. 스킬 슬롯에 푸리오소-레플리카가 있으면 우선 지정. 지령 실패 시 카르마 5 획득. 지령 9회 달성 시 다음 턴 푸리오소-레플리카를 스킬 슬롯에 추가."
+        },
+        {
+          "name": "카르마",
+          "description": "10스택마다 받는 피해 +1, 20스택마다 받는 피해 +5%."
+        },
+        {
+          "name": "푸리오소-레플리카",
+          "description": "9코인, 코인값 +4, [타격/베기], 광역 난사, 지령 횟수 초기화, 파괴불가코인."
+        }
+      ],
+      "cost_modifier": 5
+    },
+    {
+      "name": "예지안",
+      "tier": "1급",
+      "slot": "weapon",
+      "slashing_power": 0,
+      "other_power": 0,
+      "materials": [
+        {
+          "name": "차원 파편",
+          "amount": 1
+        },
+        {
+          "name": "수정",
+          "amount": 5
+        },
+        {
+          "name": "유리 조각",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "예지안",
+          "description": "장착 시 예지안 20 획득. 합 패배 시 회피 합 판정을 수행하며, 회피 사용마다 1 소모. 0이 되면 예지안을 제거하고 예지안 과열을 얻으며 처분을 스킬 슬롯에 추가."
+        },
+        {
+          "name": "예지안 과열",
+          "description": "받는 피해 +3."
+        },
+        {
+          "name": "처분",
+          "description": "5코인, 코인값 +8, [타격/베기], 파괴불가코인."
+        }
+      ],
+      "cost_modifier": -1
+    },
+    {
+      "name": "마르토 뒤 시엘",
+      "tier": "특급",
+      "slot": "weapon",
+      "slashing_power": 15,
+      "other_power": 15,
+      "materials": [
+        {
+          "name": "우라늄",
+          "amount": 1
+        },
+        {
+          "name": "합금",
+          "amount": 2
+        },
+        {
+          "name": "금강석",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "방사선",
+          "description": "공격 적중 시 방사능 부여."
+        },
+        {
+          "name": "방사능",
+          "description": "턴마다 피해 2, 코인당 피해 3."
+        }
+      ]
+    },
+    {
+      "name": "코프레 드 샹드르",
+      "tier": "특급",
+      "slot": "weapon",
+      "slashing_power": 14,
+      "other_power": 16,
+      "materials": [
+        {
+          "name": "옥타나이트로큐베인",
+          "amount": 1
+        },
+        {
+          "name": "합금",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "기폭",
+          "description": "공격 시 코인마다 최종 위력 +2."
+        }
+      ]
+    },
+    {
+      "name": "발레느 아시드",
+      "tier": "특급",
+      "slot": "weapon",
+      "slashing_power": 15,
+      "other_power": 15,
+      "materials": [
+        {
+          "name": "플루오로안티몬산",
+          "amount": 1
+        },
+        {
+          "name": "합금",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "초강산",
+          "description": "공격 시 적의 합 코인 하나 제거."
+        }
+      ]
+    },
+    {
+      "name": "베제 드 비파르장",
+      "tier": "특급",
+      "slot": "weapon",
+      "slashing_power": 10,
+      "other_power": 10,
+      "materials": [
+        {
+          "name": "디메틸수은",
+          "amount": 1
+        },
+        {
+          "name": "마나석",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "농성",
+          "description": "공격받을 때 적의 코인 하나 제거."
+        }
+      ]
+    },
+    {
+      "name": "레리타주 드 퀴리",
+      "tier": "특급",
+      "slot": "weapon",
+      "slashing_power": 14,
+      "other_power": 14,
+      "materials": [
+        {
+          "name": "폴로늄-210",
+          "amount": 1
+        },
+        {
+          "name": "합금",
+          "amount": 2
+        }
+      ],
+      "passives": [],
+      "cost_modifier": 4
+    },
+    {
+      "name": "르 베제 드 모르",
+      "tier": "특급",
+      "slot": "weapon",
+      "slashing_power": 16,
+      "other_power": 14,
+      "materials": [
+        {
+          "name": "보툴리눔 독소",
+          "amount": 1
+        },
+        {
+          "name": "합금",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "악독",
+          "description": "합 중 적의 코인을 제거하면 피해 2."
+        }
+      ]
+    },
+    {
+      "name": "혈겁마도-업(業)",
+      "tier": "특급",
+      "slot": "weapon",
+      "slashing_power": 14,
+      "other_power": -44,
+      "materials": [
+        {
+          "name": "어느 가능성",
+          "amount": 1
+        },
+        {
+          "name": "붉은 매듭",
+          "amount": 1
+        },
+        {
+          "name": "흰 매듭",
+          "amount": 1
+        },
+        {
+          "name": "주홍 매듭",
+          "amount": 1
+        },
+        {
+          "name": "체력",
+          "amount": 120,
+          "unit": "총합"
+        }
+      ],
+      "passives": [
+        {
+          "name": "고정된 가능성",
+          "description": "15% 확률로 출혈 부여."
+        },
+        {
+          "name": "출혈",
+          "description": "코인당 피해 1."
+        },
+        {
+          "name": "광기",
+          "description": "40% 확률로 모든 스킬의 가중치 +1, 10% 확률로 아군/적군 구분 없이 적용."
+        },
+        {
+          "name": "혈겁",
+          "description": "적 처치 시 체력 10 회복."
+        },
+        {
+          "name": "갈망",
+          "description": "자신의 체력이 50% 이하일 때 매 턴 체력 2%를 잃고 코인값 +2."
+        }
+      ]
     }
   ],
   "armors": [
@@ -21,6 +864,28 @@
     {
       "name": "판금 갑옷",
       "desc": "예시 방어구 - 자유롭게 수정하세요"
+    },
+    {
+      "name": "방열코트",
+      "tier": "2급",
+      "slot": "armor",
+      "materials": [
+        {
+          "name": "가죽",
+          "amount": 3
+        },
+        {
+          "name": "마나석",
+          "amount": 1
+        }
+      ],
+      "incoming_power_reduction": 1,
+      "passives": [
+        {
+          "name": "방열",
+          "description": "받는 화상 피해 -5."
+        }
+      ]
     }
   ],
   "artifacts": [
@@ -32,5 +897,9 @@
       "name": "부서진 시계",
       "desc": "예시 아티팩트 - 자유롭게 수정하세요"
     }
-  ]
+  ],
+  "power_rules": {
+    "slashing_power": "[베기] 성질 스킬의 최종 위력에 더함.",
+    "other_power": "[베기] 및 [마법] 성질이 아닌 모든 스킬의 최종 위력에 더함."
+  }
 }
