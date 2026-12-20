@@ -3231,15 +3231,17 @@ async def use_skill(
     if not found:
         await reply_error(interaction, f"`{skill}` 스킬이 skills.json 에 없습니다.")
         return
-    if "합값으로 계산" in found["raw"] and target is None:
-        await reply_error(interaction, "이 기술은 상대를 지정해야 마지막 합산값을 위력으로 적용할 수 있습니다.")
-        return
-    if "상대 위력" in found["raw"] and target is None:
-        await reply_error(interaction, "이 기술은 위력을 낮출 상대를 지정해야 합니다.")
+    requires_enemy_target = (
+        found["coins"] > 0
+        or "합값으로 계산" in found["raw"]
+        or "상대 위력" in found["raw"]
+    )
+    if not battle and requires_enemy_target and target is None:
+        await reply_error(interaction, "대상 지정이 필요한 기술입니다. 상대를 지정하세요.")
         return
 
-    # 코인이 없는 지원/수비 기술은 대상 미지정 시 자신에게 적용합니다.
-    if found["coins"] == 0 and target is None:
+    # 대상이 필요하지 않은 지원/수비 기술은 대상 미지정 시 자신에게 적용합니다.
+    if not requires_enemy_target and found["coins"] == 0 and target is None:
         target = user or interaction.user
 
     # 전투 중에는 스킬을 즉시 발동하지 않고 예약한다.
@@ -3253,9 +3255,9 @@ async def use_skill(
         if target_uid and (target_uid not in participants or is_dead(CHARACTERS[target_uid])):
             await reply_error(interaction, "대상은 현재 전투에 참가 중인 생존 캐릭터만 지정할 수 있습니다.")
             return
-        if found["coins"] > 0:
+        if requires_enemy_target:
             if target_uid and target_uid not in opposing_team_ids:
-                await reply_error(interaction, "공격 기술의 대상은 현재 전투 중인 상대 팀 캐릭터여야 합니다.")
+                await reply_error(interaction, "대상은 현재 전투 중인 상대 팀 캐릭터여야 합니다.")
                 return
             if target_uid is None:
                 living_targets = [x for x in opposing_team_ids if not is_dead(CHARACTERS[x])]
