@@ -467,7 +467,9 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     )
     outgoing = sum(int(effect.get("amount", 0)) for effect in attacker.setdefault("turn_defenses", []) if effect.get("kind") == "outgoing_power_reduction")
     reduction += int(defender.setdefault("statuses", {}).get("금강", 0))
-    reduction += int(equipped_armor_entry(defender).get("incoming_power_reduction", 0))
+    armor_entry = equipped_armor_entry(defender)
+    reduction += int(armor_entry.get("incoming_power_reduction", 0))
+    reduction += int(armor_entry.get("incoming_damage_reduction", 0))
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
     damage = max(0, int(final_power) - reduction - outgoing)
     damage += int(defender.setdefault("statuses", {}).get("예지안 과열", 0)) * 3
@@ -488,6 +490,31 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     if withdrawal:
         damage = int(damage * (1 + withdrawal / 100))
     return max(0, damage)
+
+
+def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
+                            skill: dict, lines: list[str], label: str) -> int:
+    """호흡 수치에 따른 크리티컬 판정과 트루디스의 순환 호흡을 적용합니다."""
+    damage = calculate_damage(final_power, attacker, defender, skill)
+    breath = max(0, int(attacker.setdefault("statuses", {}).get("호흡", 0)))
+    if damage > 0 and breath and chance_hit(min(100, breath * 5)):
+        reduced_breath = breath // 2
+        lost_breath = breath - reduced_breath
+        attacker["statuses"]["호흡"] = reduced_breath
+        restored = 0
+        if attacker.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)":
+            restored = lost_breath // 2
+            attacker["statuses"]["호흡"] += restored
+        if attacker["statuses"]["호흡"] <= 0:
+            attacker["statuses"].pop("호흡", None)
+        damage = int(damage * 1.5)
+        lines.append(f"{label}: 크리티컬! 피해 1.5배")
+        detail = f"호흡 {breath} → {int(attacker.setdefault('statuses', {}).get('호흡', 0))}"
+        if restored:
+            detail += f" (순환 호흡 +{restored})"
+        lines.append(detail)
+    return max(0, damage)
+
 
 def apply_turn_boundary_effects(uid: str) -> list[str]:
     """양 팀의 행동이 모두 끝난 턴 경계에서 보유 키워드 효과를 처리합니다."""
@@ -549,6 +576,13 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             cost = stacks * 3
             ch["mentality"] -= cost
             lines.append(f"밀랍 날개 {stacks}스택: 정신력 -{cost}")
+        elif keyword == "호흡":
+            remaining = max(0, stacks - 1)
+            if remaining:
+                statuses["호흡"] = remaining
+            else:
+                statuses.pop("호흡", None)
+            lines.append(f"호흡: {stacks} → {remaining} (턴 종료 감소)")
         elif keyword == "갈망" and ch.get("weapon") == "혈겁마도-업(業)" and ch["hp"] <= int(ch.get("max_hp", 100)) * 0.5:
             loss = max(1, int(ch.get("max_hp", 100) * 0.02))
             actual = apply_damage(ch, loss)
@@ -577,6 +611,9 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         ch["mentality"] += gain
         statuses.pop("밀랍 날개", None)
         lines.append(f"밀랍 날개: 정신력 +{gain}, 밀랍 날개 {wax}스택 소모")
+    if ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)":
+        add_keyword(ch, "호흡", 2)
+        lines.append(f"생체 호흡: 호흡 +2 ({int(statuses.get('호흡', 0))})")
     if ch.get("weapon") == "혈겁마도-업(業)" and ch["hp"] <= int(ch.get("max_hp", 100)) * 0.5:
         statuses["갈망"] = 1
     if ch.get("weapon") == "물병":
@@ -817,6 +854,8 @@ def combat_cost_modifier(ch: dict) -> int:
         modifier += 1
     if ch.get("artifact") == "혈서" and int(ch.get("hp", 0)) < int(ch.get("max_hp", 100)) * 0.5:
         modifier += 1
+    if ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)":
+        modifier += min(3, max(0, int(ch.setdefault("statuses", {}).get("호흡", 0)) // 10))
     return modifier
 
 
@@ -2078,7 +2117,7 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
     if is_dead(defender):
         lines.append(f"{label}: {defender['name']}은(는) 이미 사망해 공격을 건너뜀")
         return 0
-    damage = calculate_damage(power, attacker, defender, skill)
+    damage = calculate_attack_damage(power, attacker, defender, skill, lines, label)
     actual = apply_damage(defender, damage)
     lines.append(f"{label}: {defender['name']}에게 피해 {actual} (체력 {defender['hp']})")
     apply_weapon_hit_passives(attacker, defender, skill, int(skill.get("coins", 1)), lines)
@@ -2195,6 +2234,9 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
     if weapon == "혈겁마도-업(業)" and chance_hit(15):
         add_keyword(defender, "출혈", 1)
         lines.append("고정된 가능성: 출혈 부여")
+    if weapon == "갈고리" and chance_hit(10):
+        add_keyword(defender, "둔화")
+        lines.append("갈고리 걸기: 둔화 부여 (10%)")
 
 
 def missing_special_gear(ch: dict, skill: dict) -> Optional[str]:
@@ -2572,6 +2614,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
                 lines.append("예지안 회피 실패")
         if clash_won:
             lines.append("합 승리 — 스킬 발동")
+            if clash_rounds and ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)":
+                gained_breath = add_keyword(ch, "호흡", 2)
+                lines.append(f"생체 호흡: 합 승리로 호흡 +{gained_breath}")
             if ch.get("weapon") == "낫":
                 ch["hp"] = min(int(ch.get("max_hp", 100)), int(ch.get("hp", 0)) + 1)
                 lines.append("풍작: 체력 +1")
@@ -2583,6 +2628,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
         else:
             lines.append("합 패배 — 스킬 발동 실패")
         if not clash_won and target_ch is not None:
+            if clash_rounds and target_ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)":
+                gained_breath = add_keyword(target_ch, "호흡", 2)
+                lines.append(f"생체 호흡: 방어 합 승리로 호흡 +{gained_breath}")
             if target_ch.get("weapon") == "낫":
                 target_ch["hp"] = min(int(target_ch.get("max_hp", 100)), int(target_ch.get("hp", 0)) + 1)
                 lines.append("풍작: 방어 합 승리, 체력 +1")
@@ -2715,7 +2763,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
             if guarded or not skill_activates:
                 lines.append(f"{target_ch['name']} 피격 없음")
             else:
-                damage = calculate_damage(final_total, ch, target_ch, found)
+                damage = calculate_attack_damage(final_total, ch, target_ch, found, lines, "공격")
                 actual = apply_damage(target_ch, damage)
                 lines.append(f"{target_ch['name']} 피해: {actual} (체력 {target_ch['hp']})")
                 if clash_won and ch.get("weapon") == "물?병":
@@ -2734,7 +2782,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
                             if extra_uid == target_uid:
                                 continue
                             extra_target = CHARACTERS[extra_uid]
-                            extra_damage = calculate_damage(final_total, ch, extra_target, found)
+                            extra_damage = calculate_attack_damage(final_total, ch, extra_target, found, lines, "광역 난사")
                             actual_extra = apply_damage(extra_target, extra_damage)
                             touched.add(extra_uid)
                             lines.append(f"광역 난사: {extra_target['name']} 피해 {actual_extra}")
@@ -2759,6 +2807,32 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
                 actual = apply_damage(ch, counter)
                 lines.append(f"반격 피해: {ch['name']} 체력 -{actual} (체력 {ch['hp']})")
                 touched.add(uid)
+
+        if (skill_activates and is_opponent and found.get("coins")
+                and ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)"
+                and found.get("name") != "갈고리 사출 - 적대 개체내 에너지 흡수/전환(자율)"
+                and target_ch is not None and not is_dead(target_ch) and chance_hit(30)):
+            hook_coins = 1 + max(0, int(ch.setdefault("statuses", {}).get("호흡", 0))) // 7
+            hook_skill = {
+                "name": "갈고리 사출 - 적대 개체내 에너지 흡수/전환(자율)",
+                "base_name": "갈고리 사출 - 적대 개체내 에너지 흡수/전환(자율)",
+                "coins": hook_coins, "value": 6, "props": ["베기"],
+                "raw": "갈고리 사출 - 적대 개체내 에너지 흡수/전환(자율): "
+                       f"{hook_coins}코인 / 코인값 +6 [성질:베기] [합 불가능]",
+                "no_clash": True,
+            }
+            hook_results, _, hook_omitted = roll_skill(hook_skill, ch["mentality"], ch["statuses"])
+            hook_power = sum(hook_results)
+            lines.append(
+                f"자율 동적: 갈고리 사출 발동 (30%) — "
+                f"{hook_coins}코인 / {' + '.join(map(str, hook_results))} = {hook_power}"
+            )
+            apply_unopposed_hit(ch, target_ch, hook_skill, hook_power, lines, "갈고리 사출")
+            if not is_dead(target_ch) and chance_hit(10 * hook_coins):
+                add_keyword(target_ch, "둔화")
+                lines.append(f"갈고리 사출: 둔화 부여 ({10 * hook_coins}%)")
+            else:
+                lines.append(f"갈고리 사출: 둔화 미부여 ({10 * hook_coins}%)")
 
         if skill_activates and is_opponent and extra_target_uids:
             lines.append(f"가중치: 추가 대상 {len(extra_target_uids)}명 — 합 없이 공격")

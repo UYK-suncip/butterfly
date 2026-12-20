@@ -252,6 +252,11 @@
       "name": "물",
       "tier": null,
       "category": "재화"
+    },
+    {
+      "name": "산포석",
+      "tier": "2급",
+      "category": "재료"
     }
   ]
 }

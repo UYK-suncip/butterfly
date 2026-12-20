@@ -908,6 +908,33 @@
           "description": "턴 시작 시 금단증상 1~9 획득."
         }
       ]
+    },
+    {
+      "name": "갈고리",
+      "tier": "4급",
+      "slot": "weapon",
+      "slashing_power": 4,
+      "other_power": -13,
+      "materials": [
+        {
+          "name": "나무",
+          "amount": 3
+        },
+        {
+          "name": "철",
+          "amount": 4
+        },
+        {
+          "name": "뼈",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "갈고리 걸기",
+          "description": "공격 시 10% 확률로 둔화 부여."
+        }
+      ]
     }
   ],
   "armors": [
@@ -998,6 +1025,48 @@
       ],
       "cost_modifier": 3,
       "incoming_power_reduction": 3
+    },
+    {
+      "name": "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)",
+      "tier": "1급",
+      "slot": "armor",
+      "incoming_damage_reduction": 2,
+      "materials": [
+        {
+          "name": "뼈",
+          "amount": 10
+        },
+        {
+          "name": "갈고리",
+          "amount": 1
+        },
+        {
+          "name": "미스릴",
+          "amount": 5
+        },
+        {
+          "name": "산포석",
+          "amount": 4
+        }
+      ],
+      "passives": [
+        {
+          "name": "생체 호흡",
+          "description": "턴 시작 및 합 승리 시 호흡 2 획득."
+        },
+        {
+          "name": "순환 호흡",
+          "description": "크리티컬로 감소한 호흡의 절반을 되돌려받음."
+        },
+        {
+          "name": "체내 산소 전환형 에너지 생산",
+          "description": "턴 시작 시 호흡 10당 코스트 +1 (최대 +3)."
+        },
+        {
+          "name": "자율 동적",
+          "description": "공격 시 30% 확률로 갈고리 사출 - 적대 개체내 에너지 흡수/전환(자율) 발동."
+        }
+      ]
     }
   ],
   "artifacts": [
