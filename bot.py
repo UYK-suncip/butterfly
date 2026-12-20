@@ -2043,7 +2043,7 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
     entry = equipped_weapon_entry(ch)
     props = skill.get("props", [])
     if weapon == "주먹도끼" and (
-            ch.get("artifact") == "주먹도끼 목걸이"
+            has_equipped_gear(ch, "주먹도끼 목걸이")
             or int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) > 0
     ):
         bonus = 6

@@ -759,7 +759,7 @@
           "amount": 1
         }
       ],
-      "incoming_power_reduction": 1,
+      "incoming_power_reduction": 3,
       "passives": [
         {
           "name": "방열",
