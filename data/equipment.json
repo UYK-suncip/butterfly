@@ -730,6 +730,122 @@
           "description": "자신의 체력이 50% 이하일 때 매 턴 체력 2%를 잃고 코인값 +2."
         }
       ]
+    },
+    {
+      "name": "낫",
+      "tier": "4급",
+      "slot": "weapon",
+      "slashing_power": 2,
+      "other_power": -2,
+      "materials": [
+        {
+          "name": "철",
+          "amount": 2
+        },
+        {
+          "name": "나무",
+          "amount": 3
+        }
+      ],
+      "passives": [
+        {
+          "name": "풍작",
+          "description": "합 승리 시 체력 +1."
+        }
+      ]
+    },
+    {
+      "name": "망치",
+      "tier": "4급",
+      "slot": "weapon",
+      "slashing_power": -3,
+      "other_power": 3,
+      "materials": [
+        {
+          "name": "철",
+          "amount": 3
+        },
+        {
+          "name": "나무",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "진동",
+          "description": "적 코인 파괴 시 30% 확률로 진동 1 부여."
+        }
+      ]
+    },
+    {
+      "name": "횃불",
+      "tier": "3급",
+      "slot": "weapon",
+      "slashing_power": -3,
+      "other_power": 2,
+      "materials": [
+        {
+          "name": "나무",
+          "amount": 5
+        },
+        {
+          "name": "숯",
+          "amount": 3
+        }
+      ],
+      "passives": [
+        {
+          "name": "불",
+          "description": "공격 시 30% 확률로 적에게 화상 부여."
+        }
+      ]
+    },
+    {
+      "name": "레볼루시옹(Révolution)",
+      "tier": "1급",
+      "slot": "weapon",
+      "slashing_power": 5,
+      "other_power": 5,
+      "materials": [
+        {
+          "name": "낫",
+          "amount": 1
+        },
+        {
+          "name": "망치",
+          "amount": 1
+        },
+        {
+          "name": "횃불",
+          "amount": 2
+        },
+        {
+          "name": "혈서",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "낫과 망치",
+          "description": "적 코인 파괴 시 40% 확률로 진동을 부여하고, 합 승리 시 체력 +3."
+        },
+        {
+          "name": "불길",
+          "description": "공격 시 50% 확률로 화상 부여."
+        },
+        {
+          "name": "단결",
+          "description": "체력이 50% 미만인 아군 1명당 모든 아군 합 위력 +1."
+        },
+        {
+          "name": "선봉",
+          "description": "자신의 체력이 50% 미만이면 모든 아군의 코스트 +1."
+        },
+        {
+          "name": "복수",
+          "description": "아군 사망 시 그 턴 동안 자신의 코인 위력 +1."
+        }
+      ]
     }
   ],
   "armors": [
@@ -948,6 +1064,29 @@
         }
       ],
       "cost_modifier": -1
+    },
+    {
+      "name": "혈서",
+      "tier": "3급",
+      "slot": "artifact",
+      "cost_modifier": 1,
+      "materials": [
+        {
+          "name": "종이",
+          "amount": 1
+        },
+        {
+          "name": "체력",
+          "amount": 15,
+          "unit": "총합"
+        }
+      ],
+      "passives": [
+        {
+          "name": "결심",
+          "description": "자신의 체력이 50% 미만이면 코스트와 합 위력 +1."
+        }
+      ]
     }
   ],
   "power_rules": {

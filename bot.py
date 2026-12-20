@@ -482,6 +482,8 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         damage += 3 * int(defender["statuses"]["울림"])
     if karma >= 20:
         damage = int(damage * (1 + 0.05 * (karma // 20)))
+    if int(defender.setdefault("statuses", {}).get("흐트러짐", 0)) > 0:
+        damage = (damage * 3 + 1) // 2
     return max(0, damage)
 
 def apply_turn_boundary_effects(uid: str) -> list[str]:
@@ -500,6 +502,8 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
     burn_reduction = int(armor.get("burn_damage_reduction", 0))
     if ch.get("weapon") in ("라미에르[여명]", "라미에르[황혼]"):
         burn_reduction += 2
+    if statuses.pop("흐트러짐", 0):
+        lines.append("흐트러짐 소멸")
     for keyword, stacks in list(statuses.items()):
         if is_dead(ch):
             break
@@ -714,6 +718,25 @@ async def delete_sheet_message(ch: dict):
 ACTIVE_BATTLES: dict = {}
 
 
+def battle_team_for(ch: dict) -> list[str]:
+    for battle in ACTIVE_BATTLES.values():
+        for team in (battle.get("players", []), battle.get("enemies", [])):
+            if any(CHARACTERS.get(uid) is ch for uid in team):
+                return team
+    return []
+
+
+def add_vibration(target: dict, amount: int = 1) -> bool:
+    statuses = target.setdefault("statuses", {})
+    value = int(statuses.get("진동", 0)) + amount
+    if value >= 10:
+        statuses.pop("진동", None)
+        statuses["흐트러짐"] = 1
+        return True
+    statuses["진동"] = value
+    return False
+
+
 def parse_member_ids(raw: str, allow_names: bool = False) -> list[str]:
     selected = []
     for part in raw.split(","):
@@ -750,6 +773,16 @@ def combat_cost_modifier(ch: dict) -> int:
     if not has_equipped_gear(ch, "주먹도끼 목걸이") and int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) > 0:
         necklace = next((e for e in equipment.get("artifacts", []) if e.get("name") == "주먹도끼 목걸이"), {})
         modifier += int(necklace.get("cost_modifier", 0))
+    team = battle_team_for(ch)
+    if team and any(
+        CHARACTERS[ally_uid].get("weapon") == "레볼루시옹(Révolution)"
+        and not is_dead(CHARACTERS[ally_uid])
+        and int(CHARACTERS[ally_uid].get("hp", 0)) < int(CHARACTERS[ally_uid].get("max_hp", 100)) * 0.5
+        for ally_uid in team
+    ):
+        modifier += 1
+    if ch.get("artifact") == "혈서" and int(ch.get("hp", 0)) < int(ch.get("max_hp", 100)) * 0.5:
+        modifier += 1
     return modifier
 
 
@@ -1904,15 +1937,20 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
     for uid in players + enemies:
         CHARACTERS[uid]["temporary_skills"] = []
         start_effects[uid] = apply_turn_start_effects(uid)
-    costs = {}
-    for uid in players + enemies:
-        costs[uid] = randomize_combat_cost(uid)
     ACTIVE_BATTLES[key] = {
         "players": players,
         "enemies": enemies,
         "queues": {uid: [] for uid in players + enemies},
         "round": 1,
     }
+    for team in (players, enemies):
+        dead_count = sum(1 for ally_uid in team if is_dead(CHARACTERS[ally_uid]))
+        for ally_uid in team:
+            if CHARACTERS[ally_uid].get("weapon") == "레볼루시옹(Révolution)":
+                CHARACTERS[ally_uid].setdefault("weapon_state", {})["revenge_deaths"] = dead_count
+    costs = {}
+    for uid in players + enemies:
+        costs[uid] = randomize_combat_cost(uid)
     save_characters()
     for uid in players + enemies:
         await refresh_sheet(uid)
@@ -2100,6 +2138,12 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
     if weapon in ("라미에르[여명]", "라미에르[황혼]"):
         add_keyword(defender, "화상", 2)
         lines.append(f"{weapon}: 화상 2 부여 (턴당 피해 2)")
+    if weapon in ("횃불", "레볼루시옹(Révolution)"):
+        chance = 30 if weapon == "횃불" else 50
+        if chance_hit(chance):
+            add_keyword(defender, "화상", 1)
+            label = "불" if weapon == "횃불" else "불길"
+            lines.append(f"{label}: 화상 1 부여 ({chance}%)")
     if weapon == "마르토 뒤 시엘":
         add_keyword(defender, "방사능", 1)
         radiation_stacks = int(defender.setdefault("statuses", {}).get("방사능", 0))
@@ -2238,6 +2282,14 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     statuses = ch.setdefault("statuses", {})
     modifier = 0
     modifier += 2 * int(statuses.get("용의 기운", 0))
+    if ch.get("artifact") == "혈서" and int(ch.get("hp", 0)) < int(ch.get("max_hp", 100)) * 0.5:
+        modifier += 1
+    team = battle_team_for(ch)
+    if team and any(CHARACTERS[uid].get("weapon") == "레볼루시옹(Révolution)" and not is_dead(CHARACTERS[uid]) for uid in team):
+        modifier += sum(
+            1 for ally_uid in team
+            if not is_dead(CHARACTERS[ally_uid]) and int(CHARACTERS[ally_uid].get("hp", 0)) < int(CHARACTERS[ally_uid].get("max_hp", 100)) * 0.5
+        )
     if is_attacker and skill.get("base_name", skill.get("name", "")) in SWORDSMANSHIP_SKILLS and ch.get("artifact") == "검영참":
         modifier += 1
     if not is_attacker and skill.get("name") != "회격":
@@ -2367,6 +2419,16 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
 
 async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[discord.Embed, set[str]]:
     ch = CHARACTERS[uid]
+    if int(ch.setdefault("statuses", {}).get("흐트러짐", 0)) > 0:
+        return discord.Embed(title=f"{ch['name']} — 행동 불가", description="흐트러짐 상태로 행동을 건너뜁니다.", color=discord.Color.dark_grey()), {uid}
+    team = battle["players"] if uid in battle["players"] else battle["enemies"]
+    if ch.get("weapon") == "레볼루시옹(Révolution)":
+        dead_allies = sum(1 for ally_uid in team if ally_uid != uid and is_dead(CHARACTERS[ally_uid]))
+        previous_dead = int(ch.setdefault("weapon_state", {}).get("revenge_deaths", 0))
+        if dead_allies > previous_dead:
+            gained = dead_allies - previous_dead
+            ch.setdefault("statuses", {})["복수"] = int(ch["statuses"].get("복수", 0)) + gained
+            ch["weapon_state"]["revenge_deaths"] = dead_allies
     base = load_skills()[action["skill"]]
     player_team, enemy_team = set(battle["players"]), set(battle["enemies"])
     own_team = player_team if uid in player_team else enemy_team
@@ -2433,6 +2495,20 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
         removed_by_attacker = sum(int(r.get("removed_defend", 0)) for r in clash_rounds)
         removed_by_defender = sum(int(r.get("removed_attack", 0)) for r in clash_rounds)
         removed_total = removed_by_attacker + removed_by_defender
+        if removed_by_attacker and ch.get("weapon") in ("망치", "레볼루시옹(Révolution)"):
+            chance = 30 if ch.get("weapon") == "망치" else 40
+            if chance_hit(chance):
+                converted = add_vibration(target_ch, 1)
+                label = "진동" if chance == 30 else "낫과 망치"
+                state = "흐트러짐" if converted else "진동 1"
+                lines.append(f"{label}: {target_ch['name']}에게 {state} 부여 ({chance}%)")
+        if removed_by_defender and target_ch.get("weapon") in ("망치", "레볼루시옹(Révolution)"):
+            chance = 30 if target_ch.get("weapon") == "망치" else 40
+            if chance_hit(chance):
+                converted = add_vibration(ch, 1)
+                label = "진동" if chance == 30 else "낫과 망치"
+                state = "흐트러짐" if converted else "진동 1"
+                lines.append(f"{label}: {ch['name']}에게 {state} 부여 ({chance}%)")
         if removed_total and ch.get("weapon") == "르 베제 드 모르":
             actual = apply_damage(target_ch, 2 * removed_total)
             lines.append(f"악독: 합 중 코인 {removed_total}개 제거로 피해 {actual}")
@@ -2457,10 +2533,23 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
                 lines.append("예지안 회피 실패")
         if clash_won:
             lines.append("합 승리 — 스킬 발동")
+            if ch.get("weapon") == "낫":
+                ch["hp"] = min(int(ch.get("max_hp", 100)), int(ch.get("hp", 0)) + 1)
+                lines.append("풍작: 체력 +1")
+            elif ch.get("weapon") == "레볼루시옹(Révolution)":
+                ch["hp"] = min(int(ch.get("max_hp", 100)), int(ch.get("hp", 0)) + 3)
+                lines.append("낫과 망치: 체력 +3")
         elif found.get("unbreakable_coin", False):
             lines.append("합 패배 — 파괴불가코인으로 스킬 효과 발동")
         else:
             lines.append("합 패배 — 스킬 발동 실패")
+        if not clash_won and target_ch is not None:
+            if target_ch.get("weapon") == "낫":
+                target_ch["hp"] = min(int(target_ch.get("max_hp", 100)), int(target_ch.get("hp", 0)) + 1)
+                lines.append("풍작: 방어 합 승리, 체력 +1")
+            elif target_ch.get("weapon") == "레볼루시옹(Révolution)":
+                target_ch["hp"] = min(int(target_ch.get("max_hp", 100)), int(target_ch.get("hp", 0)) + 3)
+                lines.append("낫과 망치: 방어 합 승리, 체력 +3")
         touched.add(target_uid)
 
     골단 = False
@@ -2500,6 +2589,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
         if skill_activates:
             weapon_bonus += weapon_attack_bonus(ch, found, lines)
     if skill_activates:
+        if ch.get("weapon") == "레볼루시옹(Révolution)" and int(ch.setdefault("statuses", {}).get("복수", 0)) > 0:
+            found["value"] += int(ch["statuses"]["복수"])
+            lines.append(f"복수: 코인값 +{ch['statuses']['복수']}")
         if special["base_name"] == "코오쟌":
             bonus = sum((int(ch.setdefault("statuses", {}).get(k, 0)) // 2) * 6 for k in ("송학", "억새", "청벚꽃"))
             special["flat_power"] += bonus
@@ -2850,6 +2942,13 @@ async def progress_turn(interaction: discord.Interaction):
             CHARACTERS[uid]["cost"] = max(0, CHARACTERS[uid]["cost"] - penalty)
             next_costs[uid] = CHARACTERS[uid]["cost"]
             boundary_lines.append(f"**{CHARACTERS[uid]['name']}**: 붕괴로 다음 코스트 -{penalty}")
+    for team in (players, enemies):
+        dead_count = sum(1 for ally_uid in team if is_dead(CHARACTERS[ally_uid]))
+        for participant_uid in team:
+            ch = CHARACTERS[participant_uid]
+            ch.setdefault("statuses", {}).pop("복수", None)
+            if ch.get("weapon") == "레볼루시옹(Révolution)":
+                ch.setdefault("weapon_state", {})["revenge_deaths"] = dead_count
     battle["round"] += 1
     battle["queues"] = {uid: [] for uid in players + enemies}
     save_characters()
