@@ -3191,6 +3191,9 @@ async def use_skill(
         if special_gear:
             await reply_error(interaction, f"이 기술은 {special_gear}이(가) 필요합니다.")
             return
+        if "베기" in found["props"] and not has_weapon(ch):
+            await reply_error(interaction, "베기 성질 스킬은 무기가 필요합니다. 캐릭터 관리에서 무기를 장착하세요.")
+            return
         keyword_names = {str(e["name"]) for e in load_status_keywords()}
         for req in found["requires"]:
             if req == "무기" and not has_weapon(ch):
@@ -3217,6 +3220,9 @@ async def use_skill(
     special_gear = missing_special_gear(ch, found)
     if special_gear:
         await reply_error(interaction, f"이 기술은 {special_gear}이(가) 필요합니다.")
+        return
+    if "베기" in found["props"] and not has_weapon(ch):
+        await reply_error(interaction, "베기 성질 스킬은 무기가 필요합니다. 캐릭터 관리에서 무기를 장착하세요.")
         return
     keyword_names = {str(e["name"]) for e in load_status_keywords()}
     for req in found["requires"]:
