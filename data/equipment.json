@@ -300,26 +300,6 @@
       ]
     },
     {
-      "name": "주먹도끼 목걸이",
-      "tier": "2급",
-      "slot": "weapon",
-      "slashing_power": 0,
-      "other_power": 0,
-      "materials": [
-        {
-          "name": "주먹도끼",
-          "amount": 150
-        }
-      ],
-      "passives": [
-        {
-          "name": "주먹도끼의 신",
-          "description": "주먹도끼를 보유하면 해당 주먹도끼의 베기/타격 위력을 각각 +6으로 변경하고 30% 빗나감 효과를 제거."
-        }
-      ],
-      "cost_modifier": -3
-    },
-    {
       "name": "후회-오함마",
       "tier": "2급",
       "slot": "weapon",
@@ -341,34 +321,6 @@
           "description": "공격 적중 시 25% 확률로 울림 부여. 울림 상태는 타격 피해를 3 더 받음."
         }
       ]
-    },
-    {
-      "name": "도깨비팔",
-      "tier": "1급",
-      "slot": "weapon",
-      "slashing_power": 8,
-      "other_power": 8,
-      "materials": [
-        {
-          "name": "도깨비석",
-          "amount": 1
-        },
-        {
-          "name": "합금",
-          "amount": 4
-        },
-        {
-          "name": "화약",
-          "amount": 5
-        }
-      ],
-      "passives": [
-        {
-          "name": "추력",
-          "description": "턴마다 최종 위력 +1~2, 코스트 +3."
-        }
-      ],
-      "cost_modifier": 3
     },
     {
       "name": "유운잔영검",
@@ -584,78 +536,6 @@
         }
       ],
       "crafting_material": true
-    },
-    {
-      "name": "카두세우스",
-      "tier": "1급",
-      "slot": "weapon",
-      "slashing_power": 0,
-      "other_power": 0,
-      "materials": [
-        {
-          "name": "반도체",
-          "amount": 3
-        },
-        {
-          "name": "운석",
-          "amount": 1
-        },
-        {
-          "name": "합금",
-          "amount": 2
-        }
-      ],
-      "passives": [
-        {
-          "name": "지령",
-          "description": "턴 시작 시 보유 스킬 중 하나를 무작위 지정. 지정 스킬 사용 시 코인값 +2. 지령 실패 시 카르마 5 획득. 지령 9회 달성 시 다음 턴 임시 스킬 푸리오소-레플리카를 지급."
-        },
-        {
-          "name": "카르마",
-          "description": "10스택마다 받는 피해 +1, 20스택마다 받는 피해 +5%."
-        },
-        {
-          "name": "푸리오소-레플리카",
-          "description": "9코인, 코인값 +4, [타격/베기], 광역 난사, 지령 횟수 초기화, 파괴불가코인."
-        }
-      ],
-      "cost_modifier": 5
-    },
-    {
-      "name": "예지안",
-      "tier": "1급",
-      "slot": "weapon",
-      "slashing_power": 0,
-      "other_power": 0,
-      "materials": [
-        {
-          "name": "차원 파편",
-          "amount": 1
-        },
-        {
-          "name": "수정",
-          "amount": 5
-        },
-        {
-          "name": "유리 조각",
-          "amount": 2
-        }
-      ],
-      "passives": [
-        {
-          "name": "예지안",
-          "description": "장착 시 예지안 20 획득. 합 패배 시 회피 합 판정을 수행하며, 회피 사용마다 1 소모. 0이 되면 예지안을 제거하고 예지안 과열을 얻으며 처분을 스킬 슬롯에 추가."
-        },
-        {
-          "name": "예지안 과열",
-          "description": "받는 피해 +3."
-        },
-        {
-          "name": "처분",
-          "description": "5코인, 코인값 +8, [타격/베기], 파괴불가코인."
-        }
-      ],
-      "cost_modifier": -1
     },
     {
       "name": "마르토 뒤 시엘",
@@ -913,6 +793,33 @@
           "description": "어검술의 위력 +1."
         }
       ]
+    },
+    {
+      "name": "도깨비팔",
+      "tier": "1급",
+      "slot": "armor",
+      "materials": [
+        {
+          "name": "도깨비석",
+          "amount": 1
+        },
+        {
+          "name": "합금",
+          "amount": 4
+        },
+        {
+          "name": "화약",
+          "amount": 5
+        }
+      ],
+      "passives": [
+        {
+          "name": "추력",
+          "description": "턴마다 최종 위력 +1~2, 코스트 +3."
+        }
+      ],
+      "cost_modifier": 3,
+      "incoming_power_reduction": 3
     }
   ],
   "artifacts": [
@@ -949,6 +856,98 @@
           "description": "어검술 사용 시 합 위력 +1."
         }
       ]
+    },
+    {
+      "name": "주먹도끼 목걸이",
+      "tier": "2급",
+      "slot": "artifact",
+      "slashing_power": 0,
+      "other_power": 0,
+      "materials": [
+        {
+          "name": "주먹도끼",
+          "amount": 150
+        }
+      ],
+      "passives": [
+        {
+          "name": "주먹도끼의 신",
+          "description": "주먹도끼를 보유하면 해당 주먹도끼의 베기/타격 위력을 각각 +6으로 변경하고 30% 빗나감 효과를 제거."
+        }
+      ],
+      "cost_modifier": -3
+    },
+    {
+      "name": "카두세우스",
+      "tier": "1급",
+      "slot": "artifact",
+      "slashing_power": 0,
+      "other_power": 0,
+      "materials": [
+        {
+          "name": "반도체",
+          "amount": 3
+        },
+        {
+          "name": "운석",
+          "amount": 1
+        },
+        {
+          "name": "합금",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "지령",
+          "description": "턴 시작 시 보유 스킬 중 하나를 무작위 지정. 지정 스킬 사용 시 코인값 +2. 지령 실패 시 카르마 5 획득. 지령 9회 달성 시 다음 턴 임시 스킬 푸리오소-레플리카를 지급."
+        },
+        {
+          "name": "카르마",
+          "description": "10스택마다 받는 피해 +1, 20스택마다 받는 피해 +5%."
+        },
+        {
+          "name": "푸리오소-레플리카",
+          "description": "9코인, 코인값 +4, [타격/베기], 광역 난사, 지령 횟수 초기화, 파괴불가코인."
+        }
+      ],
+      "cost_modifier": 5
+    },
+    {
+      "name": "예지안",
+      "tier": "1급",
+      "slot": "artifact",
+      "slashing_power": 0,
+      "other_power": 0,
+      "materials": [
+        {
+          "name": "차원 파편",
+          "amount": 1
+        },
+        {
+          "name": "수정",
+          "amount": 5
+        },
+        {
+          "name": "유리 조각",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "예지안",
+          "description": "장착 시 예지안 20 획득. 합 패배 시 회피 합 판정을 수행하며, 회피 사용마다 1 소모. 0이 되면 예지안을 제거하고 예지안 과열을 얻으며 처분을 스킬 슬롯에 추가."
+        },
+        {
+          "name": "예지안 과열",
+          "description": "받는 피해 +3."
+        },
+        {
+          "name": "처분",
+          "description": "5코인, 코인값 +8, [타격/베기], 파괴불가코인."
+        }
+      ],
+      "cost_modifier": -1
     }
   ],
   "power_rules": {

@@ -140,14 +140,13 @@ def save_characters() -> None:
 
 
 def classify_equipment_entry(entry: dict, fallback_group: str) -> str:
-    """효과란의 문구를 기준으로 장비 슬롯을 판별합니다."""
-    effect = str(entry.get("effect", ""))
-    if "코스트" in effect:
-        return "artifacts"
-    if "받는 위력" in effect:
+    """장비의 기본 능력치를 기준으로 장착 슬롯을 판별합니다."""
+    if "incoming_power_reduction" in entry or "받는 위력" in str(entry.get("effect", "")):
         return "armors"
-    if "위력" in effect:
+    if int(entry.get("slashing_power", 0)) != 0 or int(entry.get("other_power", 0)) != 0:
         return "weapons"
+    if int(entry.get("cost_modifier", 0)) != 0 or "코스트" in str(entry.get("effect", "")):
+        return "artifacts"
     return fallback_group
 
 
@@ -557,7 +556,7 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     statuses = ch.setdefault("statuses", {})
     lines = []
     weapon_state = ch.setdefault("weapon_state", {})
-    if ch.get("weapon") == "카두세우스":
+    if has_equipped_gear(ch, "카두세우스"):
         owned_skills = ch.get("skills", [])
         selected = random.choice(owned_skills) if owned_skills else None
         weapon_state["directive_marked_skill"] = selected
@@ -573,7 +572,7 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         lines.append(f"밀랍 날개: 정신력 +{gain}, 밀랍 날개 {wax}스택 소모")
     if ch.get("weapon") == "혈겁마도-업(業)" and ch["hp"] <= int(ch.get("max_hp", 100)) * 0.5:
         statuses["갈망"] = 1
-    if ch.get("weapon") == "도깨비팔":
+    if ch.get("armor") == "도깨비팔":
         bonus = random.randint(1, 2)
         ch.setdefault("weapon_state", {})["turn_power_bonus"] = bonus
         lines.append(f"추력: 이번 턴 위력 +{bonus}")
@@ -746,9 +745,9 @@ def combat_cost_modifier(ch: dict) -> int:
         if name:
             entry = next((e for e in equipment.get(group, []) if e.get("name") == name), {})
             modifier += int(entry.get("cost_modifier", 0))
-    # 주먹도끼 목걸이는 장착하지 않아도 소지 중이면 패시브가 적용됩니다.
-    if ch.get("weapon") != "주먹도끼 목걸이" and int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) > 0:
-        necklace = next((e for e in equipment.get("weapons", []) if e.get("name") == "주먹도끼 목걸이"), {})
+    # 주먹도끼 목걸이는 아티팩트이며, 소지 중에도 코스트 효과가 적용됩니다.
+    if ch.get("artifact") != "주먹도끼 목걸이" and int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) > 0:
+        necklace = next((e for e in equipment.get("artifacts", []) if e.get("name") == "주먹도끼 목걸이"), {})
         modifier += int(necklace.get("cost_modifier", 0))
     return modifier
 
@@ -1143,6 +1142,7 @@ def equip_character_item(ch: dict, slot: str, selected: Optional[str]) -> None:
     previous = ch.get(slot)
     ch[slot] = selected
     if slot == "weapon":
+    if slot == "artifact":
         if selected == "예지안" and previous != "예지안":
             ch.setdefault("statuses", {})["예지안"] = 20
         elif previous == "예지안" and selected != "예지안":
@@ -1963,6 +1963,10 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
     return gained
 
 
+def has_equipped_gear(ch: dict, name: str) -> bool:
+    return any(ch.get(slot) == name for slot in ("weapon", "armor", "artifact"))
+
+
 def equipped_weapon_entry(ch: dict) -> dict:
     return next((e for e in load_equipment().get("weapons", []) if e.get("name") == ch.get("weapon")), {})
 
@@ -2038,8 +2042,10 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
     weapon = ch.get("weapon")
     entry = equipped_weapon_entry(ch)
     props = skill.get("props", [])
-    if ((weapon == "주먹도끼 목걸이" and int(ch.get("equipment_inventory", {}).get("주먹도끼", 0)) > 0)
-            or (weapon == "주먹도끼" and int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) > 0)):
+    if weapon == "주먹도끼" and (
+            ch.get("artifact") == "주먹도끼 목걸이"
+            or int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) > 0
+    ):
         bonus = 6
         lines.append("주먹도끼의 신: 주먹도끼 강화, 위력 +6")
     elif "베기" in props:
@@ -2056,7 +2062,7 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
         max_hp = max(1, int(ch.get("max_hp", 100)))
         lost = max(0, max_hp - int(ch.get("hp", 0)))
         bonus += (lost // max(1, int(max_hp * 0.20))) * 2
-    if weapon == "도깨비팔":
+    if ch.get("armor") == "도깨비팔":
         bonus += int(ch.setdefault("weapon_state", {}).get("turn_power_bonus", 1))
     if weapon == "라미에르[황혼]":
         bonus += 4
@@ -2366,7 +2372,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
     own_team = player_team if uid in player_team else enemy_team
     other_team = enemy_team if uid in player_team else player_team
     found, special = prepare_effective_skill(base, ch, uid, own_team)
-    if ch.get("weapon") == "카두세우스" and found.get("coins"):
+    if has_equipped_gear(ch, "카두세우스") and found.get("coins"):
         state = ch.setdefault("weapon_state", {})
         if state.get("directive_marked_skill") == special["base_name"]:
             found["value"] += 2
@@ -2689,7 +2695,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
             heal = found["coins"] * (2 if 골단 else 1) * grudge
             ch["hp"] += heal
             lines.append(f"원한: 체력 +{heal}")
-        if weapon == "카두세우스" and found["name"] == "푸리오소-레플리카":
+        if has_equipped_gear(ch, "카두세우스") and found["name"] == "푸리오소-레플리카":
             ch.setdefault("weapon_state", {})["directive_count"] = 0
     elif not skill_activates:
         final_total = 0
