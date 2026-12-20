@@ -93,7 +93,7 @@ def load_characters() -> dict:
         # 이전 버전(스킬 전체를 저장) -> 스킬 이름 목록으로 변환
         for ch in data.values():
             ch.setdefault("max_cost", 10)
-            ch["skills"] = [s["name"] if isinstance(s, dict) else s for s in ch.get("skills", [])]
+            ch["skills"] = [s["name"] if isinstance(s, dict) else s for s in ch.get("skills", [])][:4]
             # 이전 버전(아이템 이름 목록) -> {이름: 개수}
             if isinstance(ch.get("items"), list):
                 counted = {}
@@ -477,6 +477,14 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     ch = CHARACTERS[uid]
     statuses = ch.setdefault("statuses", {})
     lines = []
+    weapon_state = ch.setdefault("weapon_state", {})
+    if ch.get("weapon") == "카두세우스":
+        selected = weapon_state.get("directive_skill")
+        weapon_state["directive_marked_skill"] = selected if selected in ch.get("skills", []) else None
+        if weapon_state["directive_marked_skill"]:
+            lines.append(f"카두세우스 [지령]: {weapon_state['directive_marked_skill']}")
+    else:
+        weapon_state.pop("directive_marked_skill", None)
     wax = int(statuses.get("밀랍 날개", 0))
     if wax > 0 and int(ch.get("mentality", 0)) < 0:
         gain = wax * 3
@@ -569,8 +577,9 @@ def build_sheet_embed(uid: str) -> discord.Embed:
         inline=False,
     )
     catalog = load_skills()
+    marked_skill = ch.setdefault("weapon_state", {}).get("directive_marked_skill")
     skill_lines = [
-        f"• **{n}** — {skill_bits(catalog[n])}" if n in catalog else f"• {n} (skills.json 에 없음)"
+        f"• **{n}**{' [지령]' if n == marked_skill else ''} — {skill_bits(catalog[n])}" if n in catalog else f"• {n}{' [지령]' if n == marked_skill else ''} (skills.json 에 없음)"
         for n in ch["skills"]
     ]
     embed.add_field(
@@ -1052,7 +1061,7 @@ class SkillSelect(discord.ui.Select):
         self.uid = uid
         self.page = page
         owned = set(CHARACTERS[uid]["skills"])
-        catalog = list(load_skills().items())
+        catalog = [(name, skill) for name, skill in load_skills().items() if name != "타오르는 일격"]
         self.page_count = max(1, (len(catalog) + 24) // 25)
 
         options = []
@@ -1071,7 +1080,7 @@ class SkillSelect(discord.ui.Select):
             super().__init__(
                 placeholder=f"스킬 선택 ({page + 1}/{self.page_count}페이지)",
                 min_values=0,
-                max_values=len(options),
+                max_values=max(len(owned.intersection({name for name, _ in catalog[page * 25:(page + 1) * 25]})), min(len(options), max(1, 4 - sum(1 for n in CHARACTERS[uid]["skills"] if n not in {name for name, _ in catalog[page * 25:(page + 1) * 25]})))),
                 options=options,
                 row=row,
             )
@@ -1089,7 +1098,11 @@ class SkillSelect(discord.ui.Select):
         shown = {o.value for o in self.options}
         # 드롭다운에 보이지 않는(25개 초과) 기존 스킬은 그대로 유지
         keep = [n for n in ch["skills"] if n not in shown]
-        ch["skills"] = keep + list(self.values)
+        selected = keep + list(self.values)
+        if len(selected) > 4:
+            await interaction.response.send_message("플레이어가 보유할 수 있는 스킬은 최대 4개입니다.", ephemeral=True)
+            return
+        ch["skills"] = selected
         save_characters()
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page, self.view.skill_page, self.view.weapon_page)
@@ -1637,9 +1650,12 @@ def equipped_armor_entry(ch: dict) -> dict:
     return next((e for e in load_equipment().get("armors", []) if e.get("name") == ch.get("armor")), {})
 
 
-def add_character_skill(ch: dict, name: str) -> None:
-    if name in load_skills() and name not in ch.setdefault("skills", []):
-        ch["skills"].append(name)
+def add_character_skill(ch: dict, name: str) -> bool:
+    owned = ch.setdefault("skills", [])
+    if name in load_skills() and name not in owned and len(owned) < 4:
+        owned.append(name)
+        return True
+    return name in owned
 
 
 def apply_mirror_passive(owner: dict, other: dict, lines: list[str], owner_label: str) -> bool:
@@ -1780,7 +1796,12 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     if name == "낙인" and int(ch.get("mentality", 0)) >= 20:
         skill["coins"], skill["value"], special["variant"] = 2, 8, "정신력 20 이상"
     if name == "낙인" and wax:
-        skill["name"] = "타오르는 일격"
+        blazing = load_skills().get("타오르는 일격")
+        if blazing:
+            skill = copy.deepcopy(blazing)
+            skill["cost"] = base.get("cost", skill.get("cost", 0))
+        if int(ch.get("mentality", 0)) >= 20:
+            skill["value"] = 35
         special["variant"] = "밀랍 날개"
         special["wax_strike"] = True
     if name == "기사회생" and int(ch.get("hp", 0)) <= 10:
@@ -1916,7 +1937,7 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
     if not special.get("heal_burn") and name in ("태양의 섬광", "태양빛검", "양력일참", "아지랑이"):
         self_kw("양력", coin_count * (3 if name == "양력일참" else 2), 30)
     if not special.get("heal_burn") and name in ("태양의 섬광", "태양빛검", "양력일참", "아지랑이", "노을빛 검", "돌진", "낙인", "폭쇄격") and target_ch is not None:
-        burn = 2 if name == "낙인" else (3 if name == "노을빛 검" else 1)
+        burn = 10 if name == "낙인" and special.get("wax_strike") else (2 if name == "낙인" else (3 if name == "노을빛 검" else 1))
         if name == "폭쇄격" and not chance_hit(30):
             burn = 0
         if burn:
@@ -2034,8 +2055,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
                 if target_ch["statuses"]["예지안"] <= 0:
                     target_ch["statuses"].pop("예지안", None)
                     add_keyword(target_ch, "예지안 과열")
-                    add_character_skill(target_ch, "처분")
-                    lines.append("예지안 소진: 예지안 과열 획득, 처분 스킬 추가")
+                    added = add_character_skill(target_ch, "처분")
+                    lines.append("예지안 소진: 예지안 과열 획득" + (" / 처분 스킬 추가" if added else " / 스킬 보유 한도(4개)로 처분 추가 불가"))
             else:
                 lines.append("예지안 회피 실패")
         if clash_won:
@@ -2349,10 +2370,14 @@ async def progress_turn(interaction: discord.Interaction):
 
     for participant_uid in players + enemies:
         state = CHARACTERS[participant_uid].setdefault("weapon_state", {})
-        if state.pop("pending_furioso", False):
-            add_character_skill(CHARACTERS[participant_uid], "푸리오소-레플리카")
-            state["directive_skill"] = "푸리오소-레플리카"
-            boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: 지령 9회 달성 — 다음 턴 푸리오소-레플리카 추가")
+        if state.get("pending_furioso", False):
+            added = add_character_skill(CHARACTERS[participant_uid], "푸리오소-레플리카")
+            if added:
+                state["pending_furioso"] = False
+                state["directive_skill"] = "푸리오소-레플리카"
+                boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: 지령 9회 달성 — 푸리오소-레플리카 추가")
+            else:
+                boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: 지령 9회 달성 — 스킬 보유 한도(4개)로 푸리오소-레플리카 추가 보류")
 
     # 턴이 끝났으므로 참가자 모두에게 새 코스트를 배정한다.
     next_costs = {}
@@ -2437,8 +2462,9 @@ async def set_directive(interaction: discord.Interaction, skill: str):
         await reply_error(interaction, "보유한 스킬만 지령 대상으로 지정할 수 있습니다.")
         return
     state = ch.setdefault("weapon_state", {})
-    selected_skill = "푸리오소-레플리카" if "푸리오소-레플리카" in ch.get("skills", []) else skill
+    selected_skill = skill
     state["directive_skill"] = selected_skill
+    state["directive_marked_skill"] = None
     state["directive_count"] = 0
     save_characters()
     await interaction.response.send_message(
