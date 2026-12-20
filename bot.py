@@ -114,6 +114,20 @@ def load_characters() -> dict:
             ch.setdefault("currencies", {})
             ch.setdefault("equipment_inventory", {})
             ch.setdefault("weapon_state", {})
+            known_recipes = set(ch.get("crafted_recipes", []))
+            known_recipes.update(
+                name for name, count in ch.get("equipment_inventory", {}).items()
+                if int(count) > 0
+            )
+            known_recipes.update(
+                name for name in (ch.get("weapon"), ch.get("armor"), ch.get("artifact"))
+                if name
+            )
+            known_recipes.update(
+                name for name, count in ch.get("items", {}).items()
+                if int(count) > 0
+            )
+            ch["crafted_recipes"] = list(known_recipes)
         return data
     return {}
 
@@ -187,6 +201,7 @@ def new_character(name: str) -> dict:
         "currencies": {},
         "equipment_inventory": {},
         "weapon_state": {},
+        "crafted_recipes": [],
         "weapon": None,
         "armor": None,
         "artifact": None,
@@ -485,10 +500,11 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     lines = []
     weapon_state = ch.setdefault("weapon_state", {})
     if ch.get("weapon") == "카두세우스":
-        selected = weapon_state.get("directive_skill")
-        weapon_state["directive_marked_skill"] = selected if selected in ch.get("skills", []) else None
-        if weapon_state["directive_marked_skill"]:
-            lines.append(f"카두세우스 [지령]: {weapon_state['directive_marked_skill']}")
+        owned_skills = ch.get("skills", [])
+        selected = random.choice(owned_skills) if owned_skills else None
+        weapon_state["directive_marked_skill"] = selected
+        if selected:
+            lines.append(f"카두세우스 [지령]: {selected}")
     else:
         weapon_state.pop("directive_marked_skill", None)
     wax = int(statuses.get("밀랍 날개", 0))
@@ -801,6 +817,11 @@ def crafting_recipes() -> list[dict]:
     return recipes
 
 
+def recipe_display_name(ch: dict, entry: dict) -> str:
+    """한 번도 제작하지 않은 레시피는 이름을 숨깁니다."""
+    return str(entry["name"]) if entry["name"] in ch.setdefault("crafted_recipes", []) else "???"
+
+
 def material_count(ch: dict, name: str) -> int:
     if name == "체력":
         return int(ch.get("hp", 0))
@@ -826,11 +847,11 @@ async def craft_recipe_autocomplete(interaction: discord.Interaction, current: s
         return []
     matches = [
         app_commands.Choice(
-            name=f"{entry['name']} ({entry.get('tier', '제작')})"[:100],
+            name=f"{recipe_display_name(ch, entry)} ({entry.get('tier', '제작')})"[:100],
             value=str(entry["name"])[:100],
         )
         for entry in crafting_recipes()
-        if current.lower() in str(entry.get("name", "")).lower() and can_craft(ch, entry)
+        if current.lower() in recipe_display_name(ch, entry).lower() and can_craft(ch, entry)
     ]
     return matches[:25]
 
@@ -855,7 +876,7 @@ async def craft(interaction: discord.Interaction, recipe: Optional[str] = None):
         lines = []
         for entry in available:
             costs = ", ".join(f"{m['name']} ×{m['amount']}" for m in entry.get("materials", []))
-            lines.append(f"• **{entry['name']}** — {costs}")
+            lines.append(f"• **{recipe_display_name(ch, entry)}** — {costs}")
         embed = discord.Embed(
             title="현재 제작 가능한 목록",
             description=clip("\n".join(lines), 4000),
@@ -903,6 +924,9 @@ async def craft(interaction: discord.Interaction, recipe: Optional[str] = None):
     else:
         inventory = ch.setdefault("equipment_inventory", {})
     inventory[entry["name"]] = int(inventory.get(entry["name"], 0)) + 1
+    discovered = ch.setdefault("crafted_recipes", [])
+    if entry["name"] not in discovered:
+        discovered.append(entry["name"])
     save_characters()
     await refresh_sheet(uid)
     embed = discord.Embed(
@@ -1012,6 +1036,74 @@ async def use_item(interaction: discord.Interaction, item: str):
     )
 
 
+def equip_character_item(ch: dict, slot: str, selected: Optional[str]) -> None:
+    """장비 슬롯을 변경하고 무기 장착 시 필요한 초기 효과를 적용합니다."""
+    previous = ch.get(slot)
+    ch[slot] = selected
+    if slot == "weapon":
+        if selected == "예지안" and previous != "예지안":
+            ch.setdefault("statuses", {})["예지안"] = 20
+        elif previous == "예지안" and selected != "예지안":
+            ch.setdefault("statuses", {}).pop("예지안", None)
+        if selected == "천퇴성도" and previous != "천퇴성도":
+            ch.setdefault("weapon_state", {}).setdefault("천퇴성도_uses", 0)
+
+
+async def equipment_autocomplete(interaction: discord.Interaction, current: str):
+    uid = str(interaction.user.id)
+    ch = CHARACTERS.get(uid)
+    slot = getattr(interaction.namespace, "slot", None)
+    if not ch or slot not in EQUIP_SLOTS:
+        return []
+    _, group = EQUIP_SLOTS[slot]
+    catalog_names = {str(e.get("name", "")) for e in load_equipment().get(group, [])}
+    inventory = ch.setdefault("equipment_inventory", {})
+    options = [app_commands.Choice(name="없음", value=NONE_VALUE)]
+    options.extend(
+        app_commands.Choice(name=f"{name} ×{int(count)}"[:100], value=name[:100])
+        for name, count in inventory.items()
+        if name in catalog_names and int(count) > 0 and current.lower() in name.lower()
+    )
+    if current.lower() in ("없음", "없"):
+        return [options[0]]
+    return options[:25]
+
+
+@bot.tree.command(name="장착", description="제작해 보유 중인 무기·방어구·아티팩트를 장착하거나 해제합니다.")
+@app_commands.describe(slot="장착할 장비 부위", equipment="장착할 장비 (보유한 장비만 선택 가능)")
+@app_commands.choices(slot=[
+    app_commands.Choice(name="무기", value="weapon"),
+    app_commands.Choice(name="방어구", value="armor"),
+    app_commands.Choice(name="아티팩트", value="artifact"),
+])
+@app_commands.autocomplete(equipment=equipment_autocomplete)
+async def equip(interaction: discord.Interaction, slot: app_commands.Choice[str], equipment: str):
+    uid = str(interaction.user.id)
+    ch = CHARACTERS.get(uid)
+    if not ch:
+        await reply_error(interaction, "등록된 캐릭터가 없습니다. /등록을 먼저 해주세요.")
+        return
+    if slot.value not in EQUIP_SLOTS:
+        await reply_error(interaction, "올바르지 않은 장비 부위입니다.")
+        return
+    selected = None if equipment == NONE_VALUE or equipment == "없음" else equipment
+    if selected is not None:
+        _, group = EQUIP_SLOTS[slot.value]
+        catalog_names = {str(e.get("name", "")) for e in load_equipment().get(group, [])}
+        count = int(ch.setdefault("equipment_inventory", {}).get(selected, 0))
+        if selected not in catalog_names or count <= 0:
+            await reply_error(interaction, "해당 장비를 보유하고 있지 않습니다. 먼저 제작해야 합니다.")
+            return
+    equip_character_item(ch, slot.value, selected)
+    save_characters()
+    await refresh_sheet(uid)
+    label = EQUIP_SLOTS[slot.value][0]
+    await interaction.response.send_message(
+        f"**{ch['name']}** — {label}: **{selected or '없음'}**",
+        ephemeral=True,
+    )
+
+
 # ==================================
 # 캐릭터 관리 UI
 # ==================================
@@ -1052,16 +1144,8 @@ class EquipSelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction):
         value = self.values[0]
         ch = CHARACTERS[self.uid]
-        previous = ch.get(self.slot)
         selected = None if value == NONE_VALUE else value
-        ch[self.slot] = selected
-        if self.slot == "weapon":
-            if selected == "예지안" and previous != "예지안":
-                ch.setdefault("statuses", {})["예지안"] = 20
-            elif previous == "예지안" and selected != "예지안":
-                ch.setdefault("statuses", {}).pop("예지안", None)
-            if selected == "천퇴성도" and previous != "천퇴성도":
-                ch.setdefault("weapon_state", {}).setdefault("천퇴성도_uses", 0)
+        equip_character_item(ch, self.slot, selected)
         save_characters()
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page, self.view.skill_page, self.view.weapon_page)
@@ -2006,7 +2090,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
     found, special = prepare_effective_skill(base, ch, uid, own_team)
     if ch.get("weapon") == "카두세우스" and found.get("coins"):
         state = ch.setdefault("weapon_state", {})
-        if state.get("directive_skill") == special["base_name"]:
+        if state.get("directive_marked_skill") == special["base_name"]:
             found["value"] += 2
             state["directive_count"] = int(state.get("directive_count", 0)) + 1
             special["directive_success"] = True
@@ -2391,7 +2475,6 @@ async def progress_turn(interaction: discord.Interaction):
             added = add_temporary_skill(CHARACTERS[participant_uid], "푸리오소-레플리카")
             if added:
                 state["pending_furioso"] = False
-                state["directive_skill"] = "푸리오소-레플리카"
                 boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: 지령 9회 달성 — 임시 스킬 푸리오소-레플리카 획득")
             else:
                 boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: 푸리오소-레플리카 지급 실패")
@@ -2463,36 +2546,6 @@ async def skill_autocomplete(interaction: discord.Interaction, current: str):
         if current.lower() in n.lower()
     ][:25]
 
-
-
-@bot.tree.command(name="지령", description="카두세우스의 지령 대상으로 스킬을 지정합니다.")
-@app_commands.describe(skill="지령 대상으로 지정할 보유 스킬")
-@app_commands.autocomplete(skill=skill_autocomplete)
-async def set_directive(interaction: discord.Interaction, skill: str):
-    uid = str(interaction.user.id)
-    ch = CHARACTERS.get(uid)
-    if not ch:
-        await reply_error(interaction, "등록된 캐릭터가 없습니다.")
-        return
-    if not can_manage(interaction, uid):
-        await reply_error(interaction, "본인 캐릭터만 지령을 지정할 수 있습니다.")
-        return
-    if ch.get("weapon") != "카두세우스":
-        await reply_error(interaction, "카두세우스를 장착해야 지령을 지정할 수 있습니다.")
-        return
-    if skill not in ch.get("skills", []):
-        await reply_error(interaction, "보유한 스킬만 지령 대상으로 지정할 수 있습니다.")
-        return
-    state = ch.setdefault("weapon_state", {})
-    selected_skill = skill
-    state["directive_skill"] = selected_skill
-    state["directive_marked_skill"] = None
-    state["directive_count"] = 0
-    save_characters()
-    await interaction.response.send_message(
-        f"카두세우스 지령 지정 완료: **{selected_skill}** (9회 달성 시 푸리오소-레플리카 획득)",
-        ephemeral=True,
-    )
 
 
 @bot.tree.command(name="스킬사용", description="보유한 스킬을 사용합니다. (코스트 차감)")
