@@ -283,6 +283,7 @@ def parse_skill(text: str) -> dict:
         "multiplier": multiplier, "keyword_defs": keyword_defs, "stat_effects": stat_effects,
         "no_clash": any(n in ("합 불가", "상대의 합을 무시하고 발동") for n in notes) or ("상대 위력" in body and coins == 0),
         "notes": notes, "defense": defense, "support": support,
+        "unbreakable_coin": "파괴불가코인" in notes,
     }
 
 def skill_bits(sk: dict) -> str:
@@ -1348,6 +1349,7 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
             skill["name"], skill["coins"], skill["value"] = "해질녘", 4, 8
             special["variant"] = "해질녘"
         if special.get("variant") in ("새벽녘", "해질녘"):
+            skill["unbreakable_coin"] = True
             special["heal_burn"], special["remove_sun"] = True, True
             special["mental_gain"] = 10 if special["variant"] == "새벽녘" else 20
             linked = find_ally_with_gear(own_team, uid, "벤티쿠네오스")
@@ -1520,7 +1522,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
         )
         for idx, cd in enumerate(clash_rounds, 1):
             lines.append(f"합 {idx}: {ch['name']} {' + '.join(map(str, cd['attack']))} = {cd['attack_sum']} 대 {target_ch['name']} {' + '.join(map(str, cd['defend']))} = {cd['defend_sum']}")
-        lines.append("합 승리 — 스킬 발동" if clash_won else "합 패배 — 스킬 발동 실패")
+        if clash_won:
+            lines.append("합 승리 — 스킬 발동")
+        elif found.get("unbreakable_coin", False):
+            lines.append("합 패배 — 파괴불가코인으로 스킬 효과 발동")
+        else:
+            lines.append("합 패배 — 스킬 발동 실패")
         touched.add(target_uid)
 
     골단 = False
@@ -1529,7 +1536,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
         found["name"], found["coins"], found["value"] = "골단", 4, 5
         clash_won, 골단 = True, True
         lines.append(f"육참 합 패배: 정신력 +10 → {ch['mentality']} / 골단 발동")
-    if clash_won:
+    skill_activates = clash_won or bool(found.get("unbreakable_coin", False))
+    if skill_activates:
         if special["base_name"] == "코오쟌":
             bonus = sum((int(ch.setdefault("statuses", {}).get(k, 0)) // 2) * 6 for k in ("송학", "억새", "청벚꽃"))
             special["flat_power"] += bonus
@@ -1557,7 +1565,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
     elif special["base_name"] == "사쿠라센":
         final_total += (int(status.get("청벚꽃", 0)) // 2) * 2
 
-    if clash_won:
+    if skill_activates:
         mult = found["multiplier"]
         if mult:
             if chance_hit(mult["chance"]):
@@ -1666,13 +1674,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
             lines.append(f"{effect['label']} {effect['amount']:+d} → {ch[effect['stat']]}")
 
         grant_skill_keywords(special["base_name"], ch, target_ch, own_team, uid, special,
-                             lines, touched, found["coins"], clash_won)
+                             lines, touched, found["coins"], skill_activates)
         grudge = int(ch.setdefault("statuses", {}).get("원한", 0))
         if grudge and found["coins"]:
             heal = found["coins"] * (2 if 골단 else 1) * grudge
             ch["hp"] += heal
             lines.append(f"원한: 체력 +{heal}")
-    else:
+    elif not skill_activates:
         final_total = 0
 
     embed = discord.Embed(title=f"{ch['name']} — {found['name']}",
