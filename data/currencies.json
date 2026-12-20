@@ -247,6 +247,11 @@
       "name": "숯",
       "tier": "4급",
       "category": "재화"
+    },
+    {
+      "name": "물",
+      "tier": null,
+      "category": "재화"
     }
   ]
 }

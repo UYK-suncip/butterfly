@@ -484,6 +484,9 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         damage = int(damage * (1 + 0.05 * (karma // 20)))
     if int(defender.setdefault("statuses", {}).get("흐트러짐", 0)) > 0:
         damage = (damage * 3 + 1) // 2
+    withdrawal = int(attacker.setdefault("statuses", {}).get("금단증상", 0))
+    if withdrawal:
+        damage = int(damage * (1 + withdrawal / 100))
     return max(0, damage)
 
 def apply_turn_boundary_effects(uid: str) -> list[str]:
@@ -576,6 +579,37 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         lines.append(f"밀랍 날개: 정신력 +{gain}, 밀랍 날개 {wax}스택 소모")
     if ch.get("weapon") == "혈겁마도-업(業)" and ch["hp"] <= int(ch.get("max_hp", 100)) * 0.5:
         statuses["갈망"] = 1
+    if ch.get("weapon") == "물병":
+        healed = min(3, max(0, int(ch.get("max_hp", 100)) - int(ch.get("hp", 0))))
+        ch["hp"] = int(ch.get("hp", 0)) + healed
+        lines.append(f"물 마시기: 체력 +{healed}")
+    if ch.get("weapon") == "물?병":
+        opposing_team = []
+        for battle in ACTIVE_BATTLES.values():
+            if uid in battle.get("players", []):
+                opposing_team = battle.get("enemies", [])
+                break
+            if uid in battle.get("enemies", []):
+                opposing_team = battle.get("players", [])
+                break
+        targets = [CHARACTERS[target_uid] for target_uid in opposing_team if not is_dead(CHARACTERS[target_uid])]
+        if targets:
+            target = random.choice(targets)
+            actual = apply_damage(target, 6)
+            effect = f"물 끼얹기: {target['name']} 체력 -{actual}"
+            if chance_hit(50):
+                add_keyword(target, "둔화")
+                effect += " / 둔화 1 부여 (50%)"
+            else:
+                effect += " / 둔화 부여 실패 (50%)"
+            lines.append(effect)
+        gained = random.randint(1, 9)
+        add_keyword(ch, "금단증상", gained)
+        total_withdrawal = int(statuses.get("금단증상", 0))
+        lines.append(f"수상한 액체: 금단증상 +{gained} ({total_withdrawal})")
+        if total_withdrawal >= 100:
+            ch["hp"] = 0
+            lines.append("금단증상 100 도달: 즉사")
     if ch.get("armor") == "도깨비팔":
         bonus = random.randint(1, 2)
         ch.setdefault("weapon_state", {})["turn_power_bonus"] = bonus
@@ -1936,7 +1970,6 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
     start_effects = {}
     for uid in players + enemies:
         CHARACTERS[uid]["temporary_skills"] = []
-        start_effects[uid] = apply_turn_start_effects(uid)
     ACTIVE_BATTLES[key] = {
         "players": players,
         "enemies": enemies,
@@ -1948,6 +1981,8 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
         for ally_uid in team:
             if CHARACTERS[ally_uid].get("weapon") == "레볼루시옹(Révolution)":
                 CHARACTERS[ally_uid].setdefault("weapon_state", {})["revenge_deaths"] = dead_count
+    for uid in players + enemies:
+        start_effects[uid] = apply_turn_start_effects(uid)
     costs = {}
     for uid in players + enemies:
         costs[uid] = randomize_combat_cost(uid)
@@ -2294,6 +2329,10 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier += 1
     if not is_attacker and skill.get("name") != "회격":
         modifier += 2 * int(statuses.get("잔영", 0)) + int(statuses.get("회피값", 0))
+        if ch.get("name") == "seotive" and ch.get("weapon") == "물병":
+            modifier += 2
+        elif ch.get("name") == "seotive" and ch.get("weapon") == "물?병":
+            modifier += 3
     modifier -= 2 * int(statuses.get("빙결", 0))
     modifier -= 2 * int(statuses.get("실명", 0))
     return modifier
@@ -2679,6 +2718,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict) -> tuple[
                 damage = calculate_damage(final_total, ch, target_ch, found)
                 actual = apply_damage(target_ch, damage)
                 lines.append(f"{target_ch['name']} 피해: {actual} (체력 {target_ch['hp']})")
+                if clash_won and ch.get("weapon") == "물?병":
+                    extra_damage = max(1, int(int(ch.get("hp", 0)) * 0.10))
+                    extra_actual = apply_damage(target_ch, extra_damage)
+                    lines.append(f"물로 추정?되는 액체: 현재 체력의 10% 추가 피해 {extra_actual}")
                 if skill_activates:
                     apply_weapon_hit_passives(ch, target_ch, found, found["coins"], lines)
                     wax = int(ch.setdefault("statuses", {}).get("밀랍 날개", 0))

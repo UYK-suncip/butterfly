@@ -846,6 +846,68 @@
           "description": "아군 사망 시 그 턴 동안 자신의 코인 위력 +1."
         }
       ]
+    },
+    {
+      "name": "물병",
+      "tier": "4급",
+      "slot": "weapon",
+      "slashing_power": -6,
+      "other_power": 3,
+      "materials": [
+        {
+          "name": "물",
+          "amount": 2
+        },
+        {
+          "name": "플라스틱",
+          "amount": 6
+        }
+      ],
+      "passives": [
+        {
+          "name": "물 마시기",
+          "description": "턴 시작 시 현재 체력 3 회복."
+        },
+        {
+          "name": "물병 돌리기",
+          "description": "캐릭터 이름이 seotive일 때 회피 위력 +2."
+        }
+      ]
+    },
+    {
+      "name": "물?병",
+      "tier": "4급",
+      "slot": "weapon",
+      "slashing_power": -6,
+      "other_power": 9,
+      "materials": [
+        {
+          "name": "물병",
+          "amount": 1
+        },
+        {
+          "name": "보툴리눔 독소",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "물 끼얹기",
+          "description": "턴 시작 시 무작위 적 한 명의 체력 6 감소 및 50% 확률로 둔화 부여."
+        },
+        {
+          "name": "물병 세우기",
+          "description": "캐릭터 이름이 seotive일 때 회피 위력 +3."
+        },
+        {
+          "name": "물로 추정?되는 액체",
+          "description": "합 승리 시 대상에게 자신의 현재 체력 10%만큼 추가 피해."
+        },
+        {
+          "name": "중독성과 의존성이 강한 수상한 액체",
+          "description": "턴 시작 시 금단증상 1~9 획득."
+        }
+      ]
     }
   ],
   "armors": [
