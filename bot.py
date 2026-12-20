@@ -2993,9 +2993,9 @@ async def progress_turn(interaction: discord.Interaction):
         e_uid, e_cursor = next_actor(enemies, queues, e_cursor)
         if p_uid is None or e_uid is None:
             if p_uid is not None:
-                paired_actions.append((p_uid, queues[p_uid].pop(0), None))
+                paired_actions.append((p_uid, queues[p_uid].pop(0), {"rounds": [], "won": True}))
             if e_uid is not None:
-                paired_actions.append((e_uid, queues[e_uid].pop(0), None))
+                paired_actions.append((e_uid, queues[e_uid].pop(0), {"rounds": [], "won": True}))
             break
         p_action = queues[p_uid].pop(0)
         e_action = queues[e_uid].pop(0)
@@ -3025,8 +3025,8 @@ async def progress_turn(interaction: discord.Interaction):
             paired_actions.append((p_uid, p_action, {"rounds": clash_rounds, "won": p_won, "opponent_uid": e_uid}))
             paired_actions.append((e_uid, e_action, {"rounds": clash_rounds, "won": not p_won, "opponent_uid": p_uid}))
         else:
-            paired_actions.append((p_uid, p_action, None))
-            paired_actions.append((e_uid, e_action, None))
+            paired_actions.append((p_uid, p_action, {"rounds": [], "won": True}))
+            paired_actions.append((e_uid, e_action, {"rounds": [], "won": True}))
 
     # 짝이 없는 잔여 예약은 합 없이 발동한다.
     for team, cursor in ((players, p_cursor), (enemies, e_cursor)):
@@ -3034,7 +3034,7 @@ async def progress_turn(interaction: discord.Interaction):
             uid, cursor = next_actor(team, queues, cursor)
             if uid is None:
                 break
-            actions.append((uid, queues[uid].pop(0), None))
+            actions.append((uid, queues[uid].pop(0), {"rounds": [], "won": True}))
     actions = paired_actions + actions
     battle["player_cursor"] = p_cursor
     battle["enemy_cursor"] = e_cursor
