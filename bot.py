@@ -3441,12 +3441,15 @@ async def progress_turn(interaction: discord.Interaction):
                             e_die = 1 if random.random() < e_rate / 100 else 0
                             p_rolls.append(p_die)
                             e_rolls.append(e_die)
-                            progress_lines.append(
-                                f"합 {round_number} · 주사위 {die_index + 1}/6 — "
-                                f"{CHARACTERS[p_uid]['name']}: **{p_die}** / "
-                                f"{CHARACTERS[e_uid]['name']}: **{e_die}**"
-                            )
-                            await update_progress()
+
+                        progress_lines.append(
+                            f"합 {round_number} — "
+                            f"{CHARACTERS[p_uid]['name']}: "
+                            f"{'+'.join(f'({value})' for value in p_rolls)} / "
+                            f"{CHARACTERS[e_uid]['name']}: "
+                            f"{'+'.join(f'({value})' for value in e_rolls)}"
+                        )
+                        await update_progress()
 
                         removed_p = removed_e = 0
                         if p_reduces_enemy:
