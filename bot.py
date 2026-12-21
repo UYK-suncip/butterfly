@@ -3429,17 +3429,25 @@ async def progress_turn(interaction: discord.Interaction):
                     p_reduces_enemy = CHARACTERS[p_uid].get("weapon") in ("발레느 아시드", "베제 드 비파르장")
                     e_reduces_player = CHARACTERS[e_uid].get("weapon") in ("발레느 아시드", "베제 드 비파르장")
                     clash_rounds = []
+                    p_rate = max(0, min(100, 50 + int(CHARACTERS[p_uid].get("mentality", 0))))
+                    e_rate = max(0, min(100, 50 + int(CHARACTERS[e_uid].get("mentality", 0))))
                     while True:
-                        p_rolls, p_rate, _ = roll_skill(
-                            p_found, CHARACTERS[p_uid]["mentality"],
-                            CHARACTERS[p_uid].get("statuses", {}), is_clash=True,
-                            artifact=CHARACTERS[p_uid].get("artifact"),
-                        )
-                        e_rolls, e_rate, _ = roll_skill(
-                            e_found, CHARACTERS[e_uid]["mentality"],
-                            CHARACTERS[e_uid].get("statuses", {}), is_clash=True,
-                            artifact=CHARACTERS[e_uid].get("artifact"),
-                        )
+                        # 합은 스킬 코인과 무관하게 양측이 각각 6d1을 굴립니다.
+                        # 주사위는 한 쌍씩 실제로 굴리고, 굴린 직후 진행창에 공개합니다.
+                        p_rolls, e_rolls = [], []
+                        round_number = len(clash_rounds) + 1
+                        for die_index in range(6):
+                            p_die = 1 if random.random() < p_rate / 100 else 0
+                            e_die = 1 if random.random() < e_rate / 100 else 0
+                            p_rolls.append(p_die)
+                            e_rolls.append(e_die)
+                            progress_lines.append(
+                                f"합 {round_number} · 주사위 {die_index + 1}/6 — "
+                                f"{CHARACTERS[p_uid]['name']}: **{p_die}** / "
+                                f"{CHARACTERS[e_uid]['name']}: **{e_die}**"
+                            )
+                            await update_progress()
+
                         removed_p = removed_e = 0
                         if p_reduces_enemy:
                             candidates = [i for i, value in enumerate(e_rolls) if value > 0]
@@ -3460,8 +3468,15 @@ async def progress_turn(interaction: discord.Interaction):
                             "removed_attack": removed_p, "removed_defend": removed_e,
                         }
                         clash_rounds.append(round_data)
+                        if removed_p or removed_e:
+                            progress_lines.append(
+                                f"합 {round_number} 코인 제거 — "
+                                f"{CHARACTERS[p_uid]['name']}: {removed_p}개 / "
+                                f"{CHARACTERS[e_uid]['name']}: {removed_e}개"
+                            )
                         progress_lines.append(
-                            f"**합 {len(clash_rounds)}** · {CHARACTERS[p_uid]['name']}: "
+                            f"합 {round_number} 결과 — "
+                            f"{CHARACTERS[p_uid]['name']}: "
                             f"{' + '.join(map(str, p_rolls))} = **{p_total}** / "
                             f"{CHARACTERS[e_uid]['name']}: "
                             f"{' + '.join(map(str, e_rolls))} = **{e_total}**"
