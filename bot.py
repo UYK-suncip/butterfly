@@ -2,6 +2,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 import random
+import asyncio
+import time
 import copy
 import os
 import re
@@ -2749,7 +2751,7 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
         target_kw("괴괴(怪壞)")
 
 
-async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_context: Optional[dict] = None) -> tuple[discord.Embed, set[str]]:
+async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_context: Optional[dict] = None, progress_callback=None) -> tuple[discord.Embed, set[str]]:
     ch = CHARACTERS[uid]
     if int(ch.setdefault("statuses", {}).get("흐트러짐", 0)) > 0:
         return discord.Embed(title=f"{ch['name']} — 행동 불가", description="흐트러짐 상태로 행동을 건너뜁니다.", color=discord.Color.dark_grey()), {uid}
@@ -2815,8 +2817,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if special.get("linked_uid"):
         touched.add(special["linked_uid"])
 
-    clash_rounds, clash_won = [], True
-    if clash_context is not None:
+    no_clash_action = bool(clash_context and clash_context.get("no_clash"))
+    clash_rounds, clash_won = [], not no_clash_action
+    if clash_context is not None and not no_clash_action:
         clash_rounds = clash_context.get("rounds", [])
         clash_won = bool(clash_context.get("won", True))
         for idx, cd in enumerate(clash_rounds, 1):
@@ -2843,7 +2846,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if removed_total and target_ch.get("weapon") == "르 베제 드 모르":
             actual = apply_damage(ch, 2 * removed_total)
             lines.append(f"악독: 합 중 코인 {removed_total}개 제거로 피해 {actual}")
-    elif is_opponent and not found.get("no_clash", False):
+    elif not no_clash_action and is_opponent and not found.get("no_clash", False):
         force_zero = special["base_name"] == "육참" and int(ch.setdefault("statuses", {}).get("원한", 0)) > 0
         attack_coin_reduction = 1 if target_ch.get("weapon") == "베제 드 비파르장" else 0
         defend_coin_reduction = 1 if ch.get("weapon") == "발레느 아시드" else 0
@@ -2921,13 +2924,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         touched.add(target_uid)
 
     골단 = False
-    if not clash_won and special["base_name"] == "육참":
+    if not clash_won and not no_clash_action and special["base_name"] == "육참":
         ch["mentality"] = clamp_mentality(ch["mentality"] + 10)
         found["name"], found["coins"], found["value"] = "골단", 4, 5
         clash_won, 골단 = True, True
         lines.append(f"육참 합 패배: 정신력 +10 → {ch['mentality']} / 골단 발동")
-    skill_activates = (clash_won or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
-    if skill_activates and special["base_name"] == "광란의 유열(流悅)" and not clash_won:
+    skill_activates = (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
+    if skill_activates and not no_clash_action and special["base_name"] == "광란의 유열(流悅)" and not clash_won:
         found["value"] += 2
         special["flat_power"] += 2
         lines.append("합 패배: 공격 위력 +2, 공격 코인 위력 +2, 3회 재사용")
@@ -2996,6 +2999,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         lines.append(f"가능성: 코인 재사용 ({reused})")
     total = sum(results)
     final_total = total + int(special.get("flat_power", 0)) + weapon_bonus
+    if progress_callback:
+        dice_text = " + ".join(map(str, results)) if results else "주사위 없음"
+        await progress_callback(
+            f"🎲 **{ch['name']} — {found['name']}**\n"
+            f"{dice_text} → 기본 위력 **{final_total}**"
+        )
     status = ch.setdefault("statuses", {})
     if special["base_name"] == "츠루기리":
         final_total += (int(status.get("송학", 0)) // 2) * 2
@@ -3314,137 +3323,252 @@ async def progress_turn(interaction: discord.Interaction):
     p_cursor = battle.get("player_cursor", 0)
     e_cursor = battle.get("enemy_cursor", 0)
     paired_actions = []
-    # 양 팀의 예약 순서대로 스킬을 1:1 대응한다.
+    # 행동 순서와 합 상대만 먼저 확정하고, 실제 주사위/합 판정은 결과창을 띄운 뒤 수행합니다.
     while True:
         p_uid, p_cursor = next_actor(players, queues, p_cursor)
         e_uid, e_cursor = next_actor(enemies, queues, e_cursor)
         if p_uid is None or e_uid is None:
             if p_uid is not None:
-                paired_actions.append((p_uid, queues[p_uid].pop(0), {"rounds": [], "won": True}))
+                paired_actions.append((p_uid, queues[p_uid].pop(0), {
+                    "opponent_uid": None, "rounds": [], "won": True, "no_clash": True,
+                }))
             if e_uid is not None:
-                paired_actions.append((e_uid, queues[e_uid].pop(0), {"rounds": [], "won": True}))
+                paired_actions.append((e_uid, queues[e_uid].pop(0), {
+                    "opponent_uid": None, "rounds": [], "won": True,
+                }))
             break
+
         p_action = queues[p_uid].pop(0)
         e_action = queues[e_uid].pop(0)
         p_skill = load_skills().get(p_action["skill"])
         e_skill = load_skills().get(e_action["skill"])
-        can_clash = bool(p_skill and e_skill and p_skill.get("coins", 0) > 0
-                         and e_skill.get("coins", 0) > 0
-                         and not p_skill.get("no_clash") and not e_skill.get("no_clash"))
-        if can_clash:
-            p_found, _ = prepare_effective_skill(p_skill, CHARACTERS[p_uid], p_uid, set(players))
-            e_found, _ = prepare_effective_skill(e_skill, CHARACTERS[e_uid], e_uid, set(enemies))
-            p_mod = clash_modifier(CHARACTERS[p_uid], True, p_found)
-            e_mod = clash_modifier(CHARACTERS[e_uid], True, e_found)
-            p_force_zero = p_found.get("base_name") == "육참" and int(CHARACTERS[p_uid].get("statuses", {}).get("원한", 0)) > 0
-            e_force_zero = e_found.get("base_name") == "육참" and int(CHARACTERS[e_uid].get("statuses", {}).get("원한", 0)) > 0
-            # 각 캐릭터의 무기 패시브는 해당 캐릭터의 상대 코인 하나를 제거합니다.
-            p_reduces_enemy = CHARACTERS[p_uid].get("weapon") in ("발레느 아시드", "베제 드 비파르장")
-            e_reduces_player = CHARACTERS[e_uid].get("weapon") in ("발레느 아시드", "베제 드 비파르장")
-            clash_rounds = []
-            while True:
-                p_rolls, p_rate, _ = roll_skill(p_found, CHARACTERS[p_uid]["mentality"], CHARACTERS[p_uid].get("statuses", {}), is_clash=True, artifact=CHARACTERS[p_uid].get("artifact"))
-                e_rolls, e_rate, _ = roll_skill(e_found, CHARACTERS[e_uid]["mentality"], CHARACTERS[e_uid].get("statuses", {}), is_clash=True, artifact=CHARACTERS[e_uid].get("artifact"))
-                removed_p = removed_e = 0
-                if p_reduces_enemy:
-                    candidates = [i for i, value in enumerate(e_rolls) if value > 0]
-                    if candidates:
-                        e_rolls[random.choice(candidates)] = 0
-                        removed_e = 1
-                if e_reduces_player:
-                    candidates = [i for i, value in enumerate(p_rolls) if value > 0]
-                    if candidates:
-                        p_rolls[random.choice(candidates)] = 0
-                        removed_p = 1
-                p_total = 0 if p_force_zero else sum(p_rolls) + p_mod
-                e_total = 0 if e_force_zero else sum(e_rolls) + e_mod
-                clash_rounds.append({
-                    "attack": p_rolls, "defend": e_rolls, "attack_rate": p_rate, "defend_rate": e_rate,
-                    "attack_sum": p_total, "defend_sum": e_total,
-                    "removed_attack": removed_p, "removed_defend": removed_e,
-                })
-                if p_total != e_total:
-                    break
-                if len(clash_rounds) >= 20:
-                    if random.choice((True, False)):
-                        p_total += 1
-                        clash_rounds[-1]["attack_sum"] = p_total
-                        clash_rounds[-1]["tiebreak"] = "attack"
-                    else:
-                        e_total += 1
-                        clash_rounds[-1]["defend_sum"] = e_total
-                        clash_rounds[-1]["tiebreak"] = "defend"
-                    break
-            p_won = p_total > e_total
-            e_clash_rounds = [{
-                "attack": round_data["defend"], "defend": round_data["attack"],
-                "attack_rate": round_data["defend_rate"], "defend_rate": round_data["attack_rate"],
-                "attack_sum": round_data["defend_sum"], "defend_sum": round_data["attack_sum"],
-                "removed_attack": round_data["removed_defend"], "removed_defend": round_data["removed_attack"],
-                "tiebreak": ({"attack": "defend", "defend": "attack"}.get(round_data.get("tiebreak"))),
-            } for round_data in clash_rounds]
-            paired_actions.append((p_uid, p_action, {"rounds": clash_rounds, "won": p_won, "opponent_uid": e_uid}))
-            paired_actions.append((e_uid, e_action, {"rounds": e_clash_rounds, "won": not p_won, "opponent_uid": p_uid}))
-        else:
-            paired_actions.append((p_uid, p_action, {"rounds": [], "won": True}))
-            paired_actions.append((e_uid, e_action, {"rounds": [], "won": True}))
+        can_clash = bool(
+            p_skill and e_skill
+            and p_skill.get("coins", 0) > 0 and e_skill.get("coins", 0) > 0
+            and not p_skill.get("no_clash") and not e_skill.get("no_clash")
+        )
+        pair_state = {
+            "_pair_state": True,
+            "player_uid": p_uid,
+            "enemy_uid": e_uid,
+            "player_action": p_action,
+            "enemy_action": e_action,
+            "can_clash": can_clash,
+            "resolved": False,
+            "contexts": {},
+        }
+        paired_actions.append((p_uid, p_action, pair_state))
+        paired_actions.append((e_uid, e_action, pair_state))
 
-    # 짝이 없는 잔여 예약은 합 없이 발동한다.
+    # 짝이 없는 잔여 예약은 합 없이 발동합니다.
     for team, cursor in ((players, p_cursor), (enemies, e_cursor)):
         while True:
             uid, cursor = next_actor(team, queues, cursor)
             if uid is None:
                 break
-            actions.append((uid, queues[uid].pop(0), {"rounds": [], "won": True}))
-    actions = paired_actions + actions
+            actions.append((uid, queues[uid].pop(0), {
+                "opponent_uid": None, "rounds": [], "won": True,
+            }))
+    actions = paired_actions + actions;
     battle["player_cursor"] = p_cursor
     battle["enemy_cursor"] = e_cursor
 
     output = []
     touched = set()
     battle_ended = False
-    for uid, action, clash_context in actions:
+    progress_lines = []
+    last_progress_edit = 0.0
+
+    async def update_progress():
+        nonlocal last_progress_edit
+        # 동일 메시지 편집 요청이 Discord rate limit에 걸리지 않도록 간격을 둡니다.
+        elapsed = time.monotonic() - last_progress_edit
+        if last_progress_edit and elapsed < 1.05:
+            await asyncio.sleep(1.05 - elapsed)
+        description = "\n".join(progress_lines)[-3900:] or "턴 처리 준비 중..."
+        progress_embed = discord.Embed(
+            title=f"{battle['round']}턴 진행 중",
+            description=description,
+            color=discord.Color.blurple(),
+        )
+        await interaction.edit_original_response(embed=progress_embed)
+        last_progress_edit = time.monotonic()
+
+    async def add_progress(line: str):
+        progress_lines.append(line)
+        await update_progress()
+
+    # 결과창을 먼저 띄운 뒤, 아래에서 합과 스킬을 실제 순서대로 판정합니다.
+    progress_lines.append("전투 판정 시작")
+    await update_progress()
+
+    for uid, action, clash_holder in actions:
         if is_dead(CHARACTERS[uid]):
             continue
-        target_uid = clash_context.get("opponent_uid") if clash_context else action.get("target_uid")
+
+        if clash_holder and clash_holder.get("_pair_state"):
+            if not clash_holder["resolved"]:
+                p_uid = clash_holder["player_uid"]
+                e_uid = clash_holder["enemy_uid"]
+                contexts = {}
+                if clash_holder["can_clash"] and not is_dead(CHARACTERS[p_uid]) and not is_dead(CHARACTERS[e_uid]):
+                    p_skill = load_skills()[clash_holder["player_action"]["skill"]]
+                    e_skill = load_skills()[clash_holder["enemy_action"]["skill"]]
+                    p_found, _ = prepare_effective_skill(p_skill, CHARACTERS[p_uid], p_uid, set(players))
+                    e_found, _ = prepare_effective_skill(e_skill, CHARACTERS[e_uid], e_uid, set(enemies))
+                    p_mod = clash_modifier(CHARACTERS[p_uid], True, p_found)
+                    e_mod = clash_modifier(CHARACTERS[e_uid], True, e_found)
+                    p_force_zero = (
+                        p_found.get("base_name") == "육참"
+                        and int(CHARACTERS[p_uid].get("statuses", {}).get("원한", 0)) > 0
+                    )
+                    e_force_zero = (
+                        e_found.get("base_name") == "육참"
+                        and int(CHARACTERS[e_uid].get("statuses", {}).get("원한", 0)) > 0
+                    )
+                    p_reduces_enemy = CHARACTERS[p_uid].get("weapon") in ("발레느 아시드", "베제 드 비파르장")
+                    e_reduces_player = CHARACTERS[e_uid].get("weapon") in ("발레느 아시드", "베제 드 비파르장")
+                    clash_rounds = []
+                    while True:
+                        p_rolls, p_rate, _ = roll_skill(
+                            p_found, CHARACTERS[p_uid]["mentality"],
+                            CHARACTERS[p_uid].get("statuses", {}), is_clash=True,
+                            artifact=CHARACTERS[p_uid].get("artifact"),
+                        )
+                        e_rolls, e_rate, _ = roll_skill(
+                            e_found, CHARACTERS[e_uid]["mentality"],
+                            CHARACTERS[e_uid].get("statuses", {}), is_clash=True,
+                            artifact=CHARACTERS[e_uid].get("artifact"),
+                        )
+                        removed_p = removed_e = 0
+                        if p_reduces_enemy:
+                            candidates = [i for i, value in enumerate(e_rolls) if value > 0]
+                            if candidates:
+                                e_rolls[random.choice(candidates)] = 0
+                                removed_e = 1
+                        if e_reduces_player:
+                            candidates = [i for i, value in enumerate(p_rolls) if value > 0]
+                            if candidates:
+                                p_rolls[random.choice(candidates)] = 0
+                                removed_p = 1
+                        p_total = 0 if p_force_zero else sum(p_rolls) + p_mod
+                        e_total = 0 if e_force_zero else sum(e_rolls) + e_mod
+                        round_data = {
+                            "attack": p_rolls, "defend": e_rolls,
+                            "attack_rate": p_rate, "defend_rate": e_rate,
+                            "attack_sum": p_total, "defend_sum": e_total,
+                            "removed_attack": removed_p, "removed_defend": removed_e,
+                        }
+                        clash_rounds.append(round_data)
+                        progress_lines.append(
+                            f"**합 {len(clash_rounds)}** · {CHARACTERS[p_uid]['name']}: "
+                            f"{' + '.join(map(str, p_rolls))} = **{p_total}** / "
+                            f"{CHARACTERS[e_uid]['name']}: "
+                            f"{' + '.join(map(str, e_rolls))} = **{e_total}**"
+                        )
+                        if p_total != e_total:
+                            await update_progress()
+                            break
+                        if len(clash_rounds) >= 20:
+                            if random.choice((True, False)):
+                                p_total += 1
+                                round_data["attack_sum"] = p_total
+                                round_data["tiebreak"] = "attack"
+                                winner_name = CHARACTERS[p_uid]["name"]
+                            else:
+                                e_total += 1
+                                round_data["defend_sum"] = e_total
+                                round_data["tiebreak"] = "defend"
+                                winner_name = CHARACTERS[e_uid]["name"]
+                            progress_lines.append(f"20합 동률 보정: {winner_name} 합 위력 +1")
+                            await update_progress()
+                            break
+                        await update_progress()
+
+                    p_won = p_total > e_total
+                    contexts[p_uid] = {
+                        "rounds": clash_rounds, "won": p_won, "opponent_uid": e_uid,
+                    }
+                    contexts[e_uid] = {
+                        "rounds": [{
+                            "attack": rd["defend"], "defend": rd["attack"],
+                            "attack_rate": rd["defend_rate"], "defend_rate": rd["attack_rate"],
+                            "attack_sum": rd["defend_sum"], "defend_sum": rd["attack_sum"],
+                            "removed_attack": rd["removed_defend"], "removed_defend": rd["removed_attack"],
+                            "tiebreak": {"attack": "defend", "defend": "attack"}.get(rd.get("tiebreak")),
+                        } for rd in clash_rounds],
+                        "won": not p_won, "opponent_uid": p_uid,
+                    }
+                else:
+                    contexts[p_uid] = {"rounds": [], "won": True, "no_clash": True, "opponent_uid": e_uid}
+                    contexts[e_uid] = {"rounds": [], "won": True, "no_clash": True, "opponent_uid": p_uid}
+                clash_holder["contexts"] = contexts
+                clash_holder["resolved"] = True
+            clash_context = clash_holder["contexts"].get(uid, {"rounds": [], "won": True})
+        else:
+            clash_context = clash_holder
+
+        target_uid = (clash_context.get("opponent_uid") or action.get("target_uid")) if clash_context else action.get("target_uid")
         if target_uid and is_dead(CHARACTERS[target_uid]):
-            output.append(discord.Embed(
+            canceled = discord.Embed(
                 title=f"{CHARACTERS[uid]['name']} — 행동 취소",
                 description=f"대상 {CHARACTERS[target_uid]['name']}이(가) 이미 사망했습니다.",
                 color=discord.Color.dark_grey(),
-            ))
+            )
+            output.append(canceled)
+            await add_progress(f"**{canceled.title}**\n{canceled.description}")
             followup, followup_changed = resolve_maehwa_followup(uid, target_uid, battle)
             if followup:
                 output.append(followup)
                 touched.update(followup_changed)
+                await add_progress(f"**{followup.title}**\n{followup.description}")
             if battle_outcome(battle) is not None:
                 battle_ended = True
                 break
             continue
+
         if clash_context is not None and not clash_context["won"]:
             losing_skill = load_skills().get(action["skill"], {})
-            # 육참은 합 패배 시 골단으로 이어지고, 파괴불가코인은 패배해도 효과가 발동한다.
+            # 육참은 합 패배 시 골단으로 이어지고, 파괴불가코인은 패배해도 효과가 발동합니다.
             if action["skill"] != "육참" and not losing_skill.get("unbreakable_coin", False):
-                output.append(discord.Embed(
+                failed = discord.Embed(
                     title=f"{CHARACTERS[uid]['name']} — {action['skill']}",
                     description="합 패배 — 상대 스킬만 발동합니다.",
                     color=discord.Color.dark_grey(),
-                ))
+                )
+                output.append(failed)
+                await add_progress(f"**{failed.title}**\n{failed.description}")
                 followup, followup_changed = resolve_maehwa_followup(uid, target_uid, battle)
                 if followup:
                     output.append(followup)
                     touched.update(followup_changed)
+                    await add_progress(f"**{followup.title}**\n{followup.description}")
                 if battle_outcome(battle) is not None:
                     battle_ended = True
                     break
                 continue
-        embed, changed = await resolve_reserved_skill(uid, action, battle, clash_context)
+
+        async def skill_progress(message: str):
+            await add_progress(message)
+
+        embed, changed = await resolve_reserved_skill(
+            uid, action, battle, clash_context, progress_callback=skill_progress,
+        )
         touched.update(changed)
         output.append(embed)
+        result_lines = [f"**{embed.title}**"]
+        if embed.description:
+            result_lines.append(embed.description)
+        for field in embed.fields:
+            if field.name == "처리 결과":
+                result_lines.append(field.value)
+        await add_progress("\n".join(result_lines))
+
         followup, followup_changed = resolve_maehwa_followup(uid, target_uid, battle)
         if followup:
             output.append(followup)
             touched.update(followup_changed)
+            await add_progress(f"**{followup.title}**\n{followup.description}")
         if battle_outcome(battle) is not None:
             battle_ended = True
             break
@@ -3486,19 +3610,20 @@ async def progress_turn(interaction: discord.Interaction):
         save_characters()
         for participant_uid in players + enemies:
             await refresh_sheet(participant_uid)
-        for start in range(0, len(output), 10):
-            await interaction.followup.send(embeds=output[start:start + 10])
         if outcome == "players":
             result_text = "플레이어 팀 승리!"
         elif outcome == "enemies":
             result_text = "적 팀 승리!"
         else:
             result_text = "양 팀 전멸 — 무승부!"
-        await interaction.followup.send(embed=discord.Embed(
+        progress_lines.append(f"**전투 종료** · {result_text}")
+        progress_lines.append("모든 참가자의 상태이상을 초기화했습니다.")
+        final_embed = discord.Embed(
             title="전투 종료",
-            description=result_text + "\n모든 참가자의 상태이상을 초기화했습니다.",
+            description="\n".join(progress_lines)[-3900:],
             color=discord.Color.gold(),
-        ))
+        )
+        await interaction.edit_original_response(embed=final_embed)
         return
 
     for participant_uid in players + enemies:
@@ -3551,9 +3676,16 @@ async def progress_turn(interaction: discord.Interaction):
     )
     if boundary_lines:
         summary.add_field(name="턴 경계 키워드 효과", value=clip("\n".join(boundary_lines)), inline=False)
-    for start in range(0, len(output), 10):
-        await interaction.followup.send(embeds=output[start:start + 10])
-    await interaction.followup.send(embed=summary)
+    progress_lines.append(f"**{summary.title}**")
+    progress_lines.append(summary.description or "")
+    if boundary_lines:
+        progress_lines.append("턴 경계 키워드 효과: " + " / ".join(boundary_lines))
+    final_embed = discord.Embed(
+        title=summary.title,
+        description="\n".join(progress_lines)[-3900:],
+        color=discord.Color.dark_green(),
+    )
+    await interaction.edit_original_response(embed=final_embed)
 
 
 # ==================================
