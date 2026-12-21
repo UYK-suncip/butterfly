@@ -95,12 +95,21 @@ def load_characters() -> dict:
         for ch in data.values():
             ch.setdefault("max_cost", 10)
             previous_skills = [s["name"] if isinstance(s, dict) else s for s in ch.get("skills", [])]
-            temporary = list(ch.get("temporary_skills", []))
-            for granted in ("처분", "푸리오소-레플리카"):
+            previous_skills = ["Furioso-Replica" if n == "푸리오소-레플리카" else n for n in previous_skills]
+            temporary = ["Furioso-Replica" if n == "푸리오소-레플리카" else n for n in ch.get("temporary_skills", [])]
+            for granted in ("처분", "Furioso-Replica"):
                 if granted in previous_skills and granted not in temporary:
                     temporary.append(granted)
             ch["temporary_skills"] = temporary
-            ch["skills"] = [name for name in previous_skills if name not in ("처분", "푸리오소-레플리카")][:4]
+            old_expiry = ch.get("temporary_skill_expiry", {})
+            ch["temporary_skill_expiry"] = {
+                ("Furioso-Replica" if n == "푸리오소-레플리카" else n): expiry
+                for n, expiry in old_expiry.items()
+            }
+            weapon_state = ch.setdefault("weapon_state", {})
+            if weapon_state.get("directive_marked_skill") == "푸리오소-레플리카":
+                weapon_state["directive_marked_skill"] = "Furioso-Replica"
+            ch["skills"] = [name for name in previous_skills if name not in ("처분", "Furioso-Replica")][:4]
             # 이전 버전(아이템 이름 목록) -> {이름: 개수}
             if isinstance(ch.get("items"), list):
                 counted = {}
@@ -602,7 +611,13 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     weapon_state = ch.setdefault("weapon_state", {})
     if has_equipped_gear(ch, "카두세우스"):
         owned_skills = ch.get("skills", [])
-        selected = random.choice(owned_skills) if owned_skills else None
+        temporary_skills = ch.get("temporary_skills", [])
+        furioso_available = "Furioso-Replica" in owned_skills or "Furioso-Replica" in temporary_skills
+        selected = (
+            "Furioso-Replica" if furioso_available
+            else random.choice(owned_skills) if owned_skills
+            else None
+        )
         weapon_state["directive_marked_skill"] = selected
         if selected:
             lines.append(f"카두세우스 [지령]: {selected}")
@@ -2034,6 +2049,7 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
     start_effects = {}
     for uid in players + enemies:
         CHARACTERS[uid]["temporary_skills"] = []
+        CHARACTERS[uid]["temporary_skill_expiry"] = {}
     ACTIVE_BATTLES[key] = {
         "players": players,
         "enemies": enemies,
@@ -2112,12 +2128,15 @@ def equipped_armor_entry(ch: dict) -> dict:
     return next((e for e in load_equipment().get("armors", []) if e.get("name") == ch.get("armor")), {})
 
 
-def add_temporary_skill(ch: dict, name: str) -> bool:
+def add_temporary_skill(ch: dict, name: str, battle: Optional[dict] = None) -> bool:
     temporary = ch.setdefault("temporary_skills", [])
     if name not in load_skills():
         return False
     if name not in temporary:
         temporary.append(name)
+    if battle is not None:
+        expiry = ch.setdefault("temporary_skill_expiry", {})
+        expiry.setdefault(name, int(battle.get("round", 1)) + 1)
     return True
 
 
@@ -2643,7 +2662,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 if target_ch["statuses"]["예지안"] <= 0:
                     target_ch["statuses"].pop("예지안", None)
                     add_keyword(target_ch, "예지안 과열")
-                    added = add_temporary_skill(target_ch, "처분")
+                    added = add_temporary_skill(target_ch, "처분", battle)
                     lines.append("예지안 소진: 예지안 과열 획득" + (" / 임시 스킬 처분 획득" if added else " / 처분 스킬 지급 실패"))
             else:
                 lines.append("예지안 회피 실패")
@@ -2690,18 +2709,20 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             skill_activates = False
             lines.append("주먹도끼: 30% 확률 빗나감")
         if weapon == "매화첨":
+            statuses = ch.setdefault("statuses", {})
             if ch["hp"] >= int(ch.get("max_hp", 100)) * 0.70:
                 add_keyword(ch, "오혈")
                 add_keyword(ch, "출혈")
                 weapon_bonus += 3
                 lines.append("오혈: 오혈/출혈 1, 최종 위력 +3")
-            else:
-                ch.setdefault("statuses", {}).pop("오혈", None)
-                ch["statuses"].pop("출혈", None)
+            elif int(statuses.get("오혈", 0)) > 0:
+                statuses.pop("오혈", None)
+                statuses.pop("출혈", None)
+                statuses.pop("오혈읍루", None)
                 found["name"], found["coins"], found["value"] = "오혈읍루", 3, 11
                 found["props"] = ["타격", "베기"]
                 special["maehwa_execute"] = True
-                lines.append("오혈 해제: 오혈읍루 발동")
+                lines.append("오혈 소모: 오혈/출혈 제거 및 오혈읍루 1회 발동")
         if weapon == "혈겁마도-업(業)":
             if ch["hp"] <= int(ch.get("max_hp", 100)) * 0.5:
                 found["value"] += 2
@@ -2812,7 +2833,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         add_keyword(target_ch, "화상", wax * 2)
                         ch["mentality"] += 5
                         lines.append(f"밀랍 날개: 화상 {wax * 2} 부여, 정신력 +5")
-                    if found["name"] == "푸리오소-레플리카":
+                    if found["name"] == "Furioso-Replica":
                         for extra_uid in other_team:
                             if extra_uid == target_uid:
                                 continue
@@ -2939,7 +2960,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             heal = found["coins"] * (2 if 골단 else 1) * grudge
             ch["hp"] += heal
             lines.append(f"원한: 체력 +{heal}")
-        if has_equipped_gear(ch, "카두세우스") and found["name"] == "푸리오소-레플리카":
+        if has_equipped_gear(ch, "카두세우스") and found["name"] == "Furioso-Replica":
             ch.setdefault("weapon_state", {})["directive_count"] = 0
     elif not skill_activates:
         final_total = 0
@@ -3078,6 +3099,19 @@ async def progress_turn(interaction: discord.Interaction):
         if battle_outcome(battle) is not None:
             battle_ended = True
 
+    for participant_uid in players + enemies:
+        ch = CHARACTERS[participant_uid]
+        expiry = ch.setdefault("temporary_skill_expiry", {})
+        expired = [
+            name for name, expire_round in expiry.items()
+            if int(expire_round) <= int(battle["round"])
+        ]
+        for name in expired:
+            if name in ch.setdefault("temporary_skills", []):
+                ch["temporary_skills"].remove(name)
+                boundary_lines.append(f"**{ch['name']}**: 임시 스킬 {name} 제거")
+            expiry.pop(name, None)
+
     if battle_ended:
         outcome = battle_outcome(battle)
         for participant_uid in players + enemies:
@@ -3104,6 +3138,16 @@ async def progress_turn(interaction: discord.Interaction):
         return
 
     for participant_uid in players + enemies:
+        state = CHARACTERS[participant_uid].setdefault("weapon_state", {})
+        if state.get("pending_furioso", False):
+            added = add_temporary_skill(CHARACTERS[participant_uid], "Furioso-Replica", battle)
+            if added:
+                state["pending_furioso"] = False
+                boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: 지령 9회 달성 — 임시 스킬 Furioso-Replica 획득")
+            else:
+                boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: Furioso-Replica 지급 실패")
+
+    for participant_uid in players + enemies:
         start_effects = apply_turn_start_effects(participant_uid)
         if start_effects:
             touched.add(participant_uid)
@@ -3112,16 +3156,6 @@ async def progress_turn(interaction: discord.Interaction):
     save_characters()
     for uid in touched:
         await refresh_sheet(uid)
-
-    for participant_uid in players + enemies:
-        state = CHARACTERS[participant_uid].setdefault("weapon_state", {})
-        if state.get("pending_furioso", False):
-            added = add_temporary_skill(CHARACTERS[participant_uid], "푸리오소-레플리카")
-            if added:
-                state["pending_furioso"] = False
-                boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: 지령 9회 달성 — 임시 스킬 푸리오소-레플리카 획득")
-            else:
-                boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: 푸리오소-레플리카 지급 실패")
 
     # 턴이 끝났으므로 참가자 모두에게 새 코스트를 배정한다.
     next_costs = {}
