@@ -2194,6 +2194,50 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
     return actual
 
 
+def resolve_maehwa_followup(uid: str, preferred_target_uid: Optional[str], battle: dict) -> tuple[Optional[discord.Embed], set[str]]:
+    """매화첨 사용자의 턴 종료 시 오혈을 소모해 오혈읍루를 합 없이 발동합니다."""
+    ch = CHARACTERS[uid]
+    statuses = ch.setdefault("statuses", {})
+    max_hp = max(1, int(ch.get("max_hp", 100)))
+    if (is_dead(ch) or ch.get("weapon") != "매화첨"
+            or int(ch.get("hp", 0)) * 100 >= max_hp * 70
+            or int(statuses.get("오혈", 0)) <= 0):
+        return None, set()
+
+    other_team = battle["enemies"] if uid in battle["players"] else battle["players"]
+    if preferred_target_uid not in other_team or is_dead(CHARACTERS[preferred_target_uid]):
+        candidates = [target for target in other_team if not is_dead(CHARACTERS[target])]
+        if not candidates:
+            return None, set()
+        preferred_target_uid = random.choice(candidates)
+    target_ch = CHARACTERS[preferred_target_uid]
+
+    statuses.pop("오혈", None)
+    statuses.pop("출혈", None)
+    statuses.pop("오혈읍루", None)
+    skill = copy.deepcopy(load_skills()["오혈읍루"])
+    rolls, _, omitted = roll_skill(skill, ch["mentality"], statuses)
+    lines = ["오혈 소모: 오혈/출혈 제거", "합 없이 일방공격으로 발동"]
+    if omitted:
+        lines.append(f"상태 효과로 위력 코인 {omitted}개 누락")
+    bonus = weapon_attack_bonus(ch, skill, lines)
+    power = sum(rolls) + bonus
+    lines.append(f"주사위: {' + '.join(map(str, rolls))} / 무기 보정 +{bonus} / 총 위력 {power}")
+    apply_unopposed_hit(ch, target_ch, skill, power, lines, "오혈읍루")
+    actual_self_damage = apply_damage(ch, 20)
+    lines.append(f"사용 후 자신의 체력 -{actual_self_damage} (체력 {ch['hp']})")
+
+    embed = discord.Embed(
+        title=f"{ch['name']} — 오혈읍루",
+        description=f"턴 종료 후 {target_ch['name']}에게 합 없이 발동",
+        color=discord.Color.dark_red(),
+    )
+    embed.add_field(name="코인", value="3코인 / 코인값 +11", inline=True)
+    embed.add_field(name="위력", value=str(power), inline=True)
+    embed.add_field(name="처리 결과", value=clip("\n".join(lines)), inline=False)
+    return embed, {uid, preferred_target_uid}
+
+
 def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
     weapon = ch.get("weapon")
     entry = equipped_weapon_entry(ch)
@@ -2708,21 +2752,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             attack_missed = True
             skill_activates = False
             lines.append("주먹도끼: 30% 확률 빗나감")
-        if weapon == "매화첨":
-            statuses = ch.setdefault("statuses", {})
-            if ch["hp"] >= int(ch.get("max_hp", 100)) * 0.70:
-                add_keyword(ch, "오혈")
-                add_keyword(ch, "출혈")
-                weapon_bonus += 3
-                lines.append("오혈: 오혈/출혈 1, 최종 위력 +3")
-            elif int(statuses.get("오혈", 0)) > 0:
-                statuses.pop("오혈", None)
-                statuses.pop("출혈", None)
-                statuses.pop("오혈읍루", None)
-                found["name"], found["coins"], found["value"] = "오혈읍루", 3, 11
-                found["props"] = ["타격", "베기"]
-                special["maehwa_execute"] = True
-                lines.append("오혈 소모: 오혈/출혈 제거 및 오혈읍루 1회 발동")
+        if weapon == "매화첨" and ch["hp"] >= int(ch.get("max_hp", 100)) * 0.70:
+            add_keyword(ch, "오혈")
+            add_keyword(ch, "출혈")
+            weapon_bonus += 3
+            lines.append("오혈: 오혈/출혈 1, 최종 위력 +3")
         if weapon == "혈겁마도-업(業)":
             if ch["hp"] <= int(ch.get("max_hp", 100)) * 0.5:
                 found["value"] += 2
@@ -2909,10 +2943,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             lines.append(f"유운잔영검 지원 공격 (합 없음): {' + '.join(map(str, support_results))} / 위력 {support_power}")
             apply_unopposed_hit(ch, target_ch, support_skill, support_power, lines, "유운잔영검")
 
-        if special.get("maehwa_execute") and skill_activates:
-            actual = apply_damage(ch, 20)
-            lines.append(f"오혈읍루: 사용 후 자신의 체력 -{actual}")
-
         for kind, amount in found.get("defense", {}).items():
             if amount:
                 if kind == "outgoing_power_reduction" and is_opponent:
@@ -3073,6 +3103,13 @@ async def progress_turn(interaction: discord.Interaction):
                 description=f"대상 {CHARACTERS[target_uid]['name']}이(가) 이미 사망했습니다.",
                 color=discord.Color.dark_grey(),
             ))
+            followup, followup_changed = resolve_maehwa_followup(uid, target_uid, battle)
+            if followup:
+                output.append(followup)
+                touched.update(followup_changed)
+            if battle_outcome(battle) is not None:
+                battle_ended = True
+                break
             continue
         if clash_context is not None and not clash_context["won"]:
             losing_skill = load_skills().get(action["skill"], {})
@@ -3083,10 +3120,21 @@ async def progress_turn(interaction: discord.Interaction):
                     description="합 패배 — 상대 스킬만 발동합니다.",
                     color=discord.Color.dark_grey(),
                 ))
+                followup, followup_changed = resolve_maehwa_followup(uid, target_uid, battle)
+                if followup:
+                    output.append(followup)
+                    touched.update(followup_changed)
+                if battle_outcome(battle) is not None:
+                    battle_ended = True
+                    break
                 continue
         embed, changed = await resolve_reserved_skill(uid, action, battle, clash_context)
         touched.update(changed)
         output.append(embed)
+        followup, followup_changed = resolve_maehwa_followup(uid, target_uid, battle)
+        if followup:
+            output.append(followup)
+            touched.update(followup_changed)
         if battle_outcome(battle) is not None:
             battle_ended = True
             break
