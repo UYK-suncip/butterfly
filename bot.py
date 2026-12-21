@@ -3266,8 +3266,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     embed = discord.Embed(title=f"{ch['name']} — {found['name']}",
         description=f"# 최종 위력 {final_total}" if found["coins"] or "합값으로 계산" in found["raw"] else "### 효과 발동",
         color=discord.Color.orange() if clash_won else discord.Color.dark_grey())
-    if clash_rounds:
-        embed.add_field(name="합 판정 (6d1)", value="\n".join(f"**{i+1}회차** {cd['attack_sum']} 대 {cd['defend_sum']}" for i, cd in enumerate(clash_rounds)), inline=False)
     if found["coins"]:
         embed.add_field(name="위력 코인", value=f"{found['coins']}코인 / 코인값 +{max(0, found['value'] + int(found.get('artifact_coin_bonus', 0)) + int(found.get('attack_value_bonus', 0)) + skill_group_power_bonus(found, ch['statuses']))}", inline=True)
         embed.add_field(name="정신력", value=f"{ch['mentality']:+d}", inline=True)
