@@ -2897,7 +2897,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             else:
                 lines.append("예지안 회피 실패")
         if clash_won:
-            lines.append("합 승리 — 스킬 발동")
             if clash_rounds and ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)":
                 gained_breath = add_keyword(ch, "호흡", 2)
                 lines.append(f"생체 호흡: 합 승리로 호흡 +{gained_breath}")
@@ -2907,10 +2906,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             elif ch.get("weapon") == "레볼루시옹(Révolution)":
                 ch["hp"] = min(int(ch.get("max_hp", 100)), int(ch.get("hp", 0)) + 3)
                 lines.append("낫과 망치: 체력 +3")
-        elif found.get("unbreakable_coin", False):
-            lines.append("합 패배 — 파괴불가코인으로 스킬 효과 발동")
-        else:
-            lines.append("합 패배 — 스킬 발동 실패")
         if not clash_won and target_ch is not None:
             if clash_rounds and target_ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)":
                 gained_breath = add_keyword(target_ch, "호흡", 2)
@@ -3493,6 +3488,20 @@ async def progress_turn(interaction: discord.Interaction):
                         await update_progress()
 
                     p_won = p_total > e_total
+                    result_line_index = next(
+                        (i for i in range(len(progress_lines) - 1, -1, -1)
+                         if progress_lines[i].startswith(f"합 {len(clash_rounds)} 결과 — ")),
+                        None,
+                    )
+                    if result_line_index is not None:
+                        progress_lines[result_line_index] = progress_lines[result_line_index].replace(
+                            f"{CHARACTERS[p_uid]['name']}:",
+                            f"{CHARACTERS[p_uid]['name']} ({'승리' if p_won else '패배'}):",
+                        ).replace(
+                            f"{CHARACTERS[e_uid]['name']}:",
+                            f"{CHARACTERS[e_uid]['name']} ({'패배' if p_won else '승리'}):",
+                        )
+                        await update_progress()
                     contexts[p_uid] = {
                         "rounds": clash_rounds, "won": p_won, "opponent_uid": e_uid,
                     }
@@ -3538,13 +3547,6 @@ async def progress_turn(interaction: discord.Interaction):
             losing_skill = load_skills().get(action["skill"], {})
             # 육참은 합 패배 시 골단으로 이어지고, 파괴불가코인은 패배해도 효과가 발동합니다.
             if action["skill"] != "육참" and not losing_skill.get("unbreakable_coin", False):
-                failed = discord.Embed(
-                    title=f"{CHARACTERS[uid]['name']} — {action['skill']}",
-                    description="합 패배 — 상대 스킬만 발동합니다.",
-                    color=discord.Color.dark_grey(),
-                )
-                output.append(failed)
-                await add_progress(f"**{failed.title}**\n{failed.description}")
                 followup, followup_changed = resolve_maehwa_followup(uid, target_uid, battle)
                 if followup:
                     output.append(followup)
