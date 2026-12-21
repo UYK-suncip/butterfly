@@ -480,6 +480,16 @@ def roll_decisive_clash(attacker_mentality: int, defender_mentality: int, attack
         })
         if attack_sum != defend_sum:
             return rounds, attack_sum > defend_sum
+        if len(rounds) >= 20:
+            if random.choice((True, False)):
+                attack_sum += 1
+                rounds[-1]["attack_sum"] = attack_sum
+                rounds[-1]["tiebreak"] = "attack"
+            else:
+                defend_sum += 1
+                rounds[-1]["defend_sum"] = defend_sum
+                rounds[-1]["tiebreak"] = "defend"
+            return rounds, attack_sum > defend_sum
 
 def apply_damage(ch: dict, amount: int) -> int:
     """피해를 적용하되 체력은 0 아래로 내려가지 않게 합니다. 실제 적용 피해량을 반환합니다."""
@@ -3260,6 +3270,23 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     embed.add_field(name="코스트", value=f"-{found['cost']} → 남은 코스트 {ch['cost']}", inline=True)
     if target_ch:
         embed.add_field(name="지정 대상", value=target_ch["name"], inline=True)
+    if clash_rounds:
+        for start in range(0, len(clash_rounds), 4):
+            chunk = clash_rounds[start:start + 4]
+            dice_lines = []
+            for offset, cd in enumerate(chunk, start + 1):
+                dice_lines.append(
+                    f"{offset}. {ch['name']}: {' + '.join(map(str, cd['attack']))} = {cd['attack_sum']}\n"
+                    f"{target_ch['name']}: {' + '.join(map(str, cd['defend']))} = {cd['defend_sum']}"
+                )
+                if cd.get("tiebreak"):
+                    winner_name = ch["name"] if cd["tiebreak"] == "attack" else target_ch["name"]
+                    dice_lines.append(f"→ 20합 동률 보정: {winner_name} +1")
+            embed.add_field(
+                name=f"합 주사위 {start + 1}~{start + len(chunk)}",
+                value=clip("\n".join(dice_lines)),
+                inline=False,
+            )
     if lines:
         embed.add_field(name="처리 결과", value=clip("\n".join(lines)), inline=False)
     if found["keyword_defs"]:
@@ -3336,7 +3363,17 @@ async def progress_turn(interaction: discord.Interaction):
                     "attack_sum": p_total, "defend_sum": e_total,
                     "removed_attack": removed_p, "removed_defend": removed_e,
                 })
-                if p_total != e_total or (p_force_zero and e_force_zero):
+                if p_total != e_total:
+                    break
+                if len(clash_rounds) >= 20:
+                    if random.choice((True, False)):
+                        p_total += 1
+                        clash_rounds[-1]["attack_sum"] = p_total
+                        clash_rounds[-1]["tiebreak"] = "attack"
+                    else:
+                        e_total += 1
+                        clash_rounds[-1]["defend_sum"] = e_total
+                        clash_rounds[-1]["tiebreak"] = "defend"
                     break
             p_won = p_total > e_total
             e_clash_rounds = [{
@@ -3344,6 +3381,7 @@ async def progress_turn(interaction: discord.Interaction):
                 "attack_rate": round_data["defend_rate"], "defend_rate": round_data["attack_rate"],
                 "attack_sum": round_data["defend_sum"], "defend_sum": round_data["attack_sum"],
                 "removed_attack": round_data["removed_defend"], "removed_defend": round_data["removed_attack"],
+                "tiebreak": ({"attack": "defend", "defend": "attack"}.get(round_data.get("tiebreak"))),
             } for round_data in clash_rounds]
             paired_actions.append((p_uid, p_action, {"rounds": clash_rounds, "won": p_won, "opponent_uid": e_uid}))
             paired_actions.append((e_uid, e_action, {"rounds": e_clash_rounds, "won": not p_won, "opponent_uid": p_uid}))
