@@ -126,6 +126,8 @@ def load_characters() -> dict:
                 ch["statuses"] = {k: 1 for k in ch["statuses"]}
             ch.setdefault("max_cost", 10)
             ch.setdefault("max_hp", 100)
+            ch["max_hp"] = max(1, int(ch["max_hp"]))
+            ch["hp"] = min(max(0, int(ch.get("hp", 0))), ch["max_hp"])
             ch.setdefault("currencies", {})
             ch.setdefault("equipment_inventory", {})
             ch.setdefault("weapon_state", {})
@@ -153,6 +155,8 @@ CHARACTERS: dict = load_characters()
 def save_characters() -> None:
     for character in CHARACTERS.values():
         character["mentality"] = clamp_mentality(character.get("mentality", 0))
+        character["max_hp"] = max(1, int(character.get("max_hp", 100)))
+        character["hp"] = min(max(0, int(character.get("hp", 0))), character["max_hp"])
     _atomic_write(CHAR_FILE, CHARACTERS)
     if "ACTIVE_BATTLES" in globals():
         _atomic_write(BATTLE_FILE, ACTIVE_BATTLES)
@@ -485,6 +489,15 @@ def apply_damage(ch: dict, amount: int) -> int:
     return damage
 
 
+def apply_healing(ch: dict, amount: int) -> int:
+    """최대 체력을 넘지 않도록 회복하고 실제 회복량을 반환합니다."""
+    maximum = max(1, int(ch.get("max_hp", 100)))
+    current = min(maximum, max(0, int(ch.get("hp", 0))))
+    healed = min(maximum - current, max(0, int(amount)))
+    ch["hp"] = current + healed
+    return healed
+
+
 def is_dead(ch: dict) -> bool:
     """체력이 0이면 사망 상태입니다."""
     return int(ch.get("hp", 0)) <= 0
@@ -621,9 +634,9 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
                 ch["mentality"] = clamp_mentality(ch["mentality"] + change)
                 lines.append(f"회전: 정신력 {change} ({triggered}회 발동)")
         elif keyword == "수해":
-            healed = sum(1 for _ in range(stacks) if chance_hit(50)) * 3
+            requested = sum(1 for _ in range(stacks) if chance_hit(50)) * 3
+            healed = apply_healing(ch, requested)
             if healed:
-                ch["hp"] += healed
                 lines.append(f"수해: 체력 +{healed}")
         elif keyword == "방사능":
             damage = stacks * 2
@@ -769,7 +782,7 @@ def build_sheet_embed(uid: str) -> discord.Embed:
     ch = CHARACTERS[uid]
     embed = discord.Embed(title=f"⏳ 시공록 — {ch['name']}", color=discord.Color.blurple())
 
-    embed.add_field(name="체력", value=f"`{max(0, int(ch['hp']))}`" + (" (사망)" if is_dead(ch) else ""), inline=True)
+    embed.add_field(name="체력", value=f"`{max(0, int(ch['hp']))} / {max(1, int(ch.get('max_hp', 100)))}`" + (" (사망)" if is_dead(ch) else ""), inline=True)
     embed.add_field(name="정신력", value=f"`{clamp_mentality(ch['mentality']):+d} / 30`", inline=True)
     embed.add_field(name="코스트", value=f"`{ch['cost']} / {ch.get('max_cost', 10)}`", inline=True)
 
@@ -1825,7 +1838,8 @@ class StatsModal(discord.ui.Modal, title="수치 수정"):
         self.mentality = discord.ui.TextInput(label="정신력 (-30~30)", default=str(ch["mentality"]), max_length=9)
         self.cost = discord.ui.TextInput(label="현재 코스트", default=str(ch["cost"]), max_length=9)
         self.max_cost = discord.ui.TextInput(label="최대 코스트 (최소 5)", default=str(ch.get("max_cost", 10)), max_length=4)
-        for item in (self.hp, self.mentality, self.cost, self.max_cost):
+        self.max_hp = discord.ui.TextInput(label="최대 체력 (최소 1)", default=str(ch.get("max_hp", 100)), max_length=9)
+        for item in (self.hp, self.mentality, self.cost, self.max_cost, self.max_hp):
             self.add_item(item)
 
     async def on_submit(self, interaction: discord.Interaction):
@@ -1834,15 +1848,17 @@ class StatsModal(discord.ui.Modal, title="수치 수정"):
             mentality = int(self.mentality.value)
             cost = int(self.cost.value)
             max_cost = int(self.max_cost.value)
-            if max_cost < 5 or not -30 <= mentality <= 30:
+            max_hp = int(self.max_hp.value)
+            if max_cost < 5 or max_hp < 1 or hp < 0 or not -30 <= mentality <= 30:
                 raise ValueError
         except ValueError:
-            await reply_error(interaction, "체력 / 코스트는 정수여야 하며, 정신력은 -30~30, 최대 코스트는 5 이상이어야 합니다.")
+            await reply_error(interaction, "체력은 0 이상, 정신력은 -30~30, 최대 코스트는 5 이상, 최대 체력은 1 이상인 정수여야 합니다.")
             return
 
         ch = CHARACTERS[self.uid]
-        ch["hp"], ch["mentality"], ch["cost"], ch["max_cost"] = hp, mentality, cost, max_cost
-        ch["max_hp"] = max(int(ch.get("max_hp", 100)), hp)
+        ch["max_hp"] = max_hp
+        ch["hp"] = min(hp, max_hp)
+        ch["mentality"], ch["cost"], ch["max_cost"] = mentality, cost, max_cost
         save_characters()
 
         await interaction.response.edit_message(
@@ -2218,10 +2234,17 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
             attacker["mentality"] = clamp_mentality(int(attacker.get("mentality", 0)) + 5)
             lines.append("장검고용세: 적 처치, 정신력 +5")
         else:
-            healed = min(3, max(0, int(attacker.get("max_hp", 100)) - int(attacker.get("hp", 0))))
-            attacker["hp"] += healed
+            healed = apply_healing(attacker, 3)
             lines.append(f"장검고용세: 정신력 회복 불가, 체력 +{healed}")
     apply_weapon_hit_passives(attacker, defender, skill, int(skill.get("coins", 1)), lines)
+    for effect in skill.get("effects", []):
+        if effect.get("target") == "본인":
+            continue
+        chance = float(effect.get("chance", 100))
+        keyword = str(effect.get("keyword", "")).strip()
+        if keyword and chance_hit(chance):
+            add_keyword(defender, keyword)
+            lines.append(f"{label}: {keyword} 부여 ({chance:g}%)")
     wax = int(attacker.setdefault("statuses", {}).get("밀랍 날개", 0))
     if wax:
         add_keyword(defender, "화상", wax * 2)
@@ -2240,8 +2263,8 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
     apply_mirror_passive(attacker, defender, lines, "공격자")
     apply_mirror_passive(defender, attacker, lines, "피격자")
     if defender["hp"] <= 0 and attacker.get("weapon") == "혈겁마도-업(業)":
-        attacker["hp"] += 10
-        lines.append("혈겁: 적 처치, 체력 +10")
+        healed = apply_healing(attacker, 10)
+        lines.append(f"혈겁: 적 처치, 체력 +{healed}")
     if not is_dead(defender):
         counter = sum(int(e.get("amount", 0)) for e in defender.setdefault("turn_defenses", [])
                       if e.get("kind") == "counter_damage")
@@ -2442,9 +2465,9 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
             skill["value"] = 35
         special["variant"] = "밀랍 날개"
         special["wax_strike"] = True
-    if name == "기사회생" and int(ch.get("hp", 0)) <= 10:
+    if name == "기사회생" and int(ch.get("hp", 0)) * 10 <= max(1, int(ch.get("max_hp", 100))):
         skill["coins"], skill["value"], special["mental_gain"], special["variant"] = 5, 5, 30, "기사회생"
-    if name == "세치오나투라 디 체르보" and int(ch.get("hp", 0)) <= 50:
+    if name == "세치오나투라 디 체르보" and int(ch.get("hp", 0)) * 2 <= max(1, int(ch.get("max_hp", 100))):
         special["flat_power"], special["variant"] = 5, "체력 50% 이하"
     if name == "노을빛 검" and wax:
         skill["value"] += max(1, wax // 2)
@@ -2549,6 +2572,8 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier += max(0, int(statuses.get("호흡", 0))) // 3
     if base_name == "광란의 유열(流悅)":
         modifier -= 2
+    if int(statuses.get("오버히트", 0)) > 0:
+        modifier -= 2
     if int(ch.setdefault("weapon_state", {}).get("turn_evasion_bonus", 0)) > 0:
         modifier += int(ch["weapon_state"]["turn_evasion_bonus"])
     if ch.get("artifact") == "일격시(一擊弑)" and int(skill.get("coins", 0)) == 1:
@@ -2632,7 +2657,8 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
         lines.append("아군 전체에게 검왕 부여")
     if name == "치유파":
         for ally_uid in own_team:
-            CHARACTERS[ally_uid]["hp"] += 5
+            healed = apply_healing(CHARACTERS[ally_uid], 5)
+            lines.append(f"{CHARACTERS[ally_uid]['name']} 체력 +{healed}")
             touched.add(ally_uid)
         ch["mentality"] = clamp_mentality(ch["mentality"] - 5)
         lines.append(f"아군 전체 체력 +5 / 정신력 -5 → {ch['mentality']}")
@@ -2683,7 +2709,7 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
         target_kw("붕괴")
     if name == "낙인" and target_ch is not None:
         healed = int(statuses.get("화상", 0)) * 3
-        ch["hp"] += healed
+        healed = apply_healing(ch, healed)
         if healed:
             lines.append(f"자신의 화상 비례 체력 +{healed}")
     if name in ("츠루기리", "억새흘리기", "사쿠라센"):
@@ -2703,14 +2729,10 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
         target_kw("빙결")
     if name == "유채" and special.get("variant") == "므양":
         target_kw("먹")
-    if name == "헤비 스탬프" and target_ch is not None and chance_hit(50):
-        target_kw("둔화")
     if name in ("발경", "진폭가사파"):
         target_kw("둔화")
     if name == "암야봉송천" and clash_won:
         target_kw("실명")
-    if name == "비약" and target_ch is not None and chance_hit(50):
-        target_kw("출혈")
     if name in ("십자난무", "비검천중파", "천혈"):
         target_kw("출혈")
     if name == "일회참삼첨작사절괴괴사사살":
@@ -2792,6 +2814,25 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 f"합 {idx}: {ch['name']} {' + '.join(map(str, cd['attack']))} = {cd['attack_sum']} "
                 f"대 {target_ch['name']} {' + '.join(map(str, cd['defend']))} = {cd['defend_sum']}"
             )
+        removed_by_attacker = sum(int(r.get("removed_defend", 0)) for r in clash_rounds)
+        removed_by_defender = sum(int(r.get("removed_attack", 0)) for r in clash_rounds)
+        removed_total = removed_by_attacker + removed_by_defender
+        if removed_by_attacker and ch.get("weapon") in ("망치", "레볼루시옹(Révolution)"):
+            chance = 30 if ch.get("weapon") == "망치" else 40
+            if chance_hit(chance):
+                converted = add_vibration(target_ch, 1)
+                lines.append(f"{'진동' if chance == 30 else '낫과 망치'}: {target_ch['name']}에게 {'흐트러짐' if converted else '진동 1'} 부여 ({chance}%)")
+        if removed_by_defender and target_ch.get("weapon") in ("망치", "레볼루시옹(Révolution)"):
+            chance = 30 if target_ch.get("weapon") == "망치" else 40
+            if chance_hit(chance):
+                converted = add_vibration(ch, 1)
+                lines.append(f"{'진동' if chance == 30 else '낫과 망치'}: {ch['name']}에게 {'흐트러짐' if converted else '진동 1'} 부여 ({chance}%)")
+        if removed_total and ch.get("weapon") == "르 베제 드 모르":
+            actual = apply_damage(target_ch, 2 * removed_total)
+            lines.append(f"악독: 합 중 코인 {removed_total}개 제거로 피해 {actual}")
+        if removed_total and target_ch.get("weapon") == "르 베제 드 모르":
+            actual = apply_damage(ch, 2 * removed_total)
+            lines.append(f"악독: 합 중 코인 {removed_total}개 제거로 피해 {actual}")
     elif is_opponent and not found.get("no_clash", False):
         force_zero = special["base_name"] == "육참" and int(ch.setdefault("statuses", {}).get("원한", 0)) > 0
         attack_coin_reduction = 1 if target_ch.get("weapon") == "베제 드 비파르장" else 0
@@ -2967,7 +3008,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
 
         if special.get("heal_burn"):
             healed = int(status.get("화상", 0)) * 5
-            ch["hp"] += healed
+            healed = apply_healing(ch, healed)
             status.pop("화상", None)
             if special.get("remove_sun"):
                 status.pop("양력", None)
@@ -2977,7 +3018,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 partner = CHARACTERS[special["linked_uid"]]
                 pstatus = partner.setdefault("statuses", {})
                 partner_heal = int(pstatus.get("화상", 0)) * 5
-                partner["hp"] += partner_heal
+                partner_heal = apply_healing(partner, partner_heal)
                 pstatus.pop("화상", None)
                 pstatus.pop("양력", None)
                 lines.append(f"연계 아군 체력 +{partner_heal}, 화상 제거")
@@ -3014,8 +3055,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         ch["mentality"] = clamp_mentality(int(ch.get("mentality", 0)) + 5)
                         lines.append("장검고용세: 적 처치, 정신력 +5")
                     else:
-                        healed = min(3, max(0, int(ch.get("max_hp", 100)) - int(ch.get("hp", 0))))
-                        ch["hp"] += healed
+                        healed = apply_healing(ch, 3)
                         lines.append(f"장검고용세: 정신력 회복 불가, 체력 +{healed}")
                 if clash_won and ch.get("weapon") == "물?병":
                     extra_damage = max(1, int(int(ch.get("hp", 0)) * 0.10))
@@ -3033,10 +3073,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                             if extra_uid == target_uid or is_dead(CHARACTERS[extra_uid]):
                                 continue
                             extra_target = CHARACTERS[extra_uid]
-                            extra_damage = calculate_attack_damage(final_total, ch, extra_target, found, lines, "광역 난사")
-                            actual_extra = apply_damage(extra_target, extra_damage)
+                            apply_unopposed_hit(ch, extra_target, found, final_total, lines, "광역 난사")
                             touched.add(extra_uid)
-                            lines.append(f"광역 난사: {extra_target['name']} 피해 {actual_extra}")
                     if special["base_name"] == "광란의 유열(流悅)":
                         add_keyword(ch, "출혈", 1)
                         lines.append("자신에게 출혈 1 부여")
@@ -3078,8 +3116,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 actual = apply_damage(target_ch, extra)
                 lines.append(f"괴괴(怪壞) 피해: {actual}")
             if target_ch["hp"] <= 0 and ch.get("weapon") == "혈겁마도-업(業)":
-                ch["hp"] += 10
-                lines.append("혈겁: 적 처치, 체력 +10")
+                healed = apply_healing(ch, 10)
+                lines.append(f"혈겁: 적 처치, 체력 +{healed}")
             touched.add(target_uid)
             counter = 0 if guarded or not skill_activates or is_dead(target_ch) else sum(int(e.get("amount", 0)) for e in target_ch.setdefault("turn_defenses", []) if e.get("kind") == "counter_damage")
             if counter:
@@ -3168,6 +3206,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             if effect["stat"] == "hp" and int(effect["amount"]) < 0:
                 actual = apply_damage(ch, -int(effect["amount"]))
                 lines.append(f"{effect['label']} -{actual} → {ch['hp']}")
+            elif effect["stat"] == "hp":
+                healed = apply_healing(ch, effect["amount"])
+                lines.append(f"{effect['label']} +{healed} → {ch['hp']}")
             else:
                 ch[effect["stat"]] = clamp_mentality(ch[effect["stat"]] + effect["amount"]) if effect["stat"] == "mentality" else ch[effect["stat"]] + effect["amount"]
                 lines.append(f"{effect['label']} {effect['amount']:+d} → {ch[effect['stat']]}")
@@ -3196,8 +3237,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         grudge = int(ch.setdefault("statuses", {}).get("원한", 0))
         if grudge and found["coins"]:
             heal = found["coins"] * (2 if 골단 else 1) * grudge
-            ch["hp"] += heal
-            lines.append(f"원한: 체력 +{heal}")
+            healed = apply_healing(ch, heal)
+            lines.append(f"원한: 체력 +{healed}")
         if has_equipped_gear(ch, "카두세우스") and found["name"] == "Furioso-Replica":
             ch.setdefault("weapon_state", {})["directive_count"] = 0
     elif not skill_activates:
@@ -3268,21 +3309,44 @@ async def progress_turn(interaction: discord.Interaction):
             e_found, _ = prepare_effective_skill(e_skill, CHARACTERS[e_uid], e_uid, set(enemies))
             p_mod = clash_modifier(CHARACTERS[p_uid], True, p_found)
             e_mod = clash_modifier(CHARACTERS[e_uid], True, e_found)
+            p_force_zero = p_found.get("base_name") == "육참" and int(CHARACTERS[p_uid].get("statuses", {}).get("원한", 0)) > 0
+            e_force_zero = e_found.get("base_name") == "육참" and int(CHARACTERS[e_uid].get("statuses", {}).get("원한", 0)) > 0
+            # 각 캐릭터의 무기 패시브는 해당 캐릭터의 상대 코인 하나를 제거합니다.
+            p_reduces_enemy = CHARACTERS[p_uid].get("weapon") in ("발레느 아시드", "베제 드 비파르장")
+            e_reduces_player = CHARACTERS[e_uid].get("weapon") in ("발레느 아시드", "베제 드 비파르장")
             clash_rounds = []
             while True:
                 p_rolls, p_rate, _ = roll_skill(p_found, CHARACTERS[p_uid]["mentality"], CHARACTERS[p_uid].get("statuses", {}), is_clash=True, artifact=CHARACTERS[p_uid].get("artifact"))
                 e_rolls, e_rate, _ = roll_skill(e_found, CHARACTERS[e_uid]["mentality"], CHARACTERS[e_uid].get("statuses", {}), is_clash=True, artifact=CHARACTERS[e_uid].get("artifact"))
-                p_total, e_total = sum(p_rolls) + p_mod, sum(e_rolls) + e_mod
+                removed_p = removed_e = 0
+                if p_reduces_enemy:
+                    candidates = [i for i, value in enumerate(e_rolls) if value > 0]
+                    if candidates:
+                        e_rolls[random.choice(candidates)] = 0
+                        removed_e = 1
+                if e_reduces_player:
+                    candidates = [i for i, value in enumerate(p_rolls) if value > 0]
+                    if candidates:
+                        p_rolls[random.choice(candidates)] = 0
+                        removed_p = 1
+                p_total = 0 if p_force_zero else sum(p_rolls) + p_mod
+                e_total = 0 if e_force_zero else sum(e_rolls) + e_mod
                 clash_rounds.append({
                     "attack": p_rolls, "defend": e_rolls, "attack_rate": p_rate, "defend_rate": e_rate,
                     "attack_sum": p_total, "defend_sum": e_total,
-                    "removed_attack": 0, "removed_defend": 0,
+                    "removed_attack": removed_p, "removed_defend": removed_e,
                 })
-                if p_total != e_total:
+                if p_total != e_total or (p_force_zero and e_force_zero):
                     break
             p_won = p_total > e_total
+            e_clash_rounds = [{
+                "attack": round_data["defend"], "defend": round_data["attack"],
+                "attack_rate": round_data["defend_rate"], "defend_rate": round_data["attack_rate"],
+                "attack_sum": round_data["defend_sum"], "defend_sum": round_data["attack_sum"],
+                "removed_attack": round_data["removed_defend"], "removed_defend": round_data["removed_attack"],
+            } for round_data in clash_rounds]
             paired_actions.append((p_uid, p_action, {"rounds": clash_rounds, "won": p_won, "opponent_uid": e_uid}))
-            paired_actions.append((e_uid, e_action, {"rounds": clash_rounds, "won": not p_won, "opponent_uid": p_uid}))
+            paired_actions.append((e_uid, e_action, {"rounds": e_clash_rounds, "won": not p_won, "opponent_uid": p_uid}))
         else:
             paired_actions.append((p_uid, p_action, {"rounds": [], "won": True}))
             paired_actions.append((e_uid, e_action, {"rounds": [], "won": True}))
@@ -3514,9 +3578,66 @@ def build_skill_info_embed(ch: dict, skill: dict, cost_before: int, cost_paid: i
     elif name == "향우격적세" and int(statuses.get("제독검세(提督劍勢)", 0)) > 0:
         power_lines.append("제독검세 연계: 공격 코인 위력 +1")
     if int(statuses.get("호흡", 0)) > 0:
-        power_lines.append(f"호흡 {int(statuses['호흡'])}: 크리티컬 확률 +{int(statuses['호흡']) * 5}%")
+        critical_rate = min(100, int(statuses["호흡"]) * 5)
+        power_lines.append(f"호흡 {int(statuses['호흡'])}: 크리티컬 확률 +{critical_rate}% (최대 100%)")
     if int(statuses.get("금단증상", 0)) > 0:
         power_lines.append(f"금단증상 {int(statuses['금단증상'])}: 주는 피해 +{int(statuses['금단증상'])}%")
+
+    weapon = ch.get("weapon")
+    weapon_entry = equipped_weapon_entry(ch)
+    if weapon_entry:
+        if "베기" in skill.get("props", []):
+            base_weapon_bonus = int(weapon_entry.get("slashing_power", 0))
+        elif "마법" in skill.get("props", []):
+            base_weapon_bonus = 0
+        else:
+            base_weapon_bonus = int(weapon_entry.get("other_power", 0))
+        if base_weapon_bonus:
+            power_lines.append(f"{weapon}: 무기 기본 최종 위력 {base_weapon_bonus:+d}")
+        if int(statuses.get("검왕", 0)) > 0:
+            power_lines.append("검왕: 무기 위력 보정 +2")
+    if weapon == "파시아":
+        max_hp = max(1, int(ch.get("max_hp", 100)))
+        lost_hp = max(0, max_hp - int(ch.get("hp", 0)))
+        bonus = (lost_hp // max(1, int(max_hp * 0.20))) * 2
+        if bonus:
+            power_lines.append(f"파시아: 잃은 체력 20%당 최종 위력 +2 (현재 +{bonus})")
+    if ch.get("armor") == "도깨비팔":
+        bonus = int(ch.setdefault("weapon_state", {}).get("turn_power_bonus", 0))
+        if bonus:
+            power_lines.append(f"도깨비팔 추력: 이번 턴 최종 위력 +{bonus}")
+    if weapon == "라미에르[황혼]":
+        power_lines.append("노을등: 최종 위력 +4")
+    elif weapon == "코프레 드 샹드르":
+        power_lines.append(f"기폭: 코인 수에 따른 최종 위력 +{2 * int(skill.get('coins', 0))}")
+    elif weapon == "벤티쿠네오스":
+        power_lines.append("쐐기 창술: 30% 확률로 최종 위력 +4")
+    elif weapon == "무딘 날 단검":
+        power_lines.append("제발 한 번만: 20% 확률로 최종 위력 +3")
+    elif weapon == "천퇴성도":
+        uses = int(ch.setdefault("weapon_state", {}).get("천퇴성도_uses", 0))
+        if uses < 4:
+            power_lines.append(f"효표탄 ({uses}/4): 최종 위력 +1")
+        elif uses < 8:
+            power_lines.append(f"맹호표탄 ({uses - 4}/4): 최종 위력 +2")
+        else:
+            power_lines.append("오버히트: 최종 위력 -4 / 합 위력 -2")
+    if int(statuses.get("오버히트", 0)) > 0 and weapon != "천퇴성도":
+        power_lines.append("오버히트: 합 위력 -2")
+    if int(statuses.get("용의 기운", 0)) > 0:
+        power_lines.append(f"용의 기운: 합 위력 +{2 * int(statuses['용의 기운'])}")
+    if int(statuses.get("빙결", 0)) > 0:
+        power_lines.append(f"빙결: 합 위력 -{2 * int(statuses['빙결'])}")
+    if int(statuses.get("실명", 0)) > 0:
+        power_lines.append(f"실명: 합 위력 -{2 * int(statuses['실명'])}")
+    if ch.get("artifact") == "검영참" and name in SWORDSMANSHIP_SKILLS:
+        power_lines.append("검영: 합 위력 +1")
+    if ch.get("artifact") == "혈서" and int(ch.get("hp", 0)) < int(ch.get("max_hp", 100)) * 0.5:
+        power_lines.append("결심: 합 위력 +1")
+    evasion_bonus = int(ch.setdefault("weapon_state", {}).get("turn_evasion_bonus", 0))
+    if evasion_bonus:
+        power_lines.append(f"다음 턴 회피 위력 보정: +{evasion_bonus}")
+
     if int(skill.get("coins", 0)):
         artifact_bonus = 10 if int(skill["coins"]) == 1 else -5
         if ch.get("artifact") == "일격시(一擊弑)":
