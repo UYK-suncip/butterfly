@@ -3442,15 +3442,6 @@ async def progress_turn(interaction: discord.Interaction):
                             p_rolls.append(p_die)
                             e_rolls.append(e_die)
 
-                        progress_lines.append(
-                            f"합 {round_number} — "
-                            f"{CHARACTERS[p_uid]['name']}: "
-                            f"{'+'.join(f'({value})' for value in p_rolls)} / "
-                            f"{CHARACTERS[e_uid]['name']}: "
-                            f"{'+'.join(f'({value})' for value in e_rolls)}"
-                        )
-                        await update_progress()
-
                         removed_p = removed_e = 0
                         if p_reduces_enemy:
                             candidates = [i for i, value in enumerate(e_rolls) if value > 0]
@@ -3480,9 +3471,9 @@ async def progress_turn(interaction: discord.Interaction):
                         progress_lines.append(
                             f"합 {round_number} 결과 — "
                             f"{CHARACTERS[p_uid]['name']}: "
-                            f"{' + '.join(map(str, p_rolls))} = **{p_total}** / "
+                            f"{'+'.join(f'({value})' for value in p_rolls)} = **{p_total}** / "
                             f"{CHARACTERS[e_uid]['name']}: "
-                            f"{' + '.join(map(str, e_rolls))} = **{e_total}**"
+                            f"{'+'.join(f'({value})' for value in e_rolls)} = **{e_total}**"
                         )
                         if p_total != e_total:
                             await update_progress()
