@@ -3469,7 +3469,7 @@ async def progress_turn(interaction: discord.Interaction):
                         progress_lines.append(
                             f"합 {round_number} 결과 — "
                             f"{CHARACTERS[p_uid]['name']}: "
-                            f"{'+'.join(f'({value})' for value in p_rolls)} = **{p_total}** / "
+                            f"{'+'.join(f'({value})' for value in p_rolls)} = **{p_total}**\\n"
                             f"{CHARACTERS[e_uid]['name']}: "
                             f"{'+'.join(f'({value})' for value in e_rolls)} = **{e_total}**"
                         )
