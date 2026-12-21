@@ -3075,12 +3075,15 @@ async def progress_turn(interaction: discord.Interaction):
             ))
             continue
         if clash_context is not None and not clash_context["won"]:
-            output.append(discord.Embed(
-                title=f"{CHARACTERS[uid]['name']} — {action['skill']}",
-                description="합 패배 — 상대 스킬만 발동합니다.",
-                color=discord.Color.dark_grey(),
-            ))
-            continue
+            losing_skill = load_skills().get(action["skill"], {})
+            # 육참은 합 패배 시 골단으로 이어지고, 파괴불가코인은 패배해도 효과가 발동한다.
+            if action["skill"] != "육참" and not losing_skill.get("unbreakable_coin", False):
+                output.append(discord.Embed(
+                    title=f"{CHARACTERS[uid]['name']} — {action['skill']}",
+                    description="합 패배 — 상대 스킬만 발동합니다.",
+                    color=discord.Color.dark_grey(),
+                ))
+                continue
         embed, changed = await resolve_reserved_skill(uid, action, battle, clash_context)
         touched.update(changed)
         output.append(embed)
