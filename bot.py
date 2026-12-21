@@ -2822,11 +2822,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if clash_context is not None and not no_clash_action:
         clash_rounds = clash_context.get("rounds", [])
         clash_won = bool(clash_context.get("won", True))
-        for idx, cd in enumerate(clash_rounds, 1):
-            lines.append(
-                f"합 {idx}: {ch['name']} {' + '.join(map(str, cd['attack']))} = {cd['attack_sum']} "
-                f"대 {target_ch['name']} {' + '.join(map(str, cd['defend']))} = {cd['defend_sum']}"
-            )
         removed_by_attacker = sum(int(r.get("removed_defend", 0)) for r in clash_rounds)
         removed_by_defender = sum(int(r.get("removed_attack", 0)) for r in clash_rounds)
         removed_total = removed_by_attacker + removed_by_defender
@@ -2855,8 +2850,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             clash_modifier(ch, True, found), clash_modifier(target_ch, False, found), force_zero,
             attack_coin_reduction, defend_coin_reduction
         )
-        for idx, cd in enumerate(clash_rounds, 1):
-            lines.append(f"합 {idx}: {ch['name']} {' + '.join(map(str, cd['attack']))} = {cd['attack_sum']} 대 {target_ch['name']} {' + '.join(map(str, cd['defend']))} = {cd['defend_sum']}")
         removed_by_attacker = sum(int(r.get("removed_defend", 0)) for r in clash_rounds)
         removed_by_defender = sum(int(r.get("removed_attack", 0)) for r in clash_rounds)
         removed_total = removed_by_attacker + removed_by_defender
@@ -3272,23 +3265,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     embed.add_field(name="코스트", value=f"-{found['cost']} → 남은 코스트 {ch['cost']}", inline=True)
     if target_ch:
         embed.add_field(name="지정 대상", value=target_ch["name"], inline=True)
-    if clash_rounds:
-        for start in range(0, len(clash_rounds), 4):
-            chunk = clash_rounds[start:start + 4]
-            dice_lines = []
-            for offset, cd in enumerate(chunk, start + 1):
-                dice_lines.append(
-                    f"{offset}. {ch['name']}: {' + '.join(map(str, cd['attack']))} = {cd['attack_sum']}\n"
-                    f"{target_ch['name']}: {' + '.join(map(str, cd['defend']))} = {cd['defend_sum']}"
-                )
-                if cd.get("tiebreak"):
-                    winner_name = ch["name"] if cd["tiebreak"] == "attack" else target_ch["name"]
-                    dice_lines.append(f"→ 20합 동률 보정: {winner_name} +1")
-            embed.add_field(
-                name=f"합 주사위 {start + 1}~{start + len(chunk)}",
-                value=clip("\n".join(dice_lines)),
-                inline=False,
-            )
     if lines:
         embed.add_field(name="처리 결과", value=clip("\n".join(lines)), inline=False)
     if found["keyword_defs"]:
@@ -3464,7 +3440,7 @@ async def progress_turn(interaction: discord.Interaction):
                         progress_lines.append(
                             f"합 {round_number} 결과 — "
                             f"{CHARACTERS[p_uid]['name']}: "
-                            f"{'+'.join(f'({value})' for value in p_rolls)} = **{p_total}**\\n"
+                            f"{'+'.join(f'({value})' for value in p_rolls)} = **{p_total}**\n"
                             f"{CHARACTERS[e_uid]['name']}: "
                             f"{'+'.join(f'({value})' for value in e_rolls)} = **{e_total}**"
                         )
