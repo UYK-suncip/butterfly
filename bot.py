@@ -223,6 +223,21 @@ def load_equipment() -> dict:
     ]
     known_artifacts = {str(entry.get("name", "")) for entry in data.get("artifacts", [])}
     data["artifacts"].extend(entry for entry in curse_artifacts if entry["name"] not in known_artifacts)
+    test_weapon = {
+        "name": "테스트::추상", "tier": "1급", "slot": "weapon",
+        "slashing_power": 9, "other_power": 3, "keywords": ["테스트"],
+        "materials": [
+            {"name": "반도체", "amount": 5}, {"name": "운석", "amount": 1},
+            {"name": "합금", "amount": 7}, {"name": "철", "amount": 30},
+        ],
+        "passives": [{
+            "name": "이 테스트 버전은...",
+            "description": "테스트 키워드 기술 사용 시 코스트 +2, 현재 체력의 10%만큼 추가 피해 및 마비 부여. 테스트 기술을 3턴 사용하면 다음 턴 방전."
+        }],
+    }
+    known_weapons = {str(entry.get("name", "")) for entry in data.get("weapons", [])}
+    if test_weapon["name"] not in known_weapons:
+        data["weapons"].append(test_weapon)
     return data
 
 
@@ -282,6 +297,18 @@ def has_weapon(ch: dict) -> bool:
     return bool(ch.get("weapon")) and ch["weapon"] in names
 
 
+def equipped_weapon_has_keyword(ch: dict, keyword: str) -> bool:
+    entry = equipped_weapon_entry(ch)
+    keywords = entry.get("keywords", [])
+    if isinstance(keywords, str):
+        keywords = [keywords]
+    return keyword in keywords or (keyword == "테스트" and str(entry.get("name", "")).startswith("테스트"))
+
+
+def weapon_effects_enabled(ch: dict) -> bool:
+    return int(ch.setdefault("statuses", {}).get("방전", 0)) <= 0
+
+
 def new_character(name: str) -> dict:
     # 초기 세팅: 체력 100, 정신력 0
     return {
@@ -331,8 +358,10 @@ KEYWORD_DEF_RE = re.compile(r"^([^:：\d%\s][^:：]*?)\s*[:：]\s*(.+)$")       
 def parse_skill(text: str) -> dict:
     """기술 원문을 보존하면서 현재 처리 가능한 공통 속성을 추출합니다."""
     # 이름 구분자는 콜론 2개(::)가 아니라 단일 콜론입니다.
-    if text.startswith("테스트::오버브레이크:"):
-        m = re.match(r"^\s*(테스트::오버브레이크)\s*:\s*(.+?)\s*$", text)
+    if text.startswith("테스트::"):
+        m = re.match(r"^\s*(테스트::[^:]+)\s*:\s*(.+?)\s*$", text)
+    elif text.startswith("테스트:"):
+        m = re.match(r"^\s*(테스트:[^:]+)\s*:\s*(.+?)\s*$", text)
     elif text.startswith("연계:타겟 지정:"):
         m = re.match(r"^\s*(연계:타겟 지정)\s*:\s*(.+?)\s*$", text)
     else:
@@ -435,6 +464,7 @@ def parse_skill(text: str) -> dict:
         "no_clash": any(n in ("합 불가", "합 불가능", "상대의 합을 무시하고 발동") for n in notes) or ("상대 위력" in body and coins == 0),
         "notes": notes, "defense": defense, "support": support,
         "curse": "저주" in notes,
+        "test_keyword": name.startswith(("테스트::", "테스트:")),
         "unbreakable_coin": any(n.replace(" ", "") == "파괴불가코인" for n in notes), "weight": weight,
     }
 
@@ -626,6 +656,7 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     if defender.get("artifact") == "저주의 부적":
         damage += 1
     damage += int(defender.setdefault("statuses", {}).get("예지안 과열", 0)) * 3
+    damage += 2 * int(defender.setdefault("statuses", {}).get("과부하", 0))
     damage += karma // 10
     damage += max(0, int(defender.setdefault("statuses", {}).get("진동-붕괴", 0))) // 4
     if attacker.get("weapon") == "샌즈뼈":
@@ -650,6 +681,14 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
                             skill: dict, lines: list[str], label: str) -> int:
     """아티팩트 피해 보정과 호흡/확정 크리티컬을 적용합니다."""
     damage = calculate_damage(final_power, attacker, defender, skill)
+    if damage > 0 and skill.get("test_keyword") and int(defender.setdefault("statuses", {}).get("마이크로칩", 0)) > 0:
+        chip_bonus = 2 if equipped_weapon_has_keyword(attacker, "테스트") else 1
+        damage += chip_bonus
+        lines.append(f"마이크로칩: 테스트 공격 추가 피해 +{chip_bonus}")
+    if damage > 0 and skill.get("test_keyword") and attacker.get("weapon") == "테스트::추상" and weapon_effects_enabled(attacker):
+        extra = max(1, int(int(attacker.get("hp", 0)) * 0.10))
+        damage += extra
+        lines.append(f"테스트::추상: 현재 체력의 10% 추가 피해 +{extra}")
     bonus_percent = max(0, int(skill.get("damage_bonus_percent", 0)))
     if damage > 0 and bonus_percent:
         damage = int(damage * (1 + bonus_percent / 100))
@@ -708,6 +747,11 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             defenses.remove(effect)
     lines = []
     weapon_state = ch.setdefault("weapon_state", {})
+    if statuses.pop("과부하", 0):
+        lines.append("과부하 효과 종료")
+    if statuses.pop("마이크로칩", 0):
+        lines.append("마이크로칩 효과 종료")
+    weapon_state["test_overclock_clash_bonus"] = 0
     weapon_state["turn_boundary_processing"] = True
     if ch.setdefault("weapon_state", {}).pop("turn_evasion_bonus", 0):
         lines.append("향우격적세: 다음 턴 회피 위력 보정 종료")
@@ -770,6 +814,15 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             loss = max(1, int(ch.get("max_hp", 100) * 0.02))
             actual = apply_damage(ch, loss)
             lines.append(f"갈망: 체력 -{actual}")
+    if weapon_state.pop("test_overload_next_turn", False):
+        statuses["과부하"] = 1
+        lines.append("과부하: 받는 피해 +2, 합 위력 -3")
+    if weapon_state.pop("microchip_next_turn", False):
+        statuses["마이크로칩"] = 1
+        lines.append("마이크로칩: 다음 턴 테스트 키워드 공격에 추가 피해를 받음")
+    if weapon_state.pop("test_discharge_next_turn", False):
+        statuses["방전"] = 1
+        lines.append("방전: 다음 턴 무기 효과 발동 불가")
     weapon_state["turn_boundary_processing"] = False
     weapon_state["staggered_this_turn"] = False
     if weapon_state.pop("flow_line_notice", False):
@@ -787,6 +840,9 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     if ch.get("artifact") == "저주의 부적":
         ch["mentality"] = clamp_mentality(int(ch.get("mentality", 0)) - 2)
         lines.append(f"저주의 부적: 매 턴 정신력 -2 → {ch['mentality']}")
+    if weapon_state.pop("test_overload_next_turn", False):
+        statuses["과부하"] = 1
+        lines.append("과부하: 받는 피해 +2, 합 위력 -3 (다음 턴)")
     if ch.get("weapon") == "요자쿠라" and chance_hit(80):
         gained_card = random.choice(("송학", "억새", "청벚꽃"))
         add_keyword(ch, gained_card)
@@ -869,6 +925,9 @@ def load_skills() -> dict:
         lines = DEFAULT_SKILLS["skills"]
 
     curse_skills = [
+        "테스트::마이크로: 3코인 / 코인값 +6 [성질:타격] [마이크로칩 부여] [무기 필요] [6] {2급}",
+        "테스트:오버클럭: 4코인 / 코인값 +5 [성질:베기] [합 치기 전, 오버클럭으로 돌입] [받는 위력 +2, 합 위력 +2] [테스트 키워드 무기 사용 시 받는 위력 +5, 합 위력 +3] [사용 턴 종료 시 다음 턴 과부하] [7] {2급}",
+        "테스트::최종 버전: 4코인 / 코인값 +8 [성질:베기] [테스트 키워드 무기 사용 시 체력 60% 미만이면 최종 위력 +2, 정신력 -5] [합 패배 시 다음 턴 과부하] [무기 필요] [파괴불가코인] [8] {1급}",
         "저주못: 4코인/코인값 +3 [성질:타격] [자신의 정신력 -5] [저주] [5] {3급}",
         "저주세례: 6코인/코인값 +3 [성질:타격] [자신의 받는 피해량 +1, 자신의 주는 피해량 -1] [저주] [6] {2급}",
         "저주폭주: 3코인/코인값 +9 [성질:타격] [자신의 체력 -5, 정신력 -5, 받는 피해량 +2] [저주] [8] {1급}",
@@ -2709,9 +2768,13 @@ def resolve_maehwa_followup(uid: str, preferred_target_uid: Optional[str], battl
 
 
 def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
+    if not weapon_effects_enabled(ch):
+        return 0
     weapon = ch.get("weapon")
     entry = equipped_weapon_entry(ch)
     props = skill.get("props", [])
+    if not weapon_effects_enabled(ch):
+        return 0
     if weapon == "주먹도끼" and (
             has_equipped_gear(ch, "주먹도끼 목걸이")
             or int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) > 0
@@ -2765,6 +2828,8 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
 
 
 def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_count: int, lines: list[str]) -> None:
+    if not weapon_effects_enabled(attacker):
+        return
     weapon = attacker.get("weapon")
     statuses = defender.setdefault("statuses", {})
     if weapon == "흐드러진 동백꽃":
@@ -2823,6 +2888,8 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     special = {"base_name": base["name"], "flat_power": 0, "linked_uid": None,
                "heal_burn": False, "remove_sun": False, "mental_gain": 0}
     name = base["name"]
+    if not weapon_effects_enabled(ch):
+        return skill, special
     if ch.get("weapon") == "로직 아틀리에제 소총" and "베기" in skill.get("props", []):
         skill["props"] = [prop for prop in skill["props"] if prop != "베기"]
         skill["props"] = list(dict.fromkeys(skill["props"] + ["마법", "불"]))
@@ -2988,6 +3055,8 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier -= 2
     if int(statuses.get("오버히트", 0)) > 0:
         modifier -= 2
+    modifier -= 3 * int(statuses.get("과부하", 0))
+    modifier += int(ch.setdefault("weapon_state", {}).get("test_overclock_clash_bonus", 0))
     if int(ch.setdefault("weapon_state", {}).get("turn_evasion_bonus", 0)) > 0:
         modifier += int(ch["weapon_state"]["turn_evasion_bonus"])
     if ch.get("artifact") == "일격시(一擊弑)" and int(skill.get("coins", 0)) == 1:
@@ -3228,6 +3297,20 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if clash_context and clash_context.get("opponent_uid"):
         target_uid = clash_context["opponent_uid"]
     target_ch = CHARACTERS.get(target_uid) if target_uid else None
+    test_weapon_active = equipped_weapon_has_keyword(ch, "테스트") and weapon_effects_enabled(ch)
+    if found.get("test_keyword") and test_weapon_active:
+        state = ch.setdefault("weapon_state", {})
+        current_round = int(battle.get("round", 1))
+        if int(state.get("test_abstract_last_round", -1)) != current_round:
+            state["test_abstract_last_round"] = current_round
+            state["test_abstract_turn_count"] = int(state.get("test_abstract_turn_count", 0)) + 1
+            if state["test_abstract_turn_count"] >= 3:
+                state["test_discharge_next_turn"] = True
+                state["test_abstract_turn_count"] = 0
+    if found.get("test_keyword") and special["base_name"] == "테스트::최종 버전" and test_weapon_active:
+        if int(ch.get("hp", 0)) < int(ch.get("max_hp", 100)) * 0.60:
+            special["flat_power"] += 2
+            ch["mentality"] = clamp_mentality(int(ch.get("mentality", 0)) - 5)
     if found.get("support") and target_ch is None:
         target_uid, target_ch = uid, ch
     if found["coins"] == 0 and target_ch is None and found.get("support"):
@@ -3247,6 +3330,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     is_opponent = bool(target_uid and target_ch is not None and (target_uid in other_team or ch.get("weapon") == "혈겁마도-업(業)"))
     is_ally = bool(target_uid and target_uid in own_team and target_ch is not None)
     lines, touched = [], {uid}
+    if found.get("test_keyword") and ch.get("weapon") == "테스트::추상" and test_weapon_active:
+        lines.append("테스트::추상: 테스트 기술 효과 적용")
+    if found.get("test_keyword") and special["base_name"] == "테스트::최종 버전" and test_weapon_active and int(ch.get("hp", 0)) < int(ch.get("max_hp", 100)) * 0.60:
+        lines.append("체력 60% 미만: 최종 위력 +2, 정신력 -5")
     if special.get("curse_reversed"):
         lines.append("부적인형 [저주 역설]: 저주 스킬의 모든 효과 수치 부호 반전")
     if special.get("afterglow_bonus"):
@@ -3360,6 +3447,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         found["name"], found["coins"], found["value"] = "골단", 4, 5
         clash_won, 골단 = True, True
         lines.append(f"육참 합 패배: 정신력 +10 → {ch['mentality']} / 골단 발동")
+    if (not clash_won and not no_clash_action and special["base_name"] == "테스트::최종 버전" and test_weapon_active):
+        ch.setdefault("weapon_state", {})["test_overload_next_turn"] = True
+        lines.append("테스트::최종 버전 합 패배: 다음 턴 과부하 예약")
+    if special["base_name"] == "테스트:오버클럭":
+        ch.setdefault("weapon_state", {})["test_overload_next_turn"] = True
     skill_activates = (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
     if skill_activates and not no_clash_action and special["base_name"] == "광란의 유열(流悅)" and not clash_won:
         found["value"] += 2
@@ -3529,6 +3621,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             else:
                 damage = calculate_attack_damage(final_total, ch, target_ch, found, lines, "공격")
                 actual = apply_damage(target_ch, damage)
+                if found.get("test_keyword") and ch.get("weapon") == "테스트::추상" and test_weapon_active and not is_dead(target_ch):
+                    add_keyword(target_ch, "마비")
+                    lines.append("테스트::추상: 대상에게 마비 1 부여")
+                if found.get("test_keyword") and special["base_name"] == "테스트::마이크로":
+                    target_ch.setdefault("weapon_state", {})["microchip_next_turn"] = True
+                    lines.append("테스트::마이크로: 다음 턴 마이크로칩 부여 예약")
                 lines.append(f"{target_ch['name']} 피해: {actual} (체력 {target_ch['hp']})")
                 trigger_sinking_on_hit(target_ch, lines, "피격")
                 apply_flower_skill_effects(ch, target_ch, found, lines, "공격")
@@ -3901,6 +3999,17 @@ async def progress_turn(interaction: discord.Interaction):
                     e_skill = load_skills()[clash_holder["enemy_action"]["skill"]]
                     p_found, _ = prepare_effective_skill(p_skill, CHARACTERS[p_uid], p_uid, set(players))
                     e_found, _ = prepare_effective_skill(e_skill, CHARACTERS[e_uid], e_uid, set(enemies))
+                    for actor_uid, actor_skill in (
+                        (p_uid, clash_holder["player_action"]["skill"]),
+                        (e_uid, clash_holder["enemy_action"]["skill"]),
+                    ):
+                        if actor_skill == "테스트:오버클럭":
+                            actor = CHARACTERS[actor_uid]
+                            stronger = equipped_weapon_has_keyword(actor, "테스트") and weapon_effects_enabled(actor)
+                            actor.setdefault("turn_defenses", []).append({
+                                "kind": "incoming_power_reduction", "amount": -(5 if stronger else 2), "turns": 1
+                            })
+                            actor.setdefault("weapon_state", {})["test_overclock_clash_bonus"] = 3 if stronger else 2
                     p_mod = clash_modifier(CHARACTERS[p_uid], True, p_found) + int(CHARACTERS[p_uid].get("clash_settings", {}).get("power_bonus", 0))
                     e_mod = clash_modifier(CHARACTERS[e_uid], True, e_found) + int(CHARACTERS[e_uid].get("clash_settings", {}).get("power_bonus", 0))
                     p_force_zero = (
@@ -4245,6 +4354,8 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
     if name == "식검사적세":
         resource_total = int(ch.setdefault("statuses", {}).get("制", 0)) + int(ch.setdefault("statuses", {}).get("獨", 0))
         cost -= min(5, resource_total // 2)
+    if skill.get("test_keyword") and equipped_weapon_has_keyword(ch, "테스트"):
+        cost += 2
     return max(0, cost)
 
 
