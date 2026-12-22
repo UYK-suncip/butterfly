@@ -935,6 +935,41 @@
           "description": "공격 시 10% 확률로 둔화 부여."
         }
       ]
+    },
+    {
+      "name": "요자쿠라",
+      "tier": "1급",
+      "slot": "weapon",
+      "slashing_power": 8,
+      "other_power": -2,
+      "materials": [
+        {
+          "name": "수정",
+          "amount": 5
+        },
+        {
+          "name": "백옥",
+          "amount": 1
+        },
+        {
+          "name": "합금",
+          "amount": 3
+        },
+        {
+          "name": "차원파편",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "밑장",
+          "description": "매 턴 80% 확률로 송학, 억새, 청벚꽃 중 하나를 1개 획득."
+        },
+        {
+          "name": "낱장",
+          "description": "코오쟌 사용 후 송학, 억새, 청벚꽃 중 서로 다른 두 종류를 1개씩 획득."
+        }
+      ]
     }
   ],
   "armors": [
@@ -1065,6 +1100,36 @@
         {
           "name": "자율 동적",
           "description": "공격 시 30% 확률로 갈고리 사출 - 적대 개체내 에너지 흡수/전환(자율) 발동."
+        }
+      ]
+    },
+    {
+      "name": "쿠로후쿠",
+      "tier": "1급",
+      "slot": "armor",
+      "incoming_power_reduction": 3,
+      "materials": [
+        {
+          "name": "수정",
+          "amount": 25
+        },
+        {
+          "name": "백옥",
+          "amount": 1
+        },
+        {
+          "name": "차원파편",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "탄",
+          "description": "전투 시작 시 송학, 억새, 청벚꽃을 각각 1개 획득."
+        },
+        {
+          "name": "격일",
+          "description": "코오쟌 사용 시 합 위력 +3."
         }
       ]
     }
@@ -1262,6 +1327,36 @@
       ],
       "desc": "단일 코인 스킬의 코인 위력 +10 및 합 위력 +3. 다중 코인 스킬의 코인 위력 -5. 체력이 100%인 대상에게 피해량 +50%.",
       "effect": "코스트 +1; 단일 코인 스킬 코인 위력 +10 및 합 위력 +3; 다중 코인 스킬 코인 위력 -5; 체력 100% 대상 피해량 +50%"
+    },
+    {
+      "name": "카토우",
+      "tier": "1급",
+      "slot": "artifact",
+      "cost_modifier": 2,
+      "materials": [
+        {
+          "name": "수정",
+          "amount": 20
+        },
+        {
+          "name": "백옥",
+          "amount": 2
+        },
+        {
+          "name": "차원파편",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "스테키",
+          "description": "코오쟌 사용 시 위력 증가에 사용되는 짝패만 소모한다. 각 패의 보유량이 홀수라면 1장을 남긴다."
+        },
+        {
+          "name": "그리스",
+          "description": "패 수급 시 20% 확률로 송학, 억새, 청벚꽃 중 하나를 1개 획득."
+        }
+      ]
     }
   ],
   "power_rules": {

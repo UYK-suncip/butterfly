@@ -679,6 +679,10 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     statuses = ch.setdefault("statuses", {})
     lines = []
     weapon_state = ch.setdefault("weapon_state", {})
+    if ch.get("weapon") == "요자쿠라" and chance_hit(80):
+        gained_card = random.choice(("송학", "억새", "청벚꽃"))
+        add_keyword(ch, gained_card)
+        lines.append(f"요자쿠라 [밑장]: {gained_card} 1 획득 (80%)")
     if has_equipped_gear(ch, "카두세우스"):
         owned_skills = ch.get("skills", [])
         temporary_skills = ch.get("temporary_skills", [])
@@ -2139,7 +2143,14 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
             if CHARACTERS[ally_uid].get("weapon") == "레볼루시옹(Révolution)":
                 CHARACTERS[ally_uid].setdefault("weapon_state", {})["revenge_deaths"] = dead_count
     for uid in players + enemies:
-        start_effects[uid] = apply_turn_start_effects(uid)
+        ch = CHARACTERS[uid]
+        if ch.get("armor") == "쿠로후쿠":
+            for card in ("송학", "억새", "청벚꽃"):
+                add_keyword(ch, card)
+            start_effects[uid] = ["쿠로후쿠 [탄]: 송학·억새·청벚꽃 각 1 획득"]
+        else:
+            start_effects[uid] = []
+        start_effects[uid].extend(apply_turn_start_effects(uid))
     costs = {}
     for uid in players + enemies:
         costs[uid] = randomize_combat_cost(uid)
@@ -2190,6 +2201,10 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
         statuses.pop(keyword, None)
     if keyword == "양력" and gained:
         statuses["화상"] = max(0, int(statuses.get("화상", 0))) + gained
+    hand_cards = ("송학", "억새", "청벚꽃")
+    if gained and keyword in hand_cards and ch.get("artifact") == "카토우" and chance_hit(20):
+        bonus_card = random.choice(hand_cards)
+        statuses[bonus_card] = max(0, int(statuses.get(bonus_card, 0))) + 1
     return gained
 
 
@@ -2441,6 +2456,8 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     special = {"base_name": base["name"], "flat_power": 0, "linked_uid": None,
                "heal_burn": False, "remove_sun": False, "mental_gain": 0}
     name = base["name"]
+    if name == "코오쟌" and ch.get("armor") == "쿠로후쿠":
+        skill["clash_modifier_bonus"] = int(skill.get("clash_modifier_bonus", 0)) + 3
     wax = int(ch.setdefault("statuses", {}).get("밀랍 날개", 0))
     variants = {
         "블리자드": ("SnowBall", 4, 2), "신속선": ("seotive", 3, 3),
@@ -2729,6 +2746,11 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
         for pick in picks:
             add_keyword(ch, pick)
         lines.append(f"패 획득: {picks[0]} 1 / {picks[1]} 1")
+    if name == "코오쟌" and ch.get("weapon") == "요자쿠라":
+        picks = random.sample(["송학", "억새", "청벚꽃"], 2)
+        for pick in picks:
+            add_keyword(ch, pick)
+        lines.append(f"요자쿠라 [낱장]: {picks[0]} 1 / {picks[1]} 1 획득")
     if name == "네뷸라이징" and target_ch is not None:
         enemy_breath = max(0, int(target_ch.setdefault("statuses", {}).get("호흡", 0)))
         stolen = int(enemy_breath * 0.30)
@@ -2965,11 +2987,29 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             found["value"] += int(ch["statuses"]["복수"])
             lines.append(f"복수: 코인값 +{ch['statuses']['복수']}")
         if special["base_name"] == "코오쟌":
-            bonus = sum((int(ch.setdefault("statuses", {}).get(k, 0)) // 2) * 6 for k in ("송학", "억새", "청벚꽃"))
-            special["flat_power"] += bonus
-            for key in ("송학", "억새", "청벚꽃"):
-                ch["statuses"].pop(key, None)
-            lines.append(f"패 모두 소모, 추가 위력 +{bonus}")
+            hand_keys = ("송학", "억새", "청벚꽃")
+            hand_bonus = 0
+            katou_active = ch.get("artifact") == "카토우"
+            consumed = {}
+            for key in hand_keys:
+                count = max(0, int(ch.setdefault("statuses", {}).get(key, 0)))
+                pairs = count // 2
+                hand_bonus += pairs * 6
+                remaining = count % 2 if katou_active else 0
+                consumed[key] = count - remaining
+                if remaining:
+                    ch["statuses"][key] = remaining
+                else:
+                    ch["statuses"].pop(key, None)
+            special["flat_power"] += hand_bonus
+            if katou_active:
+                lines.append(
+                    f"카토우 [스테키]: 짝패만 소모, 홀수 패 1장 보존 "
+                    f"(송학 {consumed['송학']} / 억새 {consumed['억새']} / 청벚꽃 {consumed['청벚꽃']} 소모)"
+                )
+            else:
+                lines.append(f"패 모두 소모, 추가 위력 +{hand_bonus}")
+            lines.append(f"코오쟌: 패 추가 위력 +{hand_bonus}")
         if found["name"] == "꿰뚫기[연계]":
             first, rate, omitted = roll_skill({"coins": 1, "value": 30, "base_name": "꿰뚫기", "artifact_coin_count_override": 4}, ch["mentality"], ch["statuses"], artifact=ch.get("artifact"))
             second, _, omitted2 = roll_skill({"coins": 3, "value": 3, "base_name": "꿰뚫기", "artifact_coin_count_override": 4}, ch["mentality"], ch["statuses"], artifact=ch.get("artifact"))
@@ -3815,6 +3855,10 @@ def build_skill_info_embed(ch: dict, skill: dict, cost_before: int, cost_paid: i
     elif name == "코오쟌":
         bonus = sum((int(statuses.get(k, 0)) // 2) * 6 for k in ("송학", "억새", "청벚꽃"))
         gimmick_lines.append(f"송학·억새·청벚꽃 소모 시 추가 위력 +{bonus}")
+        if ch.get("armor") == "쿠로후쿠":
+            gimmick_lines.append("쿠로후쿠 [격일]: 합 위력 +3")
+        if ch.get("artifact") == "카토우":
+            gimmick_lines.append("카토우 [스테키]: 각 패의 짝수분만 소모, 홀수면 1장 보존")
     elif name == "식검사적세":
         breath_bonus = int(statuses.get("호흡", 0)) // 3
         gimmick_lines.append(f"호흡: 합 위력 +{breath_bonus}")
