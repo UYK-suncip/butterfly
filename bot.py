@@ -878,6 +878,16 @@ def build_sheet_embed(uid: str) -> discord.Embed:
     embed.add_field(name="무기", value=ch["weapon"] or "없음", inline=True)
     embed.add_field(name="방어구", value=ch["armor"] or "없음", inline=True)
     embed.add_field(name="아티팩트", value=ch["artifact"] or "없음", inline=True)
+    clash = ch.get("clash_settings", {})
+    embed.add_field(
+        name="합 설정",
+        value=(
+            f"코인 개수: {int(clash.get('coins', 6))}\n"
+            f"코인 위력: {int(clash.get('coin_value', 1))}\n"
+            f"합 위력 보정: {int(clash.get('power_bonus', 0)):+d}"
+        ),
+        inline=True,
+    )
 
     embed.add_field(
         name="아이템",
@@ -1984,6 +1994,35 @@ class StatsModal(discord.ui.Modal, title="수치 수정"):
         await refresh_sheet(self.uid)
 
 
+class ClashSettingsModal(discord.ui.Modal):
+    """캐릭터별 합 주사위 설정."""
+
+    def __init__(self, uid: str, page: int):
+        super().__init__(title="합 설정 수정")
+        self.uid = uid
+        self.page = page
+        settings = CHARACTERS[uid].get("clash_settings", {})
+        self.coins = discord.ui.TextInput(label="합 코인 개수 (기본 6, 1~100)", default=str(settings.get("coins", 6)), max_length=3)
+        self.coin_value = discord.ui.TextInput(label="코인 하나의 위력 (기본 1, 0~1000)", default=str(settings.get("coin_value", 1)), max_length=4)
+        self.power_bonus = discord.ui.TextInput(label="합 최종 위력 보정 (기본 0)", default=str(settings.get("power_bonus", 0)), max_length=5)
+        for item in (self.coins, self.coin_value, self.power_bonus):
+            self.add_item(item)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        try:
+            coins, coin_value, power_bonus = int(self.coins.value), int(self.coin_value.value), int(self.power_bonus.value)
+            if not 1 <= coins <= 100 or not 0 <= coin_value <= 1000 or not -1000 <= power_bonus <= 1000:
+                raise ValueError
+        except ValueError:
+            await reply_error(interaction, "코인 개수는 1~100, 코인 위력은 0~1000, 합 위력 보정은 -1000~1000의 정수여야 합니다.")
+            return
+        settings = CHARACTERS[self.uid].setdefault("clash_settings", {})
+        settings.update({"coins": coins, "coin_value": coin_value, "power_bonus": power_bonus})
+        save_characters()
+        await interaction.response.edit_message(embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.page))
+        await refresh_sheet(self.uid)
+
+
 class ManageView(discord.ui.View):
     """페이지 0: 무기 / 방어구 / 아티팩트 / 스킬
     페이지 1: 아이템 지급 / 아이템 제거 / 상태이상 부여 / 상태이상 해제"""
@@ -2028,6 +2067,12 @@ class ManageView(discord.ui.View):
         )
         toggle.callback = self.toggle_page
         self.add_item(toggle)
+        clash_button = discord.ui.Button(label="합 설정", style=discord.ButtonStyle.primary, row=4)
+        clash_button.callback = self.edit_clash_settings
+        self.add_item(clash_button)
+
+    async def edit_clash_settings(self, interaction: discord.Interaction):
+        await interaction.response.send_modal(ClashSettingsModal(self.uid, self.page))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if self.uid not in CHARACTERS:
@@ -3612,60 +3657,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if found["notes"]:
         embed.add_field(name="추가 조건", value=clip("\n".join(f"• {n}" for n in found["notes"])), inline=False)
     return embed, touched
-
-
-@bot.tree.command(name="합조정", description="캐릭터의 합 주사위 개수와 위력을 조정합니다.")
-@app_commands.describe(
-    user="조정할 캐릭터",
-    coins="합 코인 개수 (기본 6)",
-    coin_value="합 코인 하나의 위력 (기본 1)",
-    power_bonus="합 최종 위력에 더할 보정값 (기본 0)",
-    reset="기존 조정값 초기화",
-)
-async def adjust_clash(
-    interaction: discord.Interaction,
-    user: discord.User,
-    coins: Optional[app_commands.Range[int, 1, 100]] = None,
-    coin_value: Optional[app_commands.Range[int, 0, 1000]] = None,
-    power_bonus: Optional[app_commands.Range[int, -1000, 1000]] = None,
-    reset: bool = False,
-):
-    uid = str(user.id)
-    ch = CHARACTERS.get(uid)
-    if not ch:
-        await reply_error(interaction, "등록되지 않은 캐릭터입니다.")
-        return
-    if not can_manage(interaction, uid):
-        await reply_error(interaction, "본인 캐릭터이거나 서버 관리 권한이 있어야 합니다.")
-        return
-    if reset:
-        ch["clash_settings"] = {}
-        save_characters()
-        await refresh_sheet(uid)
-        await interaction.response.send_message(
-            "합 조정값을 초기화했습니다. (기본 6코인 / 코인 위력 1 / 합 위력 보정 0)",
-            ephemeral=True,
-        )
-        return
-    if coins is None and coin_value is None and power_bonus is None:
-        await reply_error(interaction, "변경할 값을 하나 이상 입력하거나 reset을 사용하세요.")
-        return
-    settings = ch.setdefault("clash_settings", {})
-    if coins is not None:
-        settings["coins"] = int(coins)
-    if coin_value is not None:
-        settings["coin_value"] = int(coin_value)
-    if power_bonus is not None:
-        settings["power_bonus"] = int(power_bonus)
-    save_characters()
-    await refresh_sheet(uid)
-    await interaction.response.send_message(
-        "합 설정 변경 완료\n"
-        + "코인 개수: " + str(settings.get("coins", 6)) + "\n"
-        + "코인 위력: " + str(settings.get("coin_value", 1)) + "\n"
-        + "합 위력 보정: " + format(settings.get("power_bonus", 0), "+d"),
-        ephemeral=True,
-    )
 
 
 @bot.tree.command(name="턴진행", description="양 팀의 예약 스킬을 순서대로 합쳐 처리합니다.")
