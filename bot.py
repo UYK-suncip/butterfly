@@ -471,7 +471,7 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
     mentality = clamp_mentality(mentality)
     rate = max(0, min(100, 50 + mentality))
     statuses = statuses or {}
-    value = max(0, int(skill["value"]) + int(statuses.get("신속", 0)) + 2 * int(statuses.get("질풍", 0)) + 6 * int(statuses.get("낭랑검법", 0)) - int(statuses.get("둔화", 0))) + skill_group_power_bonus(skill, statuses)
+    value = int(skill["value"]) + int(statuses.get("신속", 0)) + 2 * int(statuses.get("질풍", 0)) + 6 * int(statuses.get("낭랑검법", 0)) - int(statuses.get("둔화", 0)) + skill_group_power_bonus(skill, statuses)
     if "베기" in skill.get("props", []):
         value += 4 * int(int(statuses.get("제독검세(提督劍勢)", 0)) > 0)
         value += int(statuses.get("制", 0)) // 2
@@ -483,7 +483,10 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
         artifact_coin_count = int(skill.get("artifact_coin_count_override", skill.get("coins", 0)))
         if artifact_coin_count:
             value += int(skill.get("artifact_coin_bonus", 10 if artifact_coin_count == 1 else -5))
-    value = max(0, value)
+    if not skill.get("allow_negative_value"):
+        value = max(0, value)
+    value_sign = -1 if value < 0 else 1
+    value_magnitude = abs(value)
     results, omitted = [], 0
     eat_omissions = max(0, int(statuses.get("먹", 0)))
     for _ in range(skill["coins"]):
@@ -495,9 +498,9 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
             eat_omissions -= 1
             omitted += 1
         elif random.random() < rate / 100:
-            results.append(value)
+            results.append(value_sign * value_magnitude)
         else:
-            results.append(random.randint(0, max(0, value - 1)))
+            results.append(value_sign * random.randint(0, max(0, value_magnitude - 1)))
     return results, rate, omitted
 
 def roll_clash(mentality: int) -> tuple[list[int], int]:
@@ -3204,6 +3207,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     living_enemy_uids_before = [enemy_uid for enemy_uid in other_team if not is_dead(CHARACTERS[enemy_uid])]
     found, special = prepare_effective_skill(base, ch, uid, own_team)
     if found.get("curse") and ch.get("artifact") == "부적인형":
+        found["value"] = -int(found.get("value", 0))
+        found["allow_negative_value"] = True
         for effect in found.get("stat_effects", []):
             effect["amount"] = -int(effect.get("amount", 0))
         for kind in found.get("defense", {}):
@@ -3750,7 +3755,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         description=f"# 최종 위력 {final_total}" if found["coins"] or "합값으로 계산" in found["raw"] else "### 효과 발동",
         color=discord.Color.orange() if clash_won else discord.Color.dark_grey())
     if found["coins"]:
-        embed.add_field(name="위력 코인", value=f"{found['coins']}코인 / 코인값 +{max(0, found['value'] + int(found.get('artifact_coin_bonus', 0)) + int(found.get('attack_value_bonus', 0)) + skill_group_power_bonus(found, ch['statuses']))}", inline=True)
+        embed.add_field(name="위력 코인", value=f"{found['coins']}코인 / 코인값 {found['value'] + int(found.get('artifact_coin_bonus', 0)) + int(found.get('attack_value_bonus', 0)) + skill_group_power_bonus(found, ch['statuses']):+d}", inline=True)
         embed.add_field(name="정신력", value=f"{ch['mentality']:+d}", inline=True)
         embed.add_field(name="최댓값 출현 확률", value=f"{rate}%", inline=True)
         embed.add_field(name="개별 주사위", value=" · ".join(map(str, results)) if results else "합 패배로 발동하지 않음", inline=False)
