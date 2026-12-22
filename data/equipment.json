@@ -1033,6 +1033,46 @@
           "description": "전투 시작 시 탄환 16 및 로직 아틀리에제 고속분쇄탄 1 획득. 베기 스킬의 성질을 마법/불로 변경."
         }
       ]
+    },
+    {
+      "name": "진리의 마법 지팡이 (a.k.a 화력)",
+      "tier": "1급",
+      "slot": "weapon",
+      "slashing_power": 0,
+      "other_power": 1,
+      "magic_power": 3,
+      "materials": [
+        {
+          "name": "화약",
+          "amount": 18
+        },
+        {
+          "name": "구리",
+          "amount": 10
+        },
+        {
+          "name": "철",
+          "amount": 10
+        },
+        {
+          "name": "합금",
+          "amount": 6
+        },
+        {
+          "name": "마법석(불)",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "총기(銃技)있는 눈빛",
+          "description": "마법 스킬의 합 위력 +2. 전투 시작 시 탄환 3 획득."
+        },
+        {
+          "name": "화력",
+          "description": "참격 스킬의 성질을 마법/불로 변경. 마법/불 성질 스킬 적중 시 화상 2 부여."
+        }
+      ]
     }
   ],
   "armors": [
