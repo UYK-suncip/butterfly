@@ -749,6 +749,8 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
     weapon_state = ch.setdefault("weapon_state", {})
     if statuses.pop("과부하", 0):
         lines.append("과부하 효과 종료")
+    if statuses.pop("방전", 0):
+        lines.append("방전 종료: 무기 효과 재활성화")
     if statuses.pop("마이크로칩", 0):
         lines.append("마이크로칩 효과 종료")
     weapon_state["test_overclock_clash_bonus"] = 0
@@ -2888,8 +2890,6 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     special = {"base_name": base["name"], "flat_power": 0, "linked_uid": None,
                "heal_burn": False, "remove_sun": False, "mental_gain": 0}
     name = base["name"]
-    if not weapon_effects_enabled(ch):
-        return skill, special
     if ch.get("weapon") == "로직 아틀리에제 소총" and "베기" in skill.get("props", []):
         skill["props"] = [prop for prop in skill["props"] if prop != "베기"]
         skill["props"] = list(dict.fromkeys(skill["props"] + ["마법", "불"]))
