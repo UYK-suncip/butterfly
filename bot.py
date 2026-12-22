@@ -1139,6 +1139,18 @@ def add_vibration(target: dict, amount: int = 1) -> bool:
     return False
 
 
+def vibration_application_label(target: dict, staggered: bool) -> str:
+    """진동 부여 결과를 일반/특수 진동에 맞춰 표시합니다."""
+    if staggered:
+        return "흐트러짐"
+    statuses = target.setdefault("statuses", {})
+    special = special_vibration_keywords(statuses)
+    if special:
+        keyword = special[0]
+        return f"{keyword} {int(statuses.get(keyword, 0))}"
+    return f"진동 {int(statuses.get('진동', 0))}"
+
+
 def parse_member_ids(raw: str, allow_names: bool = False) -> list[str]:
     selected = []
     for part in raw.split(","):
@@ -2514,6 +2526,8 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
         if special:
             keyword = special[0]
     elif str(keyword).startswith("진동-"):
+        # 특수 진동은 서로 공존하지 않으며, 새 종류가 부여되면
+        # 기존 특수 진동과 일반 진동을 모두 대체합니다.
         for existing in special_vibration_keywords(statuses):
             if existing != keyword:
                 statuses.pop(existing, None)
@@ -2523,7 +2537,10 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
     if cap is not None:
         new = min(cap, new)
     gained = new - old
-    if new:
+    if keyword == "진동" and new >= 10:
+        statuses.pop("진동", None)
+        statuses["흐트러짐"] = 1
+    elif new:
         statuses[keyword] = new
     else:
         statuses.pop(keyword, None)
@@ -3396,12 +3413,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             chance = 30 if ch.get("weapon") == "망치" else 40
             if chance_hit(chance):
                 converted = add_vibration(target_ch, 1)
-                lines.append(f"{'진동' if chance == 30 else '낫과 망치'}: {target_ch['name']}에게 {'흐트러짐' if converted else '진동 1'} 부여 ({chance}%)")
+                lines.append(f"{'진동' if chance == 30 else '낫과 망치'}: {target_ch['name']}에게 {vibration_application_label(target_ch, converted)} 부여 ({chance}%)")
         if removed_by_defender and target_ch.get("weapon") in ("망치", "레볼루시옹(Révolution)"):
             chance = 30 if target_ch.get("weapon") == "망치" else 40
             if chance_hit(chance):
                 converted = add_vibration(ch, 1)
-                lines.append(f"{'진동' if chance == 30 else '낫과 망치'}: {ch['name']}에게 {'흐트러짐' if converted else '진동 1'} 부여 ({chance}%)")
+                lines.append(f"{'진동' if chance == 30 else '낫과 망치'}: {ch['name']}에게 {vibration_application_label(ch, converted)} 부여 ({chance}%)")
         if removed_total and ch.get("weapon") == "르 베제 드 모르":
             actual = apply_damage(target_ch, 2 * removed_total)
             lines.append(f"악독: 합 중 코인 {removed_total}개 제거로 피해 {actual}")
@@ -3425,14 +3442,14 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             if chance_hit(chance):
                 converted = add_vibration(target_ch, 1)
                 label = "진동" if chance == 30 else "낫과 망치"
-                state = "흐트러짐" if converted else "진동 1"
+                state = vibration_application_label(target_ch, converted)
                 lines.append(f"{label}: {target_ch['name']}에게 {state} 부여 ({chance}%)")
         if removed_by_defender and target_ch.get("weapon") in ("망치", "레볼루시옹(Révolution)"):
             chance = 30 if target_ch.get("weapon") == "망치" else 40
             if chance_hit(chance):
                 converted = add_vibration(ch, 1)
                 label = "진동" if chance == 30 else "낫과 망치"
-                state = "흐트러짐" if converted else "진동 1"
+                state = vibration_application_label(ch, converted)
                 lines.append(f"{label}: {ch['name']}에게 {state} 부여 ({chance}%)")
         if removed_total and ch.get("weapon") == "르 베제 드 모르":
             actual = apply_damage(target_ch, 2 * removed_total)
