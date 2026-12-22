@@ -239,6 +239,8 @@ def item_is_non_stackable(name: str) -> bool:
 
 
 def item_consumed_on_use(name: str) -> bool:
+    if name == "밀랍 양초":
+        return False
     entry = next((e for e in load_items() if str(e.get("name", "")) == name), None)
     return bool(entry.get("consume_on_use", True)) if entry else True
 
@@ -1298,6 +1300,9 @@ async def craft(interaction: discord.Interaction, recipe: Optional[str] = None):
         name, amount = str(material["name"]), int(material["amount"])
         if name == "체력":
             ch["hp"] -= amount
+        elif item_is_non_stackable(name):
+            spent.append(f"{name} (소모되지 않음)")
+            continue
         else:
             remaining = amount
             for inventory_key in ("currencies", "items", "equipment_inventory"):
@@ -1323,7 +1328,7 @@ async def craft(interaction: discord.Interaction, recipe: Optional[str] = None):
         inventory = ch.setdefault("items", {})
     else:
         inventory = ch.setdefault("equipment_inventory", {})
-    inventory[entry["name"]] = int(inventory.get(entry["name"], 0)) + 1
+    inventory[entry["name"]] = 1 if item_is_non_stackable(entry["name"]) else int(inventory.get(entry["name"], 0)) + 1
     discovered = ch.setdefault("crafted_recipes", [])
     if entry["name"] not in discovered:
         discovered.append(entry["name"])
