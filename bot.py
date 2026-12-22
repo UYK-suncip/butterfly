@@ -281,6 +281,10 @@ def load_status_keywords() -> list:
     additions = {
         "진동-붕괴": "4스택당 받는 피해 +1.",
         "흐트선 당김": "수치 1당 흐트러짐선이 최대 체력의 1%만큼 위로 당겨진다.",
+        "과부하": "받는 피해 +2, 합 위력 -3. 다음 턴 종료 시 소멸.",
+        "방전": "다음 턴 동안 무기 효과 발동 불가.",
+        "마이크로칩": "다음 턴 테스트 키워드 공격을 받을 때 추가 피해를 받는다.",
+        "복수": "아군 사망 수만큼 레볼루시옹의 코인값 증가. 턴 종료 시 소멸.",
     }
     known = {str(entry.get("name", "")) for entry in entries}
     entries.extend({"name": name, "desc": desc} for name, desc in additions.items() if name not in known)
@@ -850,8 +854,8 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         statuses["과부하"] = 1
         lines.append("과부하: 받는 피해 +2, 합 위력 -3 (다음 턴)")
     if ch.get("weapon") == "요자쿠라" and chance_hit(80):
-        gained_card = random.choice(("송학", "억새", "청벚꽃"))
-        add_keyword(ch, gained_card)
+        gained_card = random.choice(HAND_CARD_KEYWORDS)
+        add_keyword(ch, gained_card, lines=lines)
         lines.append(f"요자쿠라 [밑장]: {gained_card} 1 획득 (80%)")
     if has_equipped_gear(ch, "카두세우스"):
         owned_skills = ch.get("skills", [])
@@ -1607,8 +1611,9 @@ async def use_item(interaction: discord.Interaction, item: str):
     if cost_stat:
         ch[cost_stat] = int(ch.get(cost_stat, 0)) - cost_amount
     grant = activation.get("grant", {})
+    grant_lines = []
     if grant.get("status"):
-        add_keyword(ch, str(grant["status"]), int(grant.get("amount", 1)))
+        add_keyword(ch, str(grant["status"]), int(grant.get("amount", 1)), lines=grant_lines)
     if item_consumed_on_use(item):
         inventory[item] -= 1
         if inventory[item] <= 0:
@@ -1617,7 +1622,8 @@ async def use_item(interaction: discord.Interaction, item: str):
     await refresh_sheet(uid)
     await interaction.response.send_message(
         f"**{item}** 사용 완료 — {grant.get('status', '효과')} 적용. "
-        f"{cost.get('stat', '')} -{cost_amount}",
+        f"{cost.get('stat', '')} -{cost_amount}"
+        + (("\n" + "\n".join(grant_lines)) if grant_lines else ""),
         ephemeral=True,
     )
 
@@ -1833,7 +1839,7 @@ class EquipSelect(discord.ui.Select):
         equip_character_item(ch, self.slot, selected)
         save_characters()
         await interaction.response.edit_message(
-            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page, self.view.skill_page, self.view.weapon_page)
+            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page, self.view.skill_page, self.view.weapon_page, self.view.status_page)
         )
         await refresh_sheet(self.uid)
 
@@ -1889,7 +1895,7 @@ class SkillSelect(discord.ui.Select):
         ch["skills"] = selected
         save_characters()
         await interaction.response.edit_message(
-            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page, self.view.skill_page, self.view.weapon_page)
+            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page, self.view.skill_page, self.view.weapon_page, self.view.status_page)
         )
         await refresh_sheet(self.uid)
 
@@ -1927,7 +1933,7 @@ class ItemAddSelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction):
         await interaction.response.send_modal(
-            ItemQtyModal(self.uid, self.values[0], self.view.page)
+            ItemQtyModal(self.uid, self.values[0], self.view.page, self.view.status_page)
         )
 
 
@@ -1962,7 +1968,8 @@ class ItemRemoveSelect(discord.ui.Select):
             items.pop(key, None)
         save_characters()
         await interaction.response.edit_message(
-            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page)
+            embed=build_sheet_embed(self.uid),
+            view=ManageView(self.uid, self.view.page, status_page=self.view.status_page),
         )
         await refresh_sheet(self.uid)
 
@@ -1970,11 +1977,12 @@ class ItemRemoveSelect(discord.ui.Select):
 class ItemQtyModal(discord.ui.Modal):
     """아이템 수량 입력 (입력한 값으로 덮어쓰기, 0 이면 제거)"""
 
-    def __init__(self, uid: str, item: str, page: int):
+    def __init__(self, uid: str, item: str, page: int, status_page: int = 0):
         super().__init__(title=f"아이템: {item}"[:45])
         self.uid = uid
         self.item = item
         self.page = page
+        self.status_page = status_page
         current = CHARACTERS[uid]["items"].get(item)
         non_stackable = item_is_non_stackable(item)
         self.amount = discord.ui.TextInput(
@@ -2004,35 +2012,43 @@ class ItemQtyModal(discord.ui.Modal):
         save_characters()
 
         await interaction.response.edit_message(
-            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.page)
+            embed=build_sheet_embed(self.uid),
+            view=ManageView(self.uid, self.page, status_page=self.status_page),
         )
         await refresh_sheet(self.uid)
 
 
 class StatusKeywordSelect(discord.ui.Select):
-    """부여할 상태이상 키워드 드롭다운 (statuses.json 기반) -> 고르면 수치 입력창이 열림"""
+    """부여할 상태이상 키워드 드롭다운. 25개 제한에 맞춰 페이지를 나눕니다."""
 
-    def __init__(self, uid: str, row: int):
+    def __init__(self, uid: str, row: int, page: int = 0):
         self.uid = uid
-        options, seen = [], set()
+        entries, seen = [], set()
         for entry in load_status_keywords():
-            name = str(entry["name"])[:100]
-            if name in seen or len(options) >= 25:
-                continue
-            seen.add(name)
-            options.append(
-                discord.SelectOption(
-                    label=name,
-                    value=name,
-                    description=(str(entry.get("desc", ""))[:100] or None),
-                )
+            name = str(entry["name"]).strip()
+            if name and name not in seen:
+                seen.add(name)
+                entries.append(entry)
+        self.page_count = max(1, (len(entries) + 24) // 25)
+        self.page = max(0, min(int(page), self.page_count - 1))
+        page_entries = entries[self.page * 25:(self.page + 1) * 25]
+        options = [
+            discord.SelectOption(
+                label=str(entry["name"])[:100],
+                value=str(entry["name"])[:100],
+                description=(str(entry.get("desc", ""))[:100] or None),
             )
-
+            for entry in page_entries
+        ]
         if options:
-            super().__init__(placeholder="상태이상 부여 - 키워드 선택", options=options, row=row)
+            super().__init__(
+                placeholder=f"상태이상 부여 ({self.page + 1}/{self.page_count})",
+                options=options,
+                row=row,
+            )
         else:
             super().__init__(
-                placeholder="statuses.json 에 키워드가 없습니다",
+                placeholder="이 페이지에 부여할 상태이상 없음",
                 options=[discord.SelectOption(label="없음", value=NONE_VALUE)],
                 disabled=True,
                 row=row,
@@ -2040,30 +2056,33 @@ class StatusKeywordSelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction):
         await interaction.response.send_modal(
-            StatusValueModal(self.uid, self.values[0], self.view.page)
+            StatusValueModal(self.uid, self.values[0], self.view.page, self.view.status_page)
         )
 
 
 class StatusRemoveSelect(discord.ui.Select):
-    """현재 걸린 상태이상을 골라 해제"""
+    """현재 걸린 상태이상을 페이지별로 골라 해제합니다."""
 
-    def __init__(self, uid: str, row: int):
+    def __init__(self, uid: str, row: int, page: int = 0):
         self.uid = uid
-        statuses = list(CHARACTERS[uid]["statuses"].items())[:25]
-        if statuses:
+        statuses = list(CHARACTERS[uid]["statuses"].items())
+        self.page_count = max(1, (len(statuses) + 24) // 25)
+        self.page = max(0, min(int(page), self.page_count - 1))
+        page_statuses = statuses[self.page * 25:(self.page + 1) * 25]
+        if page_statuses:
             super().__init__(
-                placeholder="상태이상 해제 - 해제할 항목 선택",
+                placeholder=f"상태이상 해제 ({self.page + 1}/{self.page_count})",
                 min_values=1,
-                max_values=len(statuses),
+                max_values=len(page_statuses),
                 options=[
                     discord.SelectOption(label=f"{k} {v}"[:100], value=k[:100])
-                    for k, v in statuses
+                    for k, v in page_statuses
                 ],
                 row=row,
             )
         else:
             super().__init__(
-                placeholder="해제할 상태이상 없음",
+                placeholder="이 페이지에 해제할 상태이상 없음",
                 options=[discord.SelectOption(label="없음", value=NONE_VALUE)],
                 disabled=True,
                 row=row,
@@ -2075,19 +2094,21 @@ class StatusRemoveSelect(discord.ui.Select):
             statuses.pop(key, None)
         save_characters()
         await interaction.response.edit_message(
-            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page)
+            embed=build_sheet_embed(self.uid),
+            view=ManageView(self.uid, self.view.page, status_page=self.view.status_page),
         )
         await refresh_sheet(self.uid)
 
 
 class StatusValueModal(discord.ui.Modal):
-    """상태이상 수치 입력 (이미 걸려 있으면 입력한 값으로 덮어쓰기, 0 이면 해제)"""
+    """상태이상 수치 입력 (입력한 값으로 덮어쓰기, 0 이면 해제)"""
 
-    def __init__(self, uid: str, keyword: str, page: int):
+    def __init__(self, uid: str, keyword: str, page: int, status_page: int = 0):
         super().__init__(title=f"상태이상: {keyword}"[:45])
         self.uid = uid
         self.keyword = keyword
         self.page = page
+        self.status_page = status_page
         current = CHARACTERS[uid]["statuses"].get(keyword)
         self.amount = discord.ui.TextInput(
             label="부여할 수치 (0 이상의 정수, 0 = 해제)",
@@ -2114,16 +2135,18 @@ class StatusValueModal(discord.ui.Modal):
         save_characters()
 
         await interaction.response.edit_message(
-            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.page)
+            embed=build_sheet_embed(self.uid),
+            view=ManageView(self.uid, self.page, status_page=self.status_page),
         )
         await refresh_sheet(self.uid)
 
 
 class StatsModal(discord.ui.Modal, title="수치 수정"):
-    def __init__(self, uid: str, page: int):
+    def __init__(self, uid: str, page: int, status_page: int = 0):
         super().__init__()
         self.uid = uid
         self.page = page
+        self.status_page = status_page
         ch = CHARACTERS[uid]
         self.hp = discord.ui.TextInput(label="체력", default=str(ch["hp"]), max_length=9)
         self.mentality = discord.ui.TextInput(label="정신력 (-30~30)", default=str(ch["mentality"]), max_length=9)
@@ -2153,7 +2176,8 @@ class StatsModal(discord.ui.Modal, title="수치 수정"):
         save_characters()
 
         await interaction.response.edit_message(
-            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.page)
+            embed=build_sheet_embed(self.uid),
+            view=ManageView(self.uid, self.page, status_page=self.status_page),
         )
         await refresh_sheet(self.uid)
 
@@ -2161,10 +2185,11 @@ class StatsModal(discord.ui.Modal, title="수치 수정"):
 class ClashSettingsModal(discord.ui.Modal):
     """캐릭터별 합 주사위 설정."""
 
-    def __init__(self, uid: str, page: int):
+    def __init__(self, uid: str, page: int, status_page: int = 0):
         super().__init__(title="합 설정 수정")
         self.uid = uid
         self.page = page
+        self.status_page = status_page
         settings = CHARACTERS[uid].get("clash_settings", {})
         self.coins = discord.ui.TextInput(label="합 코인 개수 (기본 6, 1~100)", default=str(settings.get("coins", 6)), max_length=3)
         self.coin_value = discord.ui.TextInput(label="코인 하나의 위력 (기본 1, 0~1000)", default=str(settings.get("coin_value", 1)), max_length=4)
@@ -2183,7 +2208,10 @@ class ClashSettingsModal(discord.ui.Modal):
         settings = CHARACTERS[self.uid].setdefault("clash_settings", {})
         settings.update({"coins": coins, "coin_value": coin_value, "power_bonus": power_bonus})
         save_characters()
-        await interaction.response.edit_message(embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.page))
+        await interaction.response.edit_message(
+            embed=build_sheet_embed(self.uid),
+            view=ManageView(self.uid, self.page, status_page=self.status_page),
+        )
         await refresh_sheet(self.uid)
 
 
@@ -2191,12 +2219,17 @@ class ManageView(discord.ui.View):
     """페이지 0: 무기 / 방어구 / 아티팩트 / 스킬
     페이지 1: 아이템 지급 / 아이템 제거 / 상태이상 부여 / 상태이상 해제"""
 
-    def __init__(self, uid: str, page: int = PAGE_GEAR, skill_page: int = 0, weapon_page: int = 0):
+    def __init__(self, uid: str, page: int = PAGE_GEAR, skill_page: int = 0,
+                 weapon_page: int = 0, status_page: int = 0):
         super().__init__(timeout=900)
         self.uid = uid
         self.page = page
         self.skill_page = skill_page
         self.weapon_page = weapon_page
+        add_page_count = max(1, (len(load_status_keywords()) + 24) // 25)
+        remove_page_count = max(1, (len(CHARACTERS[uid].get("statuses", {})) + 24) // 25)
+        self.status_page_count = max(add_page_count, remove_page_count)
+        self.status_page = max(0, min(int(status_page), self.status_page_count - 1))
 
         if page == PAGE_GEAR:
             for row, slot in enumerate(EQUIP_SLOTS):      # 행 0~2
@@ -2221,8 +2254,24 @@ class ManageView(discord.ui.View):
         elif page == PAGE_INV:
             self.add_item(ItemAddSelect(uid, row=0))
             self.add_item(ItemRemoveSelect(uid, row=1))
-            self.add_item(StatusKeywordSelect(uid, row=2))
-            self.add_item(StatusRemoveSelect(uid, row=3))
+            self.add_item(StatusKeywordSelect(uid, row=2, page=self.status_page))
+            self.add_item(StatusRemoveSelect(uid, row=3, page=self.status_page))
+            previous_status = discord.ui.Button(
+                label=f"상태 ◀ {self.status_page + 1}/{self.status_page_count}",
+                style=discord.ButtonStyle.secondary,
+                row=4,
+                disabled=self.status_page <= 0,
+            )
+            following_status = discord.ui.Button(
+                label=f"상태 ▶ {self.status_page + 1}/{self.status_page_count}",
+                style=discord.ButtonStyle.secondary,
+                row=4,
+                disabled=self.status_page >= self.status_page_count - 1,
+            )
+            previous_status.callback = self.previous_status_page
+            following_status.callback = self.next_status_page
+            self.add_item(previous_status)
+            self.add_item(following_status)
 
         if page == PAGE_CLASH:
             clash_button = discord.ui.Button(label="합 설정 수정", style=discord.ButtonStyle.primary, row=4)
@@ -2239,7 +2288,7 @@ class ManageView(discord.ui.View):
         self.add_item(toggle)
 
     async def edit_clash_settings(self, interaction: discord.Interaction):
-        await interaction.response.send_modal(ClashSettingsModal(self.uid, self.page))
+        await interaction.response.send_modal(ClashSettingsModal(self.uid, self.page, self.status_page))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if self.uid not in CHARACTERS:
@@ -2250,14 +2299,26 @@ class ManageView(discord.ui.View):
     async def previous_skill_page(self, interaction: discord.Interaction):
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid),
-            view=ManageView(self.uid, self.page, max(0, self.skill_page - 1), self.weapon_page),
+            view=ManageView(self.uid, self.page, max(0, self.skill_page - 1), self.weapon_page, self.status_page),
         )
 
     async def next_skill_page(self, interaction: discord.Interaction):
         page_count = max(1, (len(load_skills()) + 24) // 25)
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid),
-            view=ManageView(self.uid, self.page, min(page_count - 1, self.skill_page + 1), self.weapon_page),
+            view=ManageView(self.uid, self.page, min(page_count - 1, self.skill_page + 1), self.weapon_page, self.status_page),
+        )
+
+    async def previous_status_page(self, interaction: discord.Interaction):
+        await interaction.response.edit_message(
+            embed=build_sheet_embed(self.uid),
+            view=ManageView(self.uid, self.page, self.skill_page, self.weapon_page, self.status_page - 1),
+        )
+
+    async def next_status_page(self, interaction: discord.Interaction):
+        await interaction.response.edit_message(
+            embed=build_sheet_embed(self.uid),
+            view=ManageView(self.uid, self.page, self.skill_page, self.weapon_page, self.status_page + 1),
         )
 
     async def toggle_page(self, interaction: discord.Interaction):
@@ -2267,7 +2328,8 @@ class ManageView(discord.ui.View):
             PAGE_CLASH: PAGE_INV,
         }[self.page]
         await interaction.response.edit_message(
-            embed=build_sheet_embed(self.uid), view=ManageView(self.uid, new_page, self.skill_page, self.weapon_page)
+            embed=build_sheet_embed(self.uid),
+            view=ManageView(self.uid, new_page, self.skill_page, self.weapon_page, self.status_page),
         )
 
     async def toggle_weapon_page(self, interaction: discord.Interaction):
@@ -2275,12 +2337,12 @@ class ManageView(discord.ui.View):
         next_page = (self.weapon_page + 1) % page_count
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid),
-            view=ManageView(self.uid, self.page, self.skill_page, next_page),
+            view=ManageView(self.uid, self.page, self.skill_page, next_page, self.status_page),
         )
 
     @discord.ui.button(label="수치 수정", style=discord.ButtonStyle.primary, row=4)
     async def edit_stats(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_modal(StatsModal(self.uid, self.page))
+        await interaction.response.send_modal(StatsModal(self.uid, self.page, self.status_page))
 
 
 class DeleteConfirmView(discord.ui.View):
@@ -2486,12 +2548,11 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
                 CHARACTERS[ally_uid].setdefault("weapon_state", {})["revenge_deaths"] = dead_count
     for uid in players + enemies:
         ch = CHARACTERS[uid]
+        start_effects[uid] = []
         if ch.get("armor") == "쿠로후쿠":
-            for card in ("송학", "억새", "청벚꽃"):
-                add_keyword(ch, card)
-            start_effects[uid] = ["쿠로후쿠 [탄]: 송학·억새·청벚꽃 각 1 획득"]
-        else:
-            start_effects[uid] = []
+            for card in HAND_CARD_KEYWORDS:
+                add_keyword(ch, card, lines=start_effects[uid])
+            start_effects[uid].append("쿠로후쿠 [탄]: 송학·억새·청벚꽃 각 1 획득")
         if ch.get("weapon") == "로직 아틀리에제 소총":
             add_keyword(ch, "탄환", 16)
             add_keyword(ch, "로직 아틀리에제 고속분쇄탄", 1)
@@ -2537,7 +2598,12 @@ def has_named_gear(ch: dict, *names: str) -> bool:
     return any(token in gear for token in names for gear in equipped)
 
 
-def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = None) -> int:
+HAND_CARD_KEYWORDS = ("송학", "억새", "청벚꽃")
+
+
+def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = None,
+                lines: Optional[list[str]] = None) -> int:
+    """상태 키워드를 부여합니다. 카토우의 그리스는 실제 패 획득량마다 별도로 판정합니다."""
     statuses = ch.setdefault("statuses", {})
     amount = max(0, int(amount))
     if keyword == "진동":
@@ -2552,7 +2618,7 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
                 statuses.pop(existing, None)
         statuses.pop("진동", None)
     old = max(0, int(statuses.get(keyword, 0)))
-    new = old + max(0, int(amount))
+    new = old + amount
     if cap is not None:
         new = min(cap, new)
     gained = new - old
@@ -2562,10 +2628,15 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
         statuses.pop(keyword, None)
     if keyword == "양력" and gained:
         statuses["화상"] = max(0, int(statuses.get("화상", 0))) + gained
-    hand_cards = ("송학", "억새", "청벚꽃")
-    if gained and keyword in hand_cards and ch.get("artifact") == "카토우" and chance_hit(20):
-        bonus_card = random.choice(hand_cards)
-        statuses[bonus_card] = max(0, int(statuses.get(bonus_card, 0))) + 1
+
+    if gained > 0 and keyword in HAND_CARD_KEYWORDS and ch.get("artifact") == "카토우":
+        for _ in range(gained):
+            if not chance_hit(20):
+                continue
+            bonus_card = random.choice(HAND_CARD_KEYWORDS)
+            statuses[bonus_card] = max(0, int(statuses.get(bonus_card, 0))) + 1
+            if lines is not None:
+                lines.append(f"카토우 [그리스]: {bonus_card} 1 추가 획득 (20%)")
     return gained
 
 
@@ -3147,13 +3218,13 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
                          coin_count: int, clash_won: bool) -> None:
     statuses = ch.setdefault("statuses", {})
     def self_kw(keyword: str, amount: int = 1, cap: Optional[int] = None):
-        gained = add_keyword(ch, keyword, amount, cap)
+        gained = add_keyword(ch, keyword, amount, cap, lines=lines)
         if gained:
             lines.append(f"자신에게 {keyword} {gained} 부여")
         touched.add(uid)
     def target_kw(keyword: str, amount: int = 1):
         if target_ch is not None:
-            add_keyword(target_ch, keyword, amount)
+            add_keyword(target_ch, keyword, amount, lines=lines)
             for target_id, candidate in CHARACTERS.items():
                 if candidate is target_ch:
                     touched.add(target_id)
@@ -3271,7 +3342,7 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
     if name in ("츠루기리", "억새흘리기", "사쿠라센"):
         picks = random.sample(["송학", "억새", "청벚꽃"], 2)
         for pick in picks:
-            add_keyword(ch, pick)
+            add_keyword(ch, pick, lines=lines)
         lines.append(f"패 획득: {picks[0]} 1 / {picks[1]} 1")
         if name == "츠루기리":
             target_kw("침잠", 1)
@@ -3302,7 +3373,7 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
     if name == "코오쟌" and ch.get("weapon") == "요자쿠라":
         picks = random.sample(["송학", "억새", "청벚꽃"], 2)
         for pick in picks:
-            add_keyword(ch, pick)
+            add_keyword(ch, pick, lines=lines)
         lines.append(f"요자쿠라 [낱장]: {picks[0]} 1 / {picks[1]} 1 획득")
     if name == "네뷸라이징" and target_ch is not None:
         enemy_breath = max(0, int(target_ch.setdefault("statuses", {}).get("호흡", 0)))
@@ -3880,7 +3951,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             else:
                 who_ch, who_uid = (ch, uid) if found.get("support") else (None, None)
             if who_ch is not None:
-                add_keyword(who_ch, kw)
+                add_keyword(who_ch, kw, lines=lines)
                 touched.add(who_uid)
                 lines.append(f"{kw} 부여 성공 — {who_ch['name']}")
 
