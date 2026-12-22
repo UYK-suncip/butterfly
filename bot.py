@@ -2667,20 +2667,20 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
 
 
 def trigger_sinking_on_hit(target: dict, lines: list[str], label: str) -> None:
-    """침잠 피격 효과와 개화의 정신력 회복을 처리합니다."""
+    """침잠 수치의 절반만큼 피격 정신력을 감소시키고 개화 회복을 처리합니다."""
     stacks = max(0, int(target.setdefault("statuses", {}).get("침잠", 0)))
     if stacks <= 0:
         return
-    before = int(target.get("mentality", 0))
-    target["mentality"] = clamp_mentality(before - 1)
-    lines.append(f"{label}: 침잠 발동, 정신력 -{before - target['mentality']}")
+    mental_damage = stacks // 2
+    if mental_damage > 0:
+        before = int(target.get("mentality", 0))
+        target["mentality"] = clamp_mentality(before - mental_damage)
+        lines.append(f"{label}: 침잠 {stacks} 발동, 정신력 -{before - target['mentality']}")
     bloom = max(0, int(target.setdefault("statuses", {}).get("개화", 0)))
     if bloom:
         recovered = target["mentality"]
         target["mentality"] = clamp_mentality(recovered + bloom * 2)
         lines.append(f"개화: 정신력 +{target['mentality'] - recovered} (개화 {bloom})")
-
-
 def apply_flower_skill_effects(attacker: dict, defender: dict, skill: dict,
                                lines: list[str], label: str) -> None:
     """신규 꽃 계열 기술의 적중 시 효과."""
