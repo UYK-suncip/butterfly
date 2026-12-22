@@ -369,16 +369,16 @@ def parse_skill(text: str) -> dict:
     for tok in brackets:
         if not tok:
             continue
-        for stat_match in re.finditer(r"(?:자신의\\s*)?(체력|정신력)\\s*([+-]\\s*\\d+)", tok):
+        for stat_match in re.finditer(r"(?:자신의\s*)?(체력|정신력)\s*([+-]\s*\\d+)", tok):
             label, amount = stat_match.groups()
             stat_effects.append({
                 "stat": STAT_KEYS[label], "label": label,
                 "amount": int(amount.replace(" ", "")),
             })
-        received_match = re.search(r"(?:자신의\\s*)?받는\\s*피해량\\s*([+-]\\s*\\d+)", tok)
+        received_match = re.search(r"(?:자신의\s*)?받는\s*피해량\s*([+-]\s*\\d+)", tok)
         if received_match:
             defense["incoming_damage_reduction"] = -int(received_match.group(1).replace(" ", ""))
-        dealt_match = re.search(r"(?:자신의\\s*)?주는\\s*피해량\\s*([+-]\\s*\\d+)", tok)
+        dealt_match = re.search(r"(?:자신의\s*)?주는\s*피해량\s*([+-]\s*\\d+)", tok)
         if dealt_match:
             defense["outgoing_power_reduction"] = -int(dealt_match.group(1).replace(" ", ""))
         pm = PROP_RE.match(tok)
