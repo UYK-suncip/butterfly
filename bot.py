@@ -1161,7 +1161,8 @@ def vibration_application_label(target: dict, staggered: bool) -> str:
     if special:
         keyword = special[0]
         return f"{keyword} {int(statuses.get(keyword, 0))}"
-    return f"진동 {int(statuses.get('진동', 0))}"
+    vibration = int(statuses.get("진동", 0))
+    return f"진동 {vibration}" if vibration else "진동 폭발"
 
 
 def parse_member_ids(raw: str, allow_names: bool = False) -> list[str]:
@@ -3282,9 +3283,6 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
     if name == "코오쟌" and target_ch is not None:
         vibration = max(0, int(target_ch.setdefault("statuses", {}).get("진동", 0)))
         if vibration:
-            exploded, pull, staggered = explode_vibration(
-                {**target_ch, "statuses": dict(target_ch.get("statuses", {}))}
-            )
             # 코오쟌은 10 미만의 진동도 수동으로 폭발시킵니다.
             target_ch["statuses"].pop("진동", None)
             pull = (vibration // 4) * 5
