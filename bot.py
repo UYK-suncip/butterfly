@@ -1120,6 +1120,23 @@ def special_vibration_keywords(statuses: dict) -> list[str]:
     ]
 
 
+def explode_vibration(target: dict) -> tuple[int, int, bool]:
+    """일반 진동 10 이상 도달 시 1회 폭발시키고 흐트선 당김을 적용합니다."""
+    statuses = target.setdefault("statuses", {})
+    vibration = max(0, int(statuses.pop("진동", 0)))
+    if vibration < 10:
+        if vibration:
+            statuses["진동"] = vibration
+        return 0, 0, False
+    pull = (vibration // 4) * 5
+    if pull:
+        statuses["흐트선 당김"] = max(0, int(statuses.get("흐트선 당김", 0))) + pull
+    staggered = int(target.get("hp", 0)) <= flow_line_threshold(target)
+    if staggered:
+        mark_flow_line_stagger(target)
+    return vibration, pull, staggered
+
+
 def add_vibration(target: dict, amount: int = 1) -> bool:
     statuses = target.setdefault("statuses", {})
     amount = max(0, int(amount))
@@ -1130,13 +1147,9 @@ def add_vibration(target: dict, amount: int = 1) -> bool:
         keyword = special[0]
         statuses[keyword] = int(statuses.get(keyword, 0)) + amount
         return False
-    value = int(statuses.get("진동", 0)) + amount
-    if value >= 10:
-        statuses.pop("진동", None)
-        statuses["흐트러짐"] = 1
-        return True
-    statuses["진동"] = value
-    return False
+    statuses["진동"] = max(0, int(statuses.get("진동", 0))) + amount
+    _, _, staggered = explode_vibration(target)
+    return staggered
 
 
 def vibration_application_label(target: dict, staggered: bool) -> str:
@@ -2538,8 +2551,8 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
         new = min(cap, new)
     gained = new - old
     if keyword == "진동" and new >= 10:
-        statuses.pop("진동", None)
-        statuses["흐트러짐"] = 1
+        statuses[keyword] = new
+        explode_vibration(ch)
     elif new:
         statuses[keyword] = new
     else:
@@ -3269,10 +3282,16 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
     if name == "코오쟌" and target_ch is not None:
         vibration = max(0, int(target_ch.setdefault("statuses", {}).get("진동", 0)))
         if vibration:
+            exploded, pull, staggered = explode_vibration(
+                {**target_ch, "statuses": dict(target_ch.get("statuses", {}))}
+            )
+            # 코오쟌은 10 미만의 진동도 수동으로 폭발시킵니다.
             target_ch["statuses"].pop("진동", None)
             pull = (vibration // 4) * 5
             if pull:
-                add_keyword(target_ch, "흐트선 당김", pull)
+                target_ch["statuses"]["흐트선 당김"] = max(
+                    0, int(target_ch["statuses"].get("흐트선 당김", 0))
+                ) + pull
             staggered = target_ch.get("hp", 0) <= flow_line_threshold(target_ch)
             if staggered:
                 mark_flow_line_stagger(target_ch)
