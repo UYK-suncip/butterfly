@@ -2704,7 +2704,7 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
         chance = float(effect.get("chance", 100))
         keyword = str(effect.get("keyword", "")).strip()
         if keyword and chance_hit(chance):
-            add_keyword(defender, keyword)
+            add_keyword(defender, keyword, lines=lines)
             lines.append(f"{label}: {keyword} 부여 ({chance:g}%)")
     wax = int(attacker.setdefault("statuses", {}).get("밀랍 날개", 0))
     if wax:
