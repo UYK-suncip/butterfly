@@ -852,6 +852,12 @@ def clip(text: str, limit: int = 1024) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def is_server_admin(interaction: discord.Interaction) -> bool:
+    """관리자 전용 명령어의 실행 권한을 서버 측에서도 확인합니다."""
+    permissions = getattr(interaction.user, "guild_permissions", None)
+    return bool(interaction.guild and permissions and permissions.administrator)
+
+
 def can_manage(interaction: discord.Interaction, uid: str) -> bool:
     """본인 캐릭터이거나, 서버 관리 권한이 있는 사람만 조작 가능"""
     if str(interaction.user.id) == uid:
@@ -1366,6 +1372,7 @@ async def currency_autocomplete(interaction: discord.Interaction, current: str):
 
 
 @bot.tree.command(name="재화변경", description="캐릭터의 재화 보유량을 설정합니다. (관리용)")
+@app_commands.default_permissions(administrator=True)
 @app_commands.describe(currency="변경할 재화", amount="보유할 수량 (0이면 제거)", user="대상 사용자 (생략 시 본인)")
 @app_commands.autocomplete(currency=currency_autocomplete)
 async def change_currency(
@@ -1374,6 +1381,10 @@ async def change_currency(
     amount: app_commands.Range[int, 0, 100000000],
     user: Optional[discord.User] = None,
 ):
+    if not is_server_admin(interaction):
+        await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
+        return
+
     uid = str((user or interaction.user).id)
     ch = CHARACTERS.get(uid)
     if not ch:
@@ -2152,8 +2163,13 @@ class DeleteConfirmView(discord.ui.View):
 # ==================================
 
 @bot.tree.command(name="등록", description="사용자 ID로 캐릭터를 생성합니다. (체력 100 / 정신력 0)")
+@app_commands.default_permissions(administrator=True)
 @app_commands.describe(user="등록할 사용자 (멘션 또는 ID)", name="캐릭터 이름 (생략 시 디스코드 표시 이름)")
 async def register(interaction: discord.Interaction, user: discord.User, name: Optional[str] = None):
+    if not is_server_admin(interaction):
+        await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
+        return
+
     uid = str(user.id)
     if not can_manage(interaction, uid):
         await reply_error(interaction, "본인 캐릭터이거나 서버 관리 권한이 있어야 등록할 수 있습니다.")
@@ -2171,8 +2187,13 @@ async def register(interaction: discord.Interaction, user: discord.User, name: O
 
 
 @bot.tree.command(name="시공록", description="캐릭터 상태창을 띄웁니다. 변경 시 이 메시지가 자동으로 수정됩니다.")
+@app_commands.default_permissions(administrator=True)
 @app_commands.describe(user="대상 사용자 (생략 시 본인)")
 async def sheet(interaction: discord.Interaction, user: Optional[discord.User] = None):
+    if not is_server_admin(interaction):
+        await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
+        return
+
     uid = str((user or interaction.user).id)
     if uid not in CHARACTERS:
         await reply_error(interaction, "등록되지 않은 사용자입니다. `/등록` 을 먼저 해주세요.")
@@ -2188,8 +2209,13 @@ async def sheet(interaction: discord.Interaction, user: Optional[discord.User] =
 
 
 @bot.tree.command(name="캐릭터관리", description="장비(드롭다운) · 수치 · 스킬을 관리합니다.")
+@app_commands.default_permissions(administrator=True)
 @app_commands.describe(user="대상 사용자 (생략 시 본인)")
 async def manage(interaction: discord.Interaction, user: Optional[discord.User] = None):
+    if not is_server_admin(interaction):
+        await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
+        return
+
     uid = str((user or interaction.user).id)
     if uid not in CHARACTERS:
         await reply_error(interaction, "등록되지 않은 사용자입니다. `/등록` 을 먼저 해주세요.")
@@ -2204,8 +2230,13 @@ async def manage(interaction: discord.Interaction, user: Optional[discord.User] 
 
 
 @bot.tree.command(name="캐릭터삭제", description="캐릭터를 삭제합니다. (되돌릴 수 없음)")
+@app_commands.default_permissions(administrator=True)
 @app_commands.describe(user="삭제할 사용자 (생략 시 본인)")
 async def delete_character(interaction: discord.Interaction, user: Optional[discord.User] = None):
+    if not is_server_admin(interaction):
+        await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
+        return
+
     uid = str((user or interaction.user).id)
     if uid not in CHARACTERS:
         await reply_error(interaction, "등록되지 않은 사용자입니다.")
@@ -2251,12 +2282,17 @@ async def enemy_ids_autocomplete(interaction: discord.Interaction, current: str)
 # ==================================
 
 @bot.tree.command(name="전투시작", description="플레이어 팀과 테스트용 적 팀(플레이어 캐릭터 가능)으로 전투를 시작합니다.")
+@app_commands.default_permissions(administrator=True)
 @app_commands.describe(
     player_ids="플레이어 팀 ID 선택 (여러 명은 쉼표로 구분)",
     enemy_ids="적 팀 캐릭터 이름 선택 (여러 명은 쉼표로 구분)",
 )
 @app_commands.autocomplete(player_ids=player_ids_autocomplete, enemy_ids=enemy_ids_autocomplete)
 async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_ids: str):
+    if not is_server_admin(interaction):
+        await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
+        return
+
     key = str(interaction.guild_id or interaction.channel_id)
     if key in ACTIVE_BATTLES:
         await reply_error(interaction, "이미 진행 중인 전투가 있습니다.")
