@@ -207,7 +207,23 @@ def load_equipment() -> dict:
     except json.JSONDecodeError:
         print("equipment.json 형식 오류 - 기본 목록을 사용합니다.")
         return normalize_equipment_groups(copy.deepcopy(DEFAULT_EQUIPMENT))
-    return normalize_equipment_groups(data)
+    data = normalize_equipment_groups(data)
+    curse_artifacts = [
+        {
+            "name": "저주의 부적", "tier": "3급", "slot": "artifact",
+            "cost_modifier": -2,
+            "passives": [{"name": "저주", "description": "기존 아티팩트를 강제로 해제하고 장착. 매 턴 정신력 -2, 받는 피해 +1."}],
+        },
+        {
+            "name": "부적인형", "tier": "특급", "slot": "artifact",
+            "cost_modifier": 4,
+            "materials": [{"name": "저주의 부적", "amount": 3}],
+            "passives": [{"name": "저주 역설", "description": "저주 스킬 사용 시 해당 스킬의 수치 부호를 반대로 적용."}],
+        },
+    ]
+    known_artifacts = {str(entry.get("name", "")) for entry in data.get("artifacts", [])}
+    data["artifacts"].extend(entry for entry in curse_artifacts if entry["name"] not in known_artifacts)
+    return data
 
 
 def load_catalog(path: Path, default: dict, key: str) -> list:
@@ -352,6 +368,18 @@ def parse_skill(text: str) -> dict:
     for tok in brackets:
         if not tok:
             continue
+        for stat_match in re.finditer(r"(?:자신의\\s*)?(체력|정신력)\\s*([+-]\\s*\\d+)", tok):
+            label, amount = stat_match.groups()
+            stat_effects.append({
+                "stat": STAT_KEYS[label], "label": label,
+                "amount": int(amount.replace(" ", "")),
+            })
+        received_match = re.search(r"(?:자신의\\s*)?받는\\s*피해량\\s*([+-]\\s*\\d+)", tok)
+        if received_match:
+            defense["incoming_damage_reduction"] = -int(received_match.group(1).replace(" ", ""))
+        dealt_match = re.search(r"(?:자신의\\s*)?주는\\s*피해량\\s*([+-]\\s*\\d+)", tok)
+        if dealt_match:
+            defense["outgoing_power_reduction"] = -int(dealt_match.group(1).replace(" ", ""))
         pm = PROP_RE.match(tok)
         if pm:
             props += [x.strip() for x in pm.group(1).split("/") if x.strip() and x.strip() != "없음"]
@@ -406,6 +434,7 @@ def parse_skill(text: str) -> dict:
         "multiplier": multiplier, "keyword_defs": keyword_defs, "stat_effects": stat_effects,
         "no_clash": any(n in ("합 불가", "합 불가능", "상대의 합을 무시하고 발동") for n in notes) or ("상대 위력" in body and coins == 0),
         "notes": notes, "defense": defense, "support": support,
+        "curse": "저주" in notes,
         "unbreakable_coin": any(n.replace(" ", "") == "파괴불가코인" for n in notes), "weight": weight,
     }
 
@@ -593,6 +622,8 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     reduction += int(armor_entry.get("incoming_damage_reduction", 0))
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
     damage = max(0, int(final_power) - reduction - outgoing)
+    if defender.get("artifact") == "저주의 부적":
+        damage += 1
     damage += int(defender.setdefault("statuses", {}).get("예지안 과열", 0)) * 3
     damage += karma // 10
     damage += max(0, int(defender.setdefault("statuses", {}).get("진동-붕괴", 0))) // 4
@@ -752,6 +783,9 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     statuses = ch.setdefault("statuses", {})
     lines = []
     weapon_state = ch.setdefault("weapon_state", {})
+    if ch.get("artifact") == "저주의 부적":
+        ch["mentality"] = clamp_mentality(int(ch.get("mentality", 0)) - 2)
+        lines.append(f"저주의 부적: 매 턴 정신력 -2 → {ch['mentality']}")
     if ch.get("weapon") == "요자쿠라" and chance_hit(80):
         gained_card = random.choice(("송학", "억새", "청벚꽃"))
         add_keyword(ch, gained_card)
@@ -832,6 +866,16 @@ def load_skills() -> dict:
     except json.JSONDecodeError:
         print("skills.json 형식 오류 - 기본 목록을 사용합니다.")
         lines = DEFAULT_SKILLS["skills"]
+
+    curse_skills = [
+        "저주못: 4코인/코인값 +3 [성질:타격] [자신의 정신력 -5] [저주] [5] {3급}",
+        "저주세례: 6코인/코인값 +3 [성질:타격] [자신의 받는 피해량 +1, 자신의 주는 피해량 -1] [저주] [6] {2급}",
+        "저주폭주: 3코인/코인값 +9 [성질:타격] [자신의 체력 -5, 정신력 -5, 받는 피해량 +2] [저주] [8] {1급}",
+    ]
+    for curse_skill in curse_skills:
+        curse_name = curse_skill.split(":", 1)[0]
+        if not any(str(line).startswith(curse_name + ":") for line in lines):
+            lines.append(curse_skill)
 
     skills = {}
     for line in lines:
@@ -3159,6 +3203,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     other_team = enemy_team if uid in player_team else player_team
     living_enemy_uids_before = [enemy_uid for enemy_uid in other_team if not is_dead(CHARACTERS[enemy_uid])]
     found, special = prepare_effective_skill(base, ch, uid, own_team)
+    if found.get("curse") and ch.get("artifact") == "부적인형":
+        for effect in found.get("stat_effects", []):
+            effect["amount"] = -int(effect.get("amount", 0))
+        for kind in found.get("defense", {}):
+            found["defense"][kind] = -int(found["defense"][kind])
+        special["curse_reversed"] = True
     if has_equipped_gear(ch, "카두세우스") and found.get("coins"):
         state = ch.setdefault("weapon_state", {})
         if state.get("directive_marked_skill") == special["base_name"]:
@@ -3196,6 +3246,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     is_opponent = bool(target_uid and target_ch is not None and (target_uid in other_team or ch.get("weapon") == "혈겁마도-업(業)"))
     is_ally = bool(target_uid and target_uid in own_team and target_ch is not None)
     lines, touched = [], {uid}
+    if special.get("curse_reversed"):
+        lines.append("부적인형 [저주 역설]: 저주 스킬의 모든 효과 수치 부호 반전")
     if special.get("afterglow_bonus"):
         lines.append("잔향: 어검술 위력 +1")
     if special.get("lost_hp_power"):
@@ -3679,6 +3731,20 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             ch.setdefault("weapon_state", {})["directive_count"] = 0
     elif not skill_activates:
         final_total = 0
+
+    # 플레이어가 적을 처치하면 3% 확률로 저주의 부적을 획득하고 즉시 장착합니다.
+    if skill_activates and uid in player_team:
+        for defeated_uid in living_enemy_uids_before:
+            if is_dead(CHARACTERS[defeated_uid]) and chance_hit(3):
+                inventory = ch.setdefault("equipment_inventory", {})
+                inventory["저주의 부적"] = int(inventory.get("저주의 부적", 0)) + 1
+                discovered = ch.setdefault("crafted_recipes", [])
+                if "부적인형" not in discovered:
+                    discovered.append("부적인형")
+                previous_artifact = ch.get("artifact")
+                equip_character_item(ch, "artifact", "저주의 부적")
+                replaced = f"기존 {previous_artifact} 해제 후 " if previous_artifact and previous_artifact != "저주의 부적" else ""
+                lines.append(f"저주의 부적 드롭 (3%): {replaced}저주의 부적 자동 장착")
 
     embed = discord.Embed(title=f"{ch['name']} — {found['name']}",
         description=f"# 최종 위력 {final_total}" if found["coins"] or "합값으로 계산" in found["raw"] else "### 효과 발동",
