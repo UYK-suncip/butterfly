@@ -3332,7 +3332,7 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
             burn = 0
         if burn:
             target_kw("화상", burn)
-    if name == "대적출검세" and clash_won:
+    if name == "대적출검세" and clash_context is not None and not no_clash_action and clash_won:
         self_kw("제독검세(提督劍勢)", 1, 1)
     if name == "진전살적세":
         self_kw("호흡", 2)
