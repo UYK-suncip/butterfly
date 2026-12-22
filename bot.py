@@ -171,10 +171,14 @@ def save_characters() -> None:
 
 
 def classify_equipment_entry(entry: dict, fallback_group: str) -> str:
-    """장비의 기본 능력치를 기준으로 장착 슬롯을 판별합니다."""
+    """명시된 슬롯을 우선 보존하고, 구형 데이터는 능력치로 슬롯을 판별합니다."""
+    explicit_slot = str(entry.get("slot", "")).lower()
+    explicit_group = {"weapon": "weapons", "armor": "armors", "artifact": "artifacts"}.get(explicit_slot)
+    if explicit_group:
+        return explicit_group
     if "incoming_power_reduction" in entry or "받는 위력" in str(entry.get("effect", "")):
         return "armors"
-    if int(entry.get("slashing_power", 0)) != 0 or int(entry.get("other_power", 0)) != 0:
+    if any(int(entry.get(key, 0)) != 0 for key in ("slashing_power", "other_power", "magic_power")):
         return "weapons"
     if int(entry.get("cost_modifier", 0)) != 0 or "코스트" in str(entry.get("effect", "")):
         return "artifacts"
@@ -2244,13 +2248,22 @@ class ManageView(discord.ui.View):
             self.add_item(following)
             weapon_page_count = max(1, (len(load_equipment().get("weapons", [])) + 23) // 24)
             if weapon_page_count > 1:
-                weapon_button = discord.ui.Button(
-                    label=f"무기 목록 {weapon_page + 1}/{weapon_page_count}",
+                previous_weapon = discord.ui.Button(
+                    label=f"무기 ◀ {weapon_page + 1}/{weapon_page_count}",
                     style=discord.ButtonStyle.secondary,
-                    row=4,
+                    row=3,
+                    disabled=weapon_page <= 0,
                 )
-                weapon_button.callback = self.toggle_weapon_page
-                self.add_item(weapon_button)
+                following_weapon = discord.ui.Button(
+                    label=f"무기 {weapon_page + 1}/{weapon_page_count} ▶",
+                    style=discord.ButtonStyle.secondary,
+                    row=3,
+                    disabled=weapon_page >= weapon_page_count - 1,
+                )
+                previous_weapon.callback = self.previous_weapon_page
+                following_weapon.callback = self.next_weapon_page
+                self.add_item(previous_weapon)
+                self.add_item(following_weapon)
         elif page == PAGE_INV:
             self.add_item(ItemAddSelect(uid, row=0))
             self.add_item(ItemRemoveSelect(uid, row=1))
@@ -2332,12 +2345,17 @@ class ManageView(discord.ui.View):
             view=ManageView(self.uid, new_page, self.skill_page, self.weapon_page, self.status_page),
         )
 
-    async def toggle_weapon_page(self, interaction: discord.Interaction):
-        page_count = max(1, (len(load_equipment().get("weapons", [])) + 23) // 24)
-        next_page = (self.weapon_page + 1) % page_count
+    async def previous_weapon_page(self, interaction: discord.Interaction):
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid),
-            view=ManageView(self.uid, self.page, self.skill_page, next_page, self.status_page),
+            view=ManageView(self.uid, self.page, self.skill_page, max(0, self.weapon_page - 1), self.status_page),
+        )
+
+    async def next_weapon_page(self, interaction: discord.Interaction):
+        page_count = max(1, (len(load_equipment().get("weapons", [])) + 23) // 24)
+        await interaction.response.edit_message(
+            embed=build_sheet_embed(self.uid),
+            view=ManageView(self.uid, self.page, self.skill_page, min(page_count - 1, self.weapon_page + 1), self.status_page),
         )
 
     @discord.ui.button(label="수치 수정", style=discord.ButtonStyle.primary, row=4)
