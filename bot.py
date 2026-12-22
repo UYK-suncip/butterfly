@@ -127,6 +127,11 @@ def load_characters() -> dict:
             # 이전 버전(상태이상 문자열 목록) -> {키워드: 수치}
             if isinstance(ch.get("statuses"), list):
                 ch["statuses"] = {k: 1 for k in ch["statuses"]}
+            # 밀랍 양초는 수량이 없는 영구 보유 아이템입니다.
+            if int(ch.setdefault("items", {}).get("밀랍 양초", 0)) > 0:
+                ch["items"]["밀랍 양초"] = 1
+            else:
+                ch["items"].pop("밀랍 양초", None)
             ch.setdefault("max_cost", 10)
             ch.setdefault("max_hp", 100)
             ch["max_hp"] = max(1, int(ch["max_hp"]))
@@ -226,6 +231,16 @@ def load_catalog(path: Path, default: dict, key: str) -> list:
 
 def load_items() -> list:
     return load_catalog(ITEM_FILE, DEFAULT_ITEMS, "items")
+
+
+def item_is_non_stackable(name: str) -> bool:
+    entry = next((e for e in load_items() if str(e.get("name", "")) == name), None)
+    return bool(entry and entry.get("stackable") is False) or name == "밀랍 양초"
+
+
+def item_consumed_on_use(name: str) -> bool:
+    entry = next((e for e in load_items() if str(e.get("name", "")) == name), None)
+    return bool(entry.get("consume_on_use", True)) if entry else True
 
 
 def load_status_keywords() -> list:
@@ -864,7 +879,10 @@ def build_sheet_embed(uid: str) -> discord.Embed:
 
     embed.add_field(
         name="아이템",
-        value=clip("\n".join(f"• {k} ×{v}" for k, v in ch["items"].items()) or "없음"),
+        value=clip("\n".join(
+            f"• {k}" if item_is_non_stackable(k) else f"• {k} ×{v}"
+            for k, v in ch["items"].items() if int(v) > 0
+        ) or "없음"),
         inline=False,
     )
     embed.add_field(
@@ -1316,7 +1334,11 @@ async def craft(interaction: discord.Interaction, recipe: Optional[str] = None):
         description="소모 재료\n" + "\n".join(f"• {x}" for x in spent),
         color=discord.Color.green(),
     )
-    embed.add_field(name="보유 수량", value=str(inventory[entry["name"]]), inline=True)
+    embed.add_field(
+        name="보유 여부" if item_is_non_stackable(entry["name"]) else "보유 수량",
+        value="보유 중" if item_is_non_stackable(entry["name"]) else str(inventory[entry["name"]]),
+        inline=True,
+    )
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
@@ -1366,7 +1388,10 @@ async def item_use_autocomplete(interaction: discord.Interaction, current: str):
         return []
     usable = {e["name"] for e in load_items() if e.get("type") == "usable"}
     return [
-        app_commands.Choice(name=f"{name} ×{count}"[:100], value=name[:100])
+        app_commands.Choice(
+            name=(name if item_is_non_stackable(name) else f"{name} ×{count}")[:100],
+            value=name[:100],
+        )
         for name, count in ch.setdefault("items", {}).items()
         if name in usable and count > 0 and current.lower() in name.lower()
     ][:25]
@@ -1406,9 +1431,10 @@ async def use_item(interaction: discord.Interaction, item: str):
     grant = activation.get("grant", {})
     if grant.get("status"):
         add_keyword(ch, str(grant["status"]), int(grant.get("amount", 1)))
-    inventory[item] -= 1
-    if inventory[item] <= 0:
-        inventory.pop(item, None)
+    if item_consumed_on_use(item):
+        inventory[item] -= 1
+        if inventory[item] <= 0:
+            inventory.pop(item, None)
     save_characters()
     await refresh_sheet(uid)
     await interaction.response.send_message(
@@ -1505,7 +1531,10 @@ async def transfer_asset_autocomplete(interaction: discord.Interaction, current:
     else:
         return []
     return [
-        app_commands.Choice(name=f"{name} ×{int(count)}"[:100], value=name[:100])
+        app_commands.Choice(
+            name=(name if category == "아이템" and item_is_non_stackable(name) else f"{name} ×{int(count)}")[:100],
+            value=name[:100],
+        )
         for name, count in inventory.items()
         if name in valid_names and int(count) > 0 and current.lower() in name.lower()
     ][:25]
@@ -1554,6 +1583,13 @@ async def transfer_asset(interaction: discord.Interaction, recipient: discord.Me
         return
     sender_inventory = sender.setdefault(inventory_key, {})
     owned = int(sender_inventory.get(asset, 0))
+    if inventory_key == "items" and item_is_non_stackable(asset):
+        if amount != 1:
+            await reply_error(interaction, f"{asset}은(는) 개수를 지정할 수 없는 아이템입니다. 양도 수량은 1로만 설정할 수 있습니다.")
+            return
+        if int(receiver.setdefault(inventory_key, {}).get(asset, 0)) > 0:
+            await reply_error(interaction, f"받는 캐릭터가 이미 {asset}을(를) 보유하고 있습니다.")
+            return
     if owned < amount:
         await reply_error(interaction, f"보유 수량이 부족합니다. (보유 {owned} / 요청 {amount})")
         return
@@ -1561,7 +1597,7 @@ async def transfer_asset(interaction: discord.Interaction, recipient: discord.Me
     if sender_inventory[asset] <= 0:
         sender_inventory.pop(asset, None)
     receiver_inventory = receiver.setdefault(inventory_key, {})
-    receiver_inventory[asset] = int(receiver_inventory.get(asset, 0)) + amount
+    receiver_inventory[asset] = 1 if inventory_key == "items" and item_is_non_stackable(asset) else int(receiver_inventory.get(asset, 0)) + amount
     if inventory_key == "equipment_inventory" and int(sender_inventory.get(asset, 0)) <= 0:
         for slot in ("weapon", "armor", "artifact"):
             if sender.get(slot) == asset:
@@ -1570,7 +1606,7 @@ async def transfer_asset(interaction: discord.Interaction, recipient: discord.Me
     await refresh_sheet(sender_uid)
     await refresh_sheet(recipient_uid)
     await interaction.response.send_message(
-        f"**{sender['name']}** → **{receiver['name']}**\n{kind} **{asset}** ×{amount} 양도 완료.",
+        f"**{sender['name']}** → **{receiver['name']}**\n{kind} **{asset}**" + ("" if inventory_key == "items" and item_is_non_stackable(asset) else f" ×{amount}") + " 양도 완료.",
         ephemeral=True,
     )
 
@@ -1694,7 +1730,8 @@ class ItemAddSelect(discord.ui.Select):
             seen.add(name)
             desc = str(entry.get("desc", ""))
             if name in owned:
-                desc = f"보유 {owned[name]}개" + (f" · {desc}" if desc else "")
+                owned_text = "보유 중" if item_is_non_stackable(name) else f"보유 {owned[name]}개"
+                desc = owned_text + (f" · {desc}" if desc else "")
             options.append(
                 discord.SelectOption(label=name, value=name, description=(desc[:100] or None))
             )
@@ -1727,7 +1764,7 @@ class ItemRemoveSelect(discord.ui.Select):
                 min_values=1,
                 max_values=len(items),
                 options=[
-                    discord.SelectOption(label=f"{k} ×{v}"[:100], value=k[:100])
+                    discord.SelectOption(label=(k if item_is_non_stackable(k) else f"{k} ×{v}")[:100], value=k[:100])
                     for k, v in items
                 ],
                 row=row,
@@ -1760,10 +1797,11 @@ class ItemQtyModal(discord.ui.Modal):
         self.item = item
         self.page = page
         current = CHARACTERS[uid]["items"].get(item)
+        non_stackable = item_is_non_stackable(item)
         self.amount = discord.ui.TextInput(
-            label="수량 (0 이상의 정수, 0 = 제거)",
-            default=str(current) if current is not None else None,
-            placeholder="예: 3",
+            label="보유 여부 (1 = 보유, 0 = 제거)" if non_stackable else "수량 (0 이상의 정수, 0 = 제거)",
+            default=("1" if current is not None else "0") if non_stackable else (str(current) if current is not None else None),
+            placeholder="1 또는 0" if non_stackable else "예: 3",
             max_length=9,
         )
         self.add_item(self.amount)
@@ -1780,6 +1818,8 @@ class ItemQtyModal(discord.ui.Modal):
         items = CHARACTERS[self.uid]["items"]
         if amount == 0:
             items.pop(self.item, None)
+        elif item_is_non_stackable(self.item):
+            items[self.item] = 1
         else:
             items[self.item] = amount
         save_characters()
