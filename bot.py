@@ -2245,24 +2245,26 @@ class ManageView(discord.ui.View):
                 self.add_item(EquipSelect(uid, slot, row, weapon_page))
             self.add_item(SkillSelect(uid, row=3, page=skill_page))
             page_count = max(1, (len(load_skills()) + 24) // 25)
-            previous = discord.ui.Button(label="◀ 기술", style=discord.ButtonStyle.secondary, row=4, disabled=skill_page <= 0)
-            following = discord.ui.Button(label="기술 ▶", style=discord.ButtonStyle.secondary, row=4, disabled=skill_page >= page_count - 1)
-            previous.callback = self.previous_skill_page
+            following = discord.ui.Button(
+                label=f"기술 페이지 ▶ ({skill_page + 1}/{page_count})",
+                style=discord.ButtonStyle.secondary,
+                row=4,
+                disabled=page_count <= 1,
+            )
             following.callback = self.next_skill_page
-            self.add_item(previous)
             self.add_item(following)
             weapon_page_count = max(1, (len(load_equipment().get("weapons", [])) + 23) // 24)
             if weapon_page_count > 1:
                 previous_weapon = discord.ui.Button(
                     label=f"무기 ◀ {weapon_page + 1}/{weapon_page_count}",
                     style=discord.ButtonStyle.secondary,
-                    row=3,
+                    row=4,
                     disabled=weapon_page <= 0,
                 )
                 following_weapon = discord.ui.Button(
                     label=f"무기 {weapon_page + 1}/{weapon_page_count} ▶",
                     style=discord.ButtonStyle.secondary,
-                    row=3,
+                    row=4,
                     disabled=weapon_page >= weapon_page_count - 1,
                 )
                 previous_weapon.callback = self.previous_weapon_page
@@ -2322,9 +2324,10 @@ class ManageView(discord.ui.View):
 
     async def next_skill_page(self, interaction: discord.Interaction):
         page_count = max(1, (len(load_skills()) + 24) // 25)
+        next_page = (self.skill_page + 1) % page_count
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid),
-            view=ManageView(self.uid, self.page, min(page_count - 1, self.skill_page + 1), self.weapon_page, self.status_page),
+            view=ManageView(self.uid, self.page, next_page, self.weapon_page, self.status_page),
         )
 
     async def previous_status_page(self, interaction: discord.Interaction):
