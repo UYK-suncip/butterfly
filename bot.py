@@ -2030,7 +2030,7 @@ class StatusKeywordSelect(discord.ui.Select):
                 seen.add(name)
                 entries.append(entry)
         self.page_count = max(1, (len(entries) + 24) // 25)
-        self.page = max(0, min(int(page), self.page_count - 1))
+        self.page = max(0, int(page))
         page_entries = entries[self.page * 25:(self.page + 1) * 25]
         options = [
             discord.SelectOption(
@@ -2067,7 +2067,7 @@ class StatusRemoveSelect(discord.ui.Select):
         self.uid = uid
         statuses = list(CHARACTERS[uid]["statuses"].items())
         self.page_count = max(1, (len(statuses) + 24) // 25)
-        self.page = max(0, min(int(page), self.page_count - 1))
+        self.page = max(0, int(page))
         page_statuses = statuses[self.page * 25:(self.page + 1) * 25]
         if page_statuses:
             super().__init__(
