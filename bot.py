@@ -422,6 +422,11 @@ def parse_skill(text: str) -> dict:
         if pm:
             props += [x.strip() for x in pm.group(1).split("/") if x.strip() and x.strip() != "없음"]
             continue
+        # [베기], [타격], [마법], [불]처럼 성질 이름만 단독으로 적은 표기도 인식합니다.
+        # 기존 [성질:...] 형식과 동일한 props 데이터로 통합하되, 참격은 별도 성질로 보존합니다.
+        if tok in {"베기", "참격", "타격", "마법", "불", "전기", "물", "얼음"}:
+            props.append(tok)
+            continue
         rm = REQUIRE_RE.match(tok)
         if rm:
             requires.append(rm.group(1).strip())
@@ -2945,7 +2950,7 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
         lines.append("주먹도끼의 신: 주먹도끼 강화, 위력 +6")
     elif weapon == "진리의 마법 지팡이 (a.k.a 화력)" and "타격" in props:
         bonus = int(entry.get("other_power", 0))
-    elif "베기" in props:
+    elif "베기" in props or "참격" in props:
         bonus = int(entry.get("slashing_power", 0))
     elif "마법" in props:
         bonus = int(entry.get("magic_power", 0))
