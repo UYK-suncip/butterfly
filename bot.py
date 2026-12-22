@@ -228,7 +228,14 @@ def load_items() -> list:
 
 
 def load_status_keywords() -> list:
-    return load_catalog(STATUS_FILE, DEFAULT_STATUSES, "keywords")
+    entries = load_catalog(STATUS_FILE, DEFAULT_STATUSES, "keywords")
+    additions = {
+        "진동-붕괴": "4스택당 받는 피해 +1.",
+        "흐트선 당김": "수치 1당 흐트러짐선이 최대 체력의 1%만큼 위로 당겨진다.",
+    }
+    known = {str(entry.get("name", "")) for entry in entries}
+    entries.extend({"name": name, "desc": desc} for name, desc in additions.items() if name not in known)
+    return entries
 
 
 def load_currencies() -> list:
@@ -498,11 +505,40 @@ def roll_decisive_clash(attacker_mentality: int, defender_mentality: int, attack
                 rounds[-1]["tiebreak"] = "defend"
             return rounds, attack_sum > defend_sum
 
-def apply_damage(ch: dict, amount: int) -> int:
-    """피해를 적용하되 체력은 0 아래로 내려가지 않게 합니다. 실제 적용 피해량을 반환합니다."""
+def flow_line_threshold(ch: dict) -> float:
+    """기본 흐트러짐선 50%에 누적된 당김 수치를 반영합니다."""
+    maximum = max(1, int(ch.get("max_hp", 100)))
+    pull = max(0, int(ch.setdefault("statuses", {}).get("흐트선 당김", 0)))
+    return maximum * min(100, 50 + pull) / 100
+
+
+def mark_flow_line_stagger(ch: dict) -> bool:
+    """흐트러짐선 도달을 기록하고 해당 캐릭터의 남은 예약 행동을 취소합니다."""
+    state = ch.setdefault("weapon_state", {})
+    if state.get("flow_line_broken"):
+        return False
+    state["flow_line_broken"] = True
+    if state.get("turn_boundary_processing"):
+        state["staggered_next_turn"] = True
+    else:
+        state["staggered_this_turn"] = True
+    ch.setdefault("statuses", {})["흐트러짐"] = 1
+    for uid, candidate in CHARACTERS.items():
+        if candidate is ch:
+            for battle in ACTIVE_BATTLES.values():
+                battle.setdefault("queues", {})[uid] = []
+            state["flow_line_notice"] = True
+            break
+    return True
+
+
+def apply_damage(ch: dict, amount: int, can_stagger: bool = True) -> int:
+    """피해 적용. 화상 외 피해가 흐트러짐선을 넘으면 행동 불가를 발생시킵니다."""
     current_hp = max(0, int(ch.get("hp", 0)))
     damage = min(current_hp, max(0, int(amount)))
     ch["hp"] = current_hp - damage
+    if can_stagger and damage > 0 and ch["hp"] <= flow_line_threshold(ch):
+        mark_flow_line_stagger(ch)
     return damage
 
 
@@ -512,6 +548,8 @@ def apply_healing(ch: dict, amount: int) -> int:
     current = min(maximum, max(0, int(ch.get("hp", 0))))
     healed = min(maximum - current, max(0, int(amount)))
     ch["hp"] = current + healed
+    if ch["hp"] > flow_line_threshold(ch):
+        ch.setdefault("weapon_state", {}).pop("flow_line_broken", None)
     return healed
 
 
@@ -538,6 +576,7 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     damage = max(0, int(final_power) - reduction - outgoing)
     damage += int(defender.setdefault("statuses", {}).get("예지안 과열", 0)) * 3
     damage += karma // 10
+    damage += max(0, int(defender.setdefault("statuses", {}).get("진동-붕괴", 0))) // 4
     if attacker.get("weapon") == "샌즈뼈":
         damage += 1
     if defender.get("weapon") == "샌즈뼈":
@@ -617,6 +656,8 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         if effect["turns"] <= 0:
             defenses.remove(effect)
     lines = []
+    weapon_state = ch.setdefault("weapon_state", {})
+    weapon_state["turn_boundary_processing"] = True
     if ch.setdefault("weapon_state", {}).pop("turn_evasion_bonus", 0):
         lines.append("향우격적세: 다음 턴 회피 위력 보정 종료")
     armor = equipped_armor_entry(ch)
@@ -634,7 +675,7 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             continue
         if keyword == "화상":
             damage = max(0, stacks - burn_reduction)
-            actual = apply_damage(ch, damage)
+            actual = apply_damage(ch, damage, can_stagger=False)
             lines.append(f"화상 {stacks}스택: 체력 -{actual}")
         elif keyword == "공포":
             change = -3 * stacks
@@ -678,6 +719,10 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             loss = max(1, int(ch.get("max_hp", 100) * 0.02))
             actual = apply_damage(ch, loss)
             lines.append(f"갈망: 체력 -{actual}")
+    weapon_state["turn_boundary_processing"] = False
+    weapon_state["staggered_this_turn"] = False
+    if weapon_state.pop("flow_line_notice", False):
+        lines.append("흐트러짐선 도달: 다음 턴 행동 불가")
     return lines
 
 
@@ -2891,6 +2936,9 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
             self_kw("호흡", 4)
         if int(statuses.get("제독검세(提督劍勢)", 0)) > 0:
             self_kw("호흡", 3)
+    if name in ("비섬보", "무진검결", "비검잔위", "만검귀종"):
+        breath_gain = {"비섬보": 3, "무진검결": 6, "비검잔위": 4, "만검귀종": 5}[name]
+        self_kw("호흡", breath_gain)
     if name == "연대" and target_ch is not None:
         target_kw("화상", coin_count)
     if name == "테스트::오버브레이크":
@@ -2905,6 +2953,29 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
         for pick in picks:
             add_keyword(ch, pick)
         lines.append(f"패 획득: {picks[0]} 1 / {picks[1]} 1")
+        if name == "츠루기리":
+            target_kw("침잠", 1)
+            target_kw("진동-붕괴", 2)
+        elif name == "억새흘리기":
+            target_kw("침잠", 1)
+            target_kw("진동-붕괴", 3)
+        else:
+            target_kw("침잠", 2)
+            target_kw("진동-붕괴", 3)
+    if name == "코오쟌" and target_ch is not None:
+        vibration = max(0, int(target_ch.setdefault("statuses", {}).get("진동", 0)))
+        if vibration:
+            target_ch["statuses"].pop("진동", None)
+            pull = (vibration // 4) * 5
+            if pull:
+                add_keyword(target_ch, "흐트선 당김", pull)
+            staggered = target_ch.get("hp", 0) <= flow_line_threshold(target_ch)
+            if staggered:
+                mark_flow_line_stagger(target_ch)
+            lines.append(
+                f"진동 폭발: 진동 {vibration} 소모, 흐트선 {pull}% 당김"
+                + (" / 흐트러짐선 도달" if staggered else "")
+            )
     if name == "코오쟌" and ch.get("weapon") == "요자쿠라":
         picks = random.sample(["송학", "억새", "청벚꽃"], 2)
         for pick in picks:
@@ -2934,8 +3005,10 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
 
 async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_context: Optional[dict] = None, progress_callback=None) -> tuple[discord.Embed, set[str]]:
     ch = CHARACTERS[uid]
-    if int(ch.setdefault("statuses", {}).get("흐트러짐", 0)) > 0:
-        return discord.Embed(title=f"{ch['name']} — 행동 불가", description="흐트러짐 상태로 행동을 건너뜁니다.", color=discord.Color.dark_grey()), {uid}
+    if (int(ch.setdefault("statuses", {}).get("흐트러짐", 0)) > 0
+            or ch.setdefault("weapon_state", {}).get("staggered_this_turn")
+            or ch.setdefault("weapon_state", {}).get("staggered_next_turn")):
+        return discord.Embed(title=f"{ch['name']} — 행동 불가", description="흐트러짐선 도달 또는 흐트러짐 상태로 행동을 건너뜁니다.", color=discord.Color.dark_grey()), {uid}
     team = battle["players"] if uid in battle["players"] else battle["enemies"]
     if ch.get("weapon") == "레볼루시옹(Révolution)":
         dead_allies = sum(1 for ally_uid in team if ally_uid != uid and is_dead(CHARACTERS[ally_uid]))
@@ -3503,6 +3576,10 @@ async def progress_turn(interaction: discord.Interaction):
 
     queues = battle["queues"]
     players, enemies = battle["players"], battle["enemies"]
+    for participant_uid in players + enemies:
+        state = CHARACTERS[participant_uid].setdefault("weapon_state", {})
+        if state.pop("staggered_next_turn", False):
+            state["staggered_this_turn"] = True
     if not any(queues.values()):
         await reply_error(interaction, "예약된 스킬이 없습니다. `/스킬사용`으로 먼저 예약하세요.")
         return
@@ -3593,6 +3670,16 @@ async def progress_turn(interaction: discord.Interaction):
 
     for uid, action, clash_holder in actions:
         if is_dead(CHARACTERS[uid]):
+            continue
+        action_state = CHARACTERS[uid].setdefault("weapon_state", {})
+        if action_state.get("staggered_this_turn") or action_state.get("staggered_next_turn"):
+            skipped = discord.Embed(
+                title=f"{CHARACTERS[uid]['name']} — 행동 불가",
+                description="흐트러짐선에 도달하여 예약된 스킬이 취소되었습니다.",
+                color=discord.Color.dark_grey(),
+            )
+            output.append(skipped)
+            await add_progress(f"**{skipped.title}**\n{skipped.description}")
             continue
 
         if clash_holder and clash_holder.get("_pair_state"):
