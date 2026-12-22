@@ -1113,8 +1113,23 @@ def battle_team_for(ch: dict) -> list[str]:
     return []
 
 
+def special_vibration_keywords(statuses: dict) -> list[str]:
+    return [
+        keyword for keyword, value in statuses.items()
+        if str(keyword).startswith("진동-") and int(value) > 0
+    ]
+
+
 def add_vibration(target: dict, amount: int = 1) -> bool:
     statuses = target.setdefault("statuses", {})
+    amount = max(0, int(amount))
+    if amount <= 0:
+        return False
+    special = special_vibration_keywords(statuses)
+    if special:
+        keyword = special[0]
+        statuses[keyword] = int(statuses.get(keyword, 0)) + amount
+        return False
     value = int(statuses.get("진동", 0)) + amount
     if value >= 10:
         statuses.pop("진동", None)
@@ -2493,6 +2508,16 @@ def has_named_gear(ch: dict, *names: str) -> bool:
 
 def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = None) -> int:
     statuses = ch.setdefault("statuses", {})
+    amount = max(0, int(amount))
+    if keyword == "진동":
+        special = special_vibration_keywords(statuses)
+        if special:
+            keyword = special[0]
+    elif str(keyword).startswith("진동-"):
+        for existing in special_vibration_keywords(statuses):
+            if existing != keyword:
+                statuses.pop(existing, None)
+        statuses.pop("진동", None)
     old = max(0, int(statuses.get(keyword, 0)))
     new = old + max(0, int(amount))
     if cap is not None:
@@ -3432,6 +3457,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             else:
                 lines.append("예지안 회피 실패")
         if clash_won:
+            previous_mentality = int(ch.get("mentality", 0))
+            ch["mentality"] = clamp_mentality(previous_mentality + 7)
+            recovered = ch["mentality"] - previous_mentality
+            lines.append(f"합 승리: 정신력 +{recovered} → {ch['mentality']}")
             if clash_rounds and ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)":
                 gained_breath = add_keyword(ch, "호흡", 2)
                 lines.append(f"생체 호흡: 합 승리로 호흡 +{gained_breath}")
@@ -3442,6 +3471,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 ch["hp"] = min(int(ch.get("max_hp", 100)), int(ch.get("hp", 0)) + 3)
                 lines.append("낫과 망치: 체력 +3")
         if not clash_won and target_ch is not None:
+            previous_mentality = int(target_ch.get("mentality", 0))
+            target_ch["mentality"] = clamp_mentality(previous_mentality + 7)
+            recovered = target_ch["mentality"] - previous_mentality
+            lines.append(f"방어 합 승리: {target_ch['name']} 정신력 +{recovered} → {target_ch['mentality']}")
             if clash_rounds and target_ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)":
                 gained_breath = add_keyword(target_ch, "호흡", 2)
                 lines.append(f"생체 호흡: 방어 합 승리로 호흡 +{gained_breath}")
