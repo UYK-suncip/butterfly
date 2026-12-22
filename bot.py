@@ -3828,6 +3828,13 @@ async def progress_turn(interaction: discord.Interaction):
 
         if clash_context is not None and not clash_context["won"]:
             losing_skill = load_skills().get(action["skill"], {})
+            # 육참이 첫 번째(플레이어 측) 행동으로 합에서 패배했다면,
+            # 상대의 스킬이 먼저 해결된 뒤 골단을 발동하도록 보류합니다.
+            if (action["skill"] == "육참" and clash_holder
+                    and clash_holder.get("_pair_state")
+                    and uid == clash_holder.get("player_uid")):
+                clash_holder["deferred_godan"] = (uid, action, clash_context)
+                continue
             # 육참은 합 패배 시 골단으로 이어지고, 파괴불가코인은 패배해도 효과가 발동합니다.
             if action["skill"] != "육참" and not losing_skill.get("unbreakable_coin", False):
                 followup, followup_changed = resolve_maehwa_followup(uid, target_uid, battle)
@@ -3855,6 +3862,31 @@ async def progress_turn(interaction: discord.Interaction):
             if field.name == "처리 결과":
                 result_lines.append(field.value)
         await add_progress("\n".join(result_lines))
+
+        # 상대 스킬의 처리가 끝난 직후, 보류했던 육참의 골단을 발동합니다.
+        deferred_godan = (
+            clash_holder.get("deferred_godan")
+            if clash_holder and clash_holder.get("_pair_state")
+            and uid == clash_holder.get("enemy_uid")
+            else None
+        )
+        if deferred_godan:
+            godan_uid, godan_action, godan_context = deferred_godan
+            clash_holder.pop("deferred_godan", None)
+            if not is_dead(CHARACTERS[godan_uid]):
+                godan_embed, godan_changed = await resolve_reserved_skill(
+                    godan_uid, godan_action, battle, godan_context,
+                    progress_callback=skill_progress,
+                )
+                touched.update(godan_changed)
+                output.append(godan_embed)
+                godan_lines = [f"**{godan_embed.title}**"]
+                if godan_embed.description:
+                    godan_lines.append(godan_embed.description)
+                for field in godan_embed.fields:
+                    if field.name == "처리 결과":
+                        godan_lines.append(field.value)
+                await add_progress("\n".join(godan_lines))
 
         followup, followup_changed = resolve_maehwa_followup(uid, target_uid, battle)
         if followup:
