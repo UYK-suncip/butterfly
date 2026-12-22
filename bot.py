@@ -464,7 +464,7 @@ def parse_skill(text: str) -> dict:
         "no_clash": any(n in ("합 불가", "합 불가능", "상대의 합을 무시하고 발동") for n in notes) or ("상대 위력" in body and coins == 0),
         "notes": notes, "defense": defense, "support": support,
         "curse": "저주" in notes,
-        "test_keyword": name.startswith(("테스트::", "테스트:")),
+        "test_keyword": name in ("테스트::마이크로", "테스트:오버클럭", "테스트::최종 버전"),
         "unbreakable_coin": any(n.replace(" ", "") == "파괴불가코인" for n in notes), "weight": weight,
     }
 
@@ -682,7 +682,7 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
     """아티팩트 피해 보정과 호흡/확정 크리티컬을 적용합니다."""
     damage = calculate_damage(final_power, attacker, defender, skill)
     if damage > 0 and skill.get("test_keyword") and int(defender.setdefault("statuses", {}).get("마이크로칩", 0)) > 0:
-        chip_bonus = 2 if equipped_weapon_has_keyword(attacker, "테스트") else 1
+        chip_bonus = 2 if equipped_weapon_has_keyword(attacker, "테스트") and weapon_effects_enabled(attacker) else 1
         damage += chip_bonus
         lines.append(f"마이크로칩: 테스트 공격 추가 피해 +{chip_bonus}")
     if damage > 0 and skill.get("test_keyword") and attacker.get("weapon") == "테스트::추상" and weapon_effects_enabled(attacker):
@@ -2775,8 +2775,6 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
     weapon = ch.get("weapon")
     entry = equipped_weapon_entry(ch)
     props = skill.get("props", [])
-    if not weapon_effects_enabled(ch):
-        return 0
     if weapon == "주먹도끼" and (
             has_equipped_gear(ch, "주먹도끼 목걸이")
             or int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) > 0
