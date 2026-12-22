@@ -1137,19 +1137,20 @@ def explode_vibration(target: dict) -> tuple[int, int, bool]:
     return vibration, pull, staggered
 
 
-def add_vibration(target: dict, amount: int = 1) -> bool:
+def add_vibration(target: dict, amount: int = 1, explode_on_threshold: bool = False) -> tuple[int, int, bool]:
     statuses = target.setdefault("statuses", {})
     amount = max(0, int(amount))
     if amount <= 0:
-        return False
+        return 0, 0, False
     special = special_vibration_keywords(statuses)
     if special:
         keyword = special[0]
         statuses[keyword] = int(statuses.get(keyword, 0)) + amount
-        return False
+        return 0, 0, False
     statuses["진동"] = max(0, int(statuses.get("진동", 0))) + amount
-    _, _, staggered = explode_vibration(target)
-    return staggered
+    if explode_on_threshold:
+        return explode_vibration(target)
+    return 0, 0, False
 
 
 def vibration_application_label(target: dict, staggered: bool) -> str:
@@ -2551,10 +2552,7 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
     if cap is not None:
         new = min(cap, new)
     gained = new - old
-    if keyword == "진동" and new >= 10:
-        statuses[keyword] = new
-        explode_vibration(ch)
-    elif new:
+    if new:
         statuses[keyword] = new
     else:
         statuses.pop(keyword, None)
@@ -3429,13 +3427,21 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if removed_by_attacker and ch.get("weapon") in ("망치", "레볼루시옹(Révolution)"):
             chance = 30 if ch.get("weapon") == "망치" else 40
             if chance_hit(chance):
-                converted = add_vibration(target_ch, 1)
-                lines.append(f"{'진동' if chance == 30 else '낫과 망치'}: {target_ch['name']}에게 {vibration_application_label(target_ch, converted)} 부여 ({chance}%)")
+                exploded, pull, staggered = add_vibration(
+                    target_ch, 1, explode_on_threshold=ch.get("weapon") == "레볼루시옹(Révolution)"
+                )
+                state = (f"진동 폭발: {exploded} 소모, 흐트선 {pull}% 당김"
+                         if exploded else vibration_application_label(target_ch, staggered))
+                lines.append(f"{'진동' if chance == 30 else '낫과 망치'}: {target_ch['name']}에게 {state} 부여 ({chance}%)")
         if removed_by_defender and target_ch.get("weapon") in ("망치", "레볼루시옹(Révolution)"):
             chance = 30 if target_ch.get("weapon") == "망치" else 40
             if chance_hit(chance):
-                converted = add_vibration(ch, 1)
-                lines.append(f"{'진동' if chance == 30 else '낫과 망치'}: {ch['name']}에게 {vibration_application_label(ch, converted)} 부여 ({chance}%)")
+                exploded, pull, staggered = add_vibration(
+                    ch, 1, explode_on_threshold=target_ch.get("weapon") == "레볼루시옹(Révolution)"
+                )
+                state = (f"진동 폭발: {exploded} 소모, 흐트선 {pull}% 당김"
+                         if exploded else vibration_application_label(ch, staggered))
+                lines.append(f"{'진동' if chance == 30 else '낫과 망치'}: {ch['name']}에게 {state} 부여 ({chance}%)")
         if removed_total and ch.get("weapon") == "르 베제 드 모르":
             actual = apply_damage(target_ch, 2 * removed_total)
             lines.append(f"악독: 합 중 코인 {removed_total}개 제거로 피해 {actual}")
@@ -3457,16 +3463,22 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if removed_by_attacker and ch.get("weapon") in ("망치", "레볼루시옹(Révolution)"):
             chance = 30 if ch.get("weapon") == "망치" else 40
             if chance_hit(chance):
-                converted = add_vibration(target_ch, 1)
+                exploded, pull, staggered = add_vibration(
+                    target_ch, 1, explode_on_threshold=ch.get("weapon") == "레볼루시옹(Révolution)"
+                )
                 label = "진동" if chance == 30 else "낫과 망치"
-                state = vibration_application_label(target_ch, converted)
+                state = (f"진동 폭발: {exploded} 소모, 흐트선 {pull}% 당김"
+                         if exploded else vibration_application_label(target_ch, staggered))
                 lines.append(f"{label}: {target_ch['name']}에게 {state} 부여 ({chance}%)")
         if removed_by_defender and target_ch.get("weapon") in ("망치", "레볼루시옹(Révolution)"):
             chance = 30 if target_ch.get("weapon") == "망치" else 40
             if chance_hit(chance):
-                converted = add_vibration(ch, 1)
+                exploded, pull, staggered = add_vibration(
+                    ch, 1, explode_on_threshold=target_ch.get("weapon") == "레볼루시옹(Révolution)"
+                )
                 label = "진동" if chance == 30 else "낫과 망치"
-                state = vibration_application_label(ch, converted)
+                state = (f"진동 폭발: {exploded} 소모, 흐트선 {pull}% 당김"
+                         if exploded else vibration_application_label(ch, staggered))
                 lines.append(f"{label}: {ch['name']}에게 {state} 부여 ({chance}%)")
         if removed_total and ch.get("weapon") == "르 베제 드 모르":
             actual = apply_damage(target_ch, 2 * removed_total)
