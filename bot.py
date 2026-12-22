@@ -100,6 +100,7 @@ def load_characters() -> dict:
         # 이전 버전(스킬 전체를 저장) -> 스킬 이름 목록으로 변환
         for ch in data.values():
             ch.setdefault("max_cost", 10)
+            ch.setdefault("clash_settings", {})
             ch["mentality"] = clamp_mentality(ch.get("mentality", 0))
             previous_skills = [s["name"] if isinstance(s, dict) else s for s in ch.get("skills", [])]
             previous_skills = ["Furioso-Replica" if n == "푸리오소-레플리카" else n for n in previous_skills]
@@ -266,6 +267,7 @@ def new_character(name: str) -> dict:
         "artifact": None,
         "items": {},     # 아이템 이름 -> 개수
         "statuses": {},  # 키워드 -> 수치
+        "clash_settings": {},  # 합 주사위 개수/코인 위력/합 위력 보정
         "skills": [],
         "sheet": None,   # 시공록 메시지 위치 {"channel_id", "message_id"}
     }
@@ -3566,6 +3568,61 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         embed.add_field(name="추가 조건", value=clip("\n".join(f"• {n}" for n in found["notes"])), inline=False)
     return embed, touched
 
+
+@bot.tree.command(name="합조정", description="캐릭터의 합 주사위 개수와 위력을 조정합니다.")
+@app_commands.describe(
+    user="조정할 캐릭터",
+    coins="합 코인 개수 (기본 6)",
+    coin_value="합 코인 하나의 위력 (기본 1)",
+    power_bonus="합 최종 위력에 더할 보정값 (기본 0)",
+    reset="기존 조정값 초기화",
+)
+async def adjust_clash(
+    interaction: discord.Interaction,
+    user: discord.User,
+    coins: Optional[app_commands.Range[int, 1, 100]] = None,
+    coin_value: Optional[app_commands.Range[int, 0, 1000]] = None,
+    power_bonus: Optional[app_commands.Range[int, -1000, 1000]] = None,
+    reset: bool = False,
+):
+    uid = str(user.id)
+    ch = CHARACTERS.get(uid)
+    if not ch:
+        await reply_error(interaction, "등록되지 않은 캐릭터입니다.")
+        return
+    if not can_manage(interaction, uid):
+        await reply_error(interaction, "본인 캐릭터이거나 서버 관리 권한이 있어야 합니다.")
+        return
+    if reset:
+        ch["clash_settings"] = {}
+        save_characters()
+        await refresh_sheet(uid)
+        await interaction.response.send_message(
+            "합 조정값을 초기화했습니다. (기본 6코인 / 코인 위력 1 / 합 위력 보정 0)",
+            ephemeral=True,
+        )
+        return
+    if coins is None and coin_value is None and power_bonus is None:
+        await reply_error(interaction, "변경할 값을 하나 이상 입력하거나 reset을 사용하세요.")
+        return
+    settings = ch.setdefault("clash_settings", {})
+    if coins is not None:
+        settings["coins"] = int(coins)
+    if coin_value is not None:
+        settings["coin_value"] = int(coin_value)
+    if power_bonus is not None:
+        settings["power_bonus"] = int(power_bonus)
+    save_characters()
+    await refresh_sheet(uid)
+    await interaction.response.send_message(
+        "합 설정 변경 완료\n"
+        + "코인 개수: " + str(settings.get("coins", 6)) + "\n"
+        + "코인 위력: " + str(settings.get("coin_value", 1)) + "\n"
+        + "합 위력 보정: " + format(settings.get("power_bonus", 0), "+d"),
+        ephemeral=True,
+    )
+
+
 @bot.tree.command(name="턴진행", description="양 팀의 예약 스킬을 순서대로 합쳐 처리합니다.")
 async def progress_turn(interaction: discord.Interaction):
     key = str(interaction.guild_id or interaction.channel_id)
@@ -3692,8 +3749,8 @@ async def progress_turn(interaction: discord.Interaction):
                     e_skill = load_skills()[clash_holder["enemy_action"]["skill"]]
                     p_found, _ = prepare_effective_skill(p_skill, CHARACTERS[p_uid], p_uid, set(players))
                     e_found, _ = prepare_effective_skill(e_skill, CHARACTERS[e_uid], e_uid, set(enemies))
-                    p_mod = clash_modifier(CHARACTERS[p_uid], True, p_found)
-                    e_mod = clash_modifier(CHARACTERS[e_uid], True, e_found)
+                    p_mod = clash_modifier(CHARACTERS[p_uid], True, p_found) + int(CHARACTERS[p_uid].get("clash_settings", {}).get("power_bonus", 0))
+                    e_mod = clash_modifier(CHARACTERS[e_uid], True, e_found) + int(CHARACTERS[e_uid].get("clash_settings", {}).get("power_bonus", 0))
                     p_force_zero = (
                         p_found.get("base_name") == "육참"
                         and int(CHARACTERS[p_uid].get("statuses", {}).get("원한", 0)) > 0
@@ -3712,11 +3769,17 @@ async def progress_turn(interaction: discord.Interaction):
                         # 주사위는 한 쌍씩 실제로 굴리고, 굴린 직후 진행창에 공개합니다.
                         p_rolls, e_rolls = [], []
                         round_number = len(clash_rounds) + 1
-                        for die_index in range(6):
-                            p_die = 1 if random.random() < p_rate / 100 else 0
-                            e_die = 1 if random.random() < e_rate / 100 else 0
-                            p_rolls.append(p_die)
-                            e_rolls.append(e_die)
+                        p_clash_settings = CHARACTERS[p_uid].get("clash_settings", {})
+                        e_clash_settings = CHARACTERS[e_uid].get("clash_settings", {})
+                        p_coin_count = max(1, min(100, int(p_clash_settings.get("coins", 6))))
+                        e_coin_count = max(1, min(100, int(e_clash_settings.get("coins", 6))))
+                        p_coin_value = max(0, min(1000, int(p_clash_settings.get("coin_value", 1))))
+                        e_coin_value = max(0, min(1000, int(e_clash_settings.get("coin_value", 1))))
+                        for die_index in range(max(p_coin_count, e_coin_count)):
+                            if die_index < p_coin_count:
+                                p_rolls.append(p_coin_value if random.random() < p_rate / 100 else 0)
+                            if die_index < e_coin_count:
+                                e_rolls.append(e_coin_value if random.random() < e_rate / 100 else 0)
 
                         removed_p = removed_e = 0
                         if p_reduces_enemy:
