@@ -1631,6 +1631,7 @@ async def transfer_asset(interaction: discord.Interaction, recipient: discord.Me
 
 PAGE_GEAR = 0   # 장비 · 스킬
 PAGE_INV = 1    # 아이템 · 상태이상
+PAGE_CLASH = 2  # 합 설정
 
 
 class EquipSelect(discord.ui.Select):
@@ -2054,22 +2055,25 @@ class ManageView(discord.ui.View):
                 )
                 weapon_button.callback = self.toggle_weapon_page
                 self.add_item(weapon_button)
-        else:
+        elif page == PAGE_INV:
             self.add_item(ItemAddSelect(uid, row=0))
             self.add_item(ItemRemoveSelect(uid, row=1))
             self.add_item(StatusKeywordSelect(uid, row=2))
             self.add_item(StatusRemoveSelect(uid, row=3))
 
-        toggle = discord.ui.Button(
-            label="아이템 · 상태이상 ▶" if page == PAGE_GEAR else "◀ 장비 · 스킬",
-            style=discord.ButtonStyle.secondary,
-            row=4,
-        )
+        if page == PAGE_CLASH:
+            clash_button = discord.ui.Button(label="합 설정 수정", style=discord.ButtonStyle.primary, row=4)
+            clash_button.callback = self.edit_clash_settings
+            self.add_item(clash_button)
+
+        toggle_label = {
+            PAGE_GEAR: "아이템 · 상태이상 ▶",
+            PAGE_INV: "합 설정 ▶",
+            PAGE_CLASH: "◀ 아이템 · 상태이상",
+        }[page]
+        toggle = discord.ui.Button(label=toggle_label, style=discord.ButtonStyle.secondary, row=4)
         toggle.callback = self.toggle_page
         self.add_item(toggle)
-        clash_button = discord.ui.Button(label="합 설정", style=discord.ButtonStyle.primary, row=4)
-        clash_button.callback = self.edit_clash_settings
-        self.add_item(clash_button)
 
     async def edit_clash_settings(self, interaction: discord.Interaction):
         await interaction.response.send_modal(ClashSettingsModal(self.uid, self.page))
@@ -2094,7 +2098,11 @@ class ManageView(discord.ui.View):
         )
 
     async def toggle_page(self, interaction: discord.Interaction):
-        new_page = PAGE_INV if self.page == PAGE_GEAR else PAGE_GEAR
+        new_page = {
+            PAGE_GEAR: PAGE_INV,
+            PAGE_INV: PAGE_CLASH,
+            PAGE_CLASH: PAGE_INV,
+        }[self.page]
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid), view=ManageView(self.uid, new_page, self.skill_page, self.weapon_page)
         )
