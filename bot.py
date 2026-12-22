@@ -722,7 +722,7 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
     weapon_state["turn_boundary_processing"] = False
     weapon_state["staggered_this_turn"] = False
     if weapon_state.pop("flow_line_notice", False):
-        lines.append("흐트러짐선 도달: 다음 턴 행동 불가")
+        lines.append("흐트러짐선 도달: 행동 불가 및 예약 스킬 취소 처리")
     return lines
 
 
