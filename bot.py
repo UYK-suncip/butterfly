@@ -2450,6 +2450,9 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
             add_keyword(ch, "탄환", 16)
             add_keyword(ch, "로직 아틀리에제 고속분쇄탄", 1)
             start_effects[uid].append("로직 아틀리에제 소총: 탄환 16, 고속분쇄탄 1 획득")
+        elif ch.get("weapon") == "진리의 마법 지팡이 (a.k.a 화력)":
+            add_keyword(ch, "탄환", 3)
+            start_effects[uid].append("진리의 마법 지팡이: 탄환 3 획득")
         start_effects[uid].extend(apply_turn_start_effects(uid))
     costs = {}
     for uid in players + enemies:
@@ -2781,6 +2784,8 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
     ):
         bonus = 6
         lines.append("주먹도끼의 신: 주먹도끼 강화, 위력 +6")
+    elif weapon == "진리의 마법 지팡이 (a.k.a 화력)" and "타격" in props:
+        bonus = int(entry.get("other_power", 0))
     elif "베기" in props:
         bonus = int(entry.get("slashing_power", 0))
     elif "마법" in props:
@@ -2832,6 +2837,9 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         return
     weapon = attacker.get("weapon")
     statuses = defender.setdefault("statuses", {})
+    if weapon == "진리의 마법 지팡이 (a.k.a 화력)" and "마법" in skill.get("props", []) and "불" in skill.get("props", []):
+        add_keyword(defender, "화상", 2)
+        lines.append("화력: 마법/불 성질 적중 — 화상 2 부여")
     if weapon == "흐드러진 동백꽃":
         add_keyword(defender, "침잠", 1)
         add_keyword(attacker, "개화", 1)
@@ -2890,8 +2898,12 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     name = base["name"]
     if ch.get("weapon") == "로직 아틀리에제 소총" and "베기" in skill.get("props", []):
         skill["props"] = [prop for prop in skill["props"] if prop != "베기"]
-        skill["props"] = list(dict.fromkeys(skill["props"] + ["마법", "불"]))
+        skill["props"] = list(dict.fromkeys(skill["props"] + ["마법"]))
         special["rifle_conversion"] = True
+    if ch.get("weapon") == "진리의 마법 지팡이 (a.k.a 화력)" and "베기" in skill.get("props", []):
+        skill["props"] = [prop for prop in skill["props"] if prop != "베기"]
+        skill["props"] = list(dict.fromkeys(skill["props"] + ["마법", "불"]))
+        special["fire_conversion"] = True
     if name == "찰나의 꽃바람":
         blossom = int(ch.setdefault("statuses", {}).get("개화", 0))
         if blossom >= 5:
@@ -3043,6 +3055,8 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         )
     base_name = skill.get("base_name", skill.get("name", ""))
     modifier += int(skill.get("clash_modifier_bonus", 0))
+    if ch.get("weapon") == "진리의 마법 지팡이 (a.k.a 화력)" and "마법" in skill.get("props", []):
+        modifier += 2
     if is_attacker and base_name in SWORDSMANSHIP_SKILLS and ch.get("artifact") == "검영참":
         modifier += 1
     if "베기" in skill.get("props", []) and int(statuses.get("제독검세(提督劍勢)", 0)) > 0:
