@@ -218,7 +218,7 @@ def load_equipment() -> dict:
             "name": "부적인형", "tier": "특급", "slot": "artifact",
             "cost_modifier": 4,
             "materials": [{"name": "저주의 부적", "amount": 3}],
-            "passives": [{"name": "저주 역설", "description": "저주 스킬 사용 시 해당 스킬의 수치 부호를 반대로 적용."}],
+            "passives": [{"name": "저주 역설", "description": "저주 스킬 사용 시 코인값은 유지하고, 그 외 효과 수치의 부호를 반대로 적용."}],
         },
     ]
     known_artifacts = {str(entry.get("name", "")) for entry in data.get("artifacts", [])}
@@ -483,10 +483,8 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
         artifact_coin_count = int(skill.get("artifact_coin_count_override", skill.get("coins", 0)))
         if artifact_coin_count:
             value += int(skill.get("artifact_coin_bonus", 10 if artifact_coin_count == 1 else -5))
-    if not skill.get("allow_negative_value"):
-        value = max(0, value)
-    value_sign = -1 if value < 0 else 1
-    value_magnitude = abs(value)
+    value = max(0, value)
+    value_magnitude = value
     results, omitted = [], 0
     eat_omissions = max(0, int(statuses.get("먹", 0)))
     for _ in range(skill["coins"]):
@@ -498,9 +496,9 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
             eat_omissions -= 1
             omitted += 1
         elif random.random() < rate / 100:
-            results.append(value_sign * value_magnitude)
+            results.append(value_magnitude)
         else:
-            results.append(value_sign * random.randint(0, max(0, value_magnitude - 1)))
+            results.append(random.randint(0, max(0, value_magnitude - 1)))
     return results, rate, omitted
 
 def roll_clash(mentality: int) -> tuple[list[int], int]:
@@ -3207,8 +3205,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     living_enemy_uids_before = [enemy_uid for enemy_uid in other_team if not is_dead(CHARACTERS[enemy_uid])]
     found, special = prepare_effective_skill(base, ch, uid, own_team)
     if found.get("curse") and ch.get("artifact") == "부적인형":
-        found["value"] = -int(found.get("value", 0))
-        found["allow_negative_value"] = True
         for effect in found.get("stat_effects", []):
             effect["amount"] = -int(effect.get("amount", 0))
         for kind in found.get("defense", {}):
