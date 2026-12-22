@@ -764,6 +764,9 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             defenses.remove(effect)
     lines = []
     weapon_state = ch.setdefault("weapon_state", {})
+    pending_result_lines = weapon_state.pop("pending_turn_result_lines", [])
+    if pending_result_lines:
+        lines.extend(str(message) for message in pending_result_lines)
     if statuses.pop("과부하", 0):
         lines.append("과부하 효과 종료")
     if statuses.pop("방전", 0):
@@ -2673,8 +2676,13 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
                 continue
             bonus_card = random.choice(HAND_CARD_KEYWORDS)
             statuses[bonus_card] = max(0, int(statuses.get(bonus_card, 0))) + 1
+            message = f"카토우 [그리스]: {bonus_card} 1 추가 획득 (20%)"
             if lines is not None:
-                lines.append(f"카토우 [그리스]: {bonus_card} 1 추가 획득 (20%)")
+                lines.append(message)
+            else:
+                # 호출 측에서 결과 lines를 전달하지 않은 경우에도 턴 종료 요약에 남깁니다.
+                pending = ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", [])
+                pending.append(message)
     return gained
 
 
