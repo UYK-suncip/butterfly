@@ -731,6 +731,10 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
             lines.append(detail)
         elif bonus_percent:
             lines.append(f"식검사적세: 치명타 피해량 +{bonus_percent}%")
+    if damage > 0 and skill.get("_unbreakable_coin_destroyed"):
+        before_reduction = damage
+        damage //= 2
+        lines.append(f"{label}: 파괴불가코인 파괴 — 피해량 절반 감소 ({before_reduction} → {damage})")
     return max(0, damage)
 
 
@@ -3544,6 +3548,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if special["base_name"] == "테스트:오버클럭":
         ch.setdefault("weapon_state", {})["test_overload_next_turn"] = True
     skill_activates = (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
+    if (skill_activates and not clash_won and not no_clash_action
+            and found.get("unbreakable_coin", False)):
+        found["_unbreakable_coin_destroyed"] = True
+        lines.append("파괴불가코인 파괴: 스킬 효과는 발동하지만 피해량 절반 감소")
     if skill_activates and not no_clash_action and special["base_name"] == "광란의 유열(流悅)" and not clash_won:
         found["value"] += 2
         special["flat_power"] += 2
