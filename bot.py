@@ -365,6 +365,7 @@ def parse_skill(text: str) -> dict:
     ]
     props, requires, effects, keyword_defs, notes = [], [], [], {}, []
     multiplier = None
+    defense = {"incoming_power_reduction": 0, "incoming_damage_reduction": 0, "outgoing_power_reduction": 0, "counter_damage": 0}
     for tok in brackets:
         if not tok:
             continue
@@ -404,7 +405,6 @@ def parse_skill(text: str) -> dict:
         notes.append(tok)
 
     # 원문에 명시된 방어/반격 수치는 현재 턴 한정으로 보관합니다.
-    defense = {"incoming_power_reduction": 0, "incoming_damage_reduction": 0, "outgoing_power_reduction": 0, "counter_damage": 0}
     for source in [plain]:
         for match in re.finditer(r"받는\s*위력\s*[-−]\s*(\d+)", source):
             defense["incoming_power_reduction"] = max(defense["incoming_power_reduction"], int(match.group(1)))
