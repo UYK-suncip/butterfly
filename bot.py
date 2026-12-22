@@ -2533,8 +2533,20 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
 
     start_effects = {}
     for uid in players + enemies:
-        CHARACTERS[uid]["temporary_skills"] = []
-        CHARACTERS[uid]["temporary_skill_expiry"] = {}
+        ch = CHARACTERS[uid]
+        ch["temporary_skills"] = []
+        ch["temporary_skill_expiry"] = {}
+        # 흐트러짐 및 흐트러짐선 파괴 상태는 전투 단위이므로 새 전투에서 초기화합니다.
+        ch.setdefault("statuses", {}).pop("흐트러짐", None)
+        weapon_state = ch.setdefault("weapon_state", {})
+        for state_key in (
+            "flow_line_broken",
+            "flow_line_notice",
+            "staggered_this_turn",
+            "staggered_next_turn",
+            "turn_boundary_processing",
+        ):
+            weapon_state.pop(state_key, None)
     ACTIVE_BATTLES[key] = {
         "players": players,
         "enemies": enemies,
