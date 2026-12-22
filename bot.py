@@ -289,7 +289,12 @@ KEYWORD_DEF_RE = re.compile(r"^([^:：\d%\s][^:：]*?)\s*[:：]\s*(.+)$")       
 def parse_skill(text: str) -> dict:
     """기술 원문을 보존하면서 현재 처리 가능한 공통 속성을 추출합니다."""
     # 이름 구분자는 콜론 2개(::)가 아니라 단일 콜론입니다.
-    m = re.match(r"^\s*(테스트::오버브레이크)\s*:\s*(.+?)\s*$", text) if text.startswith("테스트::오버브레이크:") else re.match(r"^\s*(.+?)\s*:(?!:)\s*(.+?)\s*$", text)
+    if text.startswith("테스트::오버브레이크:"):
+        m = re.match(r"^\s*(테스트::오버브레이크)\s*:\s*(.+?)\s*$", text)
+    elif text.startswith("연계:타겟 지정:"):
+        m = re.match(r"^\s*(연계:타겟 지정)\s*:\s*(.+?)\s*$", text)
+    else:
+        m = re.match(r"^\s*(.+?)\s*:(?!:)\s*(.+?)\s*$", text)
     if not m:
         raise ValueError("스킬 이름과 설명을 구분하는 콜론이 필요합니다.")
     name = m.group(1).strip().rstrip(":")
@@ -555,6 +560,10 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
                             skill: dict, lines: list[str], label: str) -> int:
     """아티팩트 피해 보정과 호흡/확정 크리티컬을 적용합니다."""
     damage = calculate_damage(final_power, attacker, defender, skill)
+    bonus_percent = max(0, int(skill.get("damage_bonus_percent", 0)))
+    if damage > 0 and bonus_percent:
+        damage = int(damage * (1 + bonus_percent / 100))
+        lines.append(f"{label}: 피해량 +{bonus_percent}%")
     max_hp = max(1, int(defender.get("max_hp", 100)))
     if (damage > 0 and attacker.get("artifact") == "일격시(一擊弑)"
             and int(skill.get("coins", 0)) > 0
@@ -2150,6 +2159,10 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
             start_effects[uid] = ["쿠로후쿠 [탄]: 송학·억새·청벚꽃 각 1 획득"]
         else:
             start_effects[uid] = []
+        if ch.get("weapon") == "로직 아틀리에제 소총":
+            add_keyword(ch, "탄환", 16)
+            add_keyword(ch, "로직 아틀리에제 고속분쇄탄", 1)
+            start_effects[uid].append("로직 아틀리에제 소총: 탄환 16, 고속분쇄탄 1 획득")
         start_effects[uid].extend(apply_turn_start_effects(uid))
     costs = {}
     for uid in players + enemies:
@@ -2256,6 +2269,8 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
     damage = calculate_attack_damage(power, attacker, defender, skill, lines, label)
     actual = apply_damage(defender, damage)
     lines.append(f"{label}: {defender['name']}에게 피해 {actual} (체력 {defender['hp']})")
+    trigger_sinking_on_hit(defender, lines, label)
+    apply_flower_skill_effects(attacker, defender, skill, lines, label)
     if skill.get("base_name", skill.get("name")) == "장검고용세" and is_dead(defender):
         if int(attacker.get("mentality", 0)) < 30:
             attacker["mentality"] = clamp_mentality(int(attacker.get("mentality", 0)) + 5)
@@ -2300,6 +2315,128 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
             lines.append(f"{label} 반격 피해: {attacker['name']} 체력 -{actual_counter}")
     return actual
 
+
+
+
+def trigger_sinking_on_hit(target: dict, lines: list[str], label: str) -> None:
+    """침잠 피격 효과와 개화의 정신력 회복을 처리합니다."""
+    stacks = max(0, int(target.setdefault("statuses", {}).get("침잠", 0)))
+    if stacks <= 0:
+        return
+    before = int(target.get("mentality", 0))
+    target["mentality"] = clamp_mentality(before - 1)
+    lines.append(f"{label}: 침잠 발동, 정신력 -{before - target['mentality']}")
+    bloom = max(0, int(target.setdefault("statuses", {}).get("개화", 0)))
+    if bloom:
+        recovered = target["mentality"]
+        target["mentality"] = clamp_mentality(recovered + bloom * 2)
+        lines.append(f"개화: 정신력 +{target['mentality'] - recovered} (개화 {bloom})")
+
+
+def apply_flower_skill_effects(attacker: dict, defender: dict, skill: dict,
+                               lines: list[str], label: str) -> None:
+    """신규 꽃 계열 기술의 적중 시 효과."""
+    name = skill.get("base_name", skill.get("name", ""))
+    breath_gain = max(0, int(skill.get("post_breath_gain", 0)))
+    if breath_gain:
+        add_keyword(attacker, "호흡", breath_gain)
+        lines.append(f"{label}: 호흡 +{breath_gain} 획득")
+    haste_gain = max(0, int(skill.get("post_haste_gain", 0)))
+    if haste_gain:
+        add_keyword(attacker, "신속", haste_gain)
+        lines.append(f"{label}: 신속 +{haste_gain} 획득")
+    if name == "움트는 봉우리":
+        add_keyword(defender, "침잠", 2)
+        add_keyword(attacker, "개화", 2)
+        lines.append(f"{label}: 침잠 2 부여, 자신에게 개화 2 획득")
+    elif name == "피를 머금은 향기":
+        add_keyword(defender, "침잠", 2)
+        stacks = int(defender.setdefault("statuses", {}).get("침잠", 0))
+        mental_damage = stacks * 2
+        before = int(defender.get("mentality", 0))
+        raw = before - mental_damage
+        overflow = max(0, -30 - raw)
+        defender["mentality"] = clamp_mentality(raw)
+        lines.append(f"침잠쇄도: 정신력 피해 {before - defender['mentality']}")
+        if overflow:
+            extra = apply_damage(defender, overflow)
+            lines.append(f"침잠쇄도: 정신력 -30 초과분 추가 피해 {extra}")
+    elif name == "찬란한 봄바람":
+        before = int(defender.get("mentality", 0))
+        defender["mentality"] = clamp_mentality(before - 10)
+        lines.append(f"정신력 피해: {before - defender['mentality']}")
+    elif name == "섬격":
+        add_keyword(defender, "출혈", 2)
+        add_keyword(attacker, "호흡", 1)
+        lines.append("섬격: 출혈 2 부여, 호흡 1 획득")
+    elif name == "극검":
+        add_keyword(defender, "출혈", 1)
+        add_keyword(attacker, "호흡", 2)
+        lines.append("극검: 출혈 1 부여, 호흡 2 획득")
+    elif name == "비검":
+        add_keyword(attacker, "신속", 1)
+        add_keyword(attacker, "호흡", 2)
+        lines.append("비검: 신속 1, 호흡 2 획득")
+
+
+def prepare_new_skill_costs(ch: dict, skill: dict, special: dict, lines: list[str]) -> None:
+    """신규 탄환/호흡 기술의 자원 소모와 코인 위력 보정을 적용합니다."""
+    name = skill.get("name", "")
+    statuses = ch.setdefault("statuses", {})
+    if name == "한 점만 노린다" and int(statuses.get("로직 아틀리에제 고속분쇄탄", 0)) > 0:
+        statuses["로직 아틀리에제 고속분쇄탄"] -= 1
+        if statuses["로직 아틀리에제 고속분쇄탄"] <= 0:
+            statuses.pop("로직 아틀리에제 고속분쇄탄", None)
+        skill["name"] = "로직 아틀리에제 고속분쇄탄"
+        skill["coins"], skill["value"] = 1, 24
+        skill["props"] = ["마법", "불"]
+        special["highspeed_round"] = True
+        name = skill["name"]
+        lines.append("고속분쇄탄: 특수 탄약 1 소모, 코인값 +24로 변경")
+    if name in ("삶의 마침표", "연계:타겟 지정", "한 점만 노린다", "응사"):
+        needed = 1 if name == "한 점만 노린다" else 3
+        penalty = {"삶의 마침표": 4, "연계:타겟 지정": 3, "한 점만 노린다": 12, "응사": 2}[name]
+        available = max(0, int(statuses.get("탄환", 0)))
+        spent = min(needed, available)
+        if spent:
+            statuses["탄환"] = available - spent
+            if statuses["탄환"] <= 0:
+                statuses.pop("탄환", None)
+        missing = needed - spent
+        if missing:
+            skill["value"] = max(0, int(skill.get("value", 0)) - penalty * missing)
+            lines.append(f"탄환 부족: {missing}발 부족, 코인값 -{penalty * missing}")
+        else:
+            lines.append(f"탄환 {spent} 소모")
+        breath = {"삶의 마침표": 5, "연계:타겟 지정": 3, "한 점만 노린다": 8, "응사": 2}[name]
+        skill["post_breath_gain"] = breath
+        lines.append(f"호흡 +{breath} (적중 후 획득)")
+        if name == "응사":
+            skill["post_haste_gain"] = 1
+            lines.append("신속 1 (적중 후 획득)")
+    elif name == "로직 아틀리에제 고속분쇄탄":
+        if not special.get("highspeed_round"):
+            ammo = max(0, int(statuses.get("로직 아틀리에제 고속분쇄탄", 0)))
+            if ammo:
+                statuses["로직 아틀리에제 고속분쇄탄"] = ammo - 1
+                if ammo <= 1:
+                    statuses.pop("로직 아틀리에제 고속분쇄탄", None)
+        breath = max(0, int(statuses.get("호흡", 0)))
+        spent = max(0, breath - 20)
+        if spent:
+            statuses["호흡"] = 20
+            skill["damage_bonus_percent"] = spent
+            lines.append(f"고속분쇄탄: 호흡 {spent} 소모, 피해량 +{spent}%")
+        skill["post_breath_gain"] = 8
+        lines.append("호흡 +8 (적중 후 획득)")
+    elif name == "찬란한 봄바람":
+        before = int(ch.get("mentality", 0))
+        spent = min(15, max(0, before + 30))
+        ch["mentality"] = clamp_mentality(before - spent)
+        gained = spent // 3
+        if gained:
+            add_keyword(ch, "개화", gained)
+        lines.append(f"정신력 {spent} 소모, 개화 +{gained}")
 
 def resolve_maehwa_followup(uid: str, preferred_target_uid: Optional[str], battle: dict) -> tuple[Optional[discord.Embed], set[str]]:
     """매화첨 사용자의 턴 종료 시 오혈을 소모해 오혈읍루를 합 없이 발동합니다."""
@@ -2358,7 +2495,7 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
     elif "베기" in props:
         bonus = int(entry.get("slashing_power", 0))
     elif "마법" in props:
-        bonus = 0
+        bonus = int(entry.get("magic_power", 0))
     else:
         bonus = int(entry.get("other_power", 0))
     # 검왕은 장착 무기의 기본 위력 증가량에 +2를 더합니다.
@@ -2404,6 +2541,10 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
 def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_count: int, lines: list[str]) -> None:
     weapon = attacker.get("weapon")
     statuses = defender.setdefault("statuses", {})
+    if weapon == "흐드러진 동백꽃":
+        add_keyword(defender, "침잠", 1)
+        add_keyword(attacker, "개화", 1)
+        lines.append("흐드러진 꽃: 대상에게 침잠 1, 자신에게 개화 1")
     if weapon in ("라미에르[여명]", "라미에르[황혼]"):
         add_keyword(defender, "화상", 2)
         lines.append(f"{weapon}: 화상 2 부여 (턴당 피해 2)")
@@ -2456,6 +2597,24 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     special = {"base_name": base["name"], "flat_power": 0, "linked_uid": None,
                "heal_burn": False, "remove_sun": False, "mental_gain": 0}
     name = base["name"]
+    if ch.get("weapon") == "로직 아틀리에제 소총" and "베기" in skill.get("props", []):
+        skill["props"] = [prop for prop in skill["props"] if prop != "베기"]
+        skill["props"] = list(dict.fromkeys(skill["props"] + ["마법", "불"]))
+        special["rifle_conversion"] = True
+    if name == "찰나의 꽃바람":
+        blossom = int(ch.setdefault("statuses", {}).get("개화", 0))
+        if blossom >= 5:
+            ch["statuses"]["개화"] = blossom - 5
+            if ch["statuses"]["개화"] <= 0:
+                ch["statuses"].pop("개화", None)
+            skill["weight"] = int(skill.get("weight", 0)) + 2
+            special["blossom_spent"] = 5
+        elif blossom >= 3:
+            ch["statuses"]["개화"] = blossom - 3
+            if ch["statuses"]["개화"] <= 0:
+                ch["statuses"].pop("개화", None)
+            skill["weight"] = int(skill.get("weight", 0)) + 1
+            special["blossom_spent"] = 3
     if name == "코오쟌" and ch.get("armor") == "쿠로후쿠":
         skill["clash_modifier_bonus"] = int(skill.get("clash_modifier_bonus", 0)) + 3
     wax = int(ch.setdefault("statuses", {}).get("밀랍 날개", 0))
@@ -2983,6 +3142,18 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if skill_activates:
             weapon_bonus += weapon_attack_bonus(ch, found, lines)
     if skill_activates:
+        prepare_new_skill_costs(ch, found, special, lines)
+        if special["base_name"] == "사의 경계" and chance_hit(25):
+            special["flat_power"] = int(special.get("flat_power", 0)) + 40
+            lines.append("사의 경계: 25% 발동, 최종 위력 +40")
+        if special["base_name"] == "피를 머금은 향기":
+            blossom = int(ch.setdefault("statuses", {}).get("개화", 0))
+            if blossom >= 4:
+                found["damage_bonus_percent"] = int(found.get("damage_bonus_percent", 0)) + 20
+                lines.append("개화 4 이상: 피해량 +20%")
+            elif blossom >= 2:
+                found["damage_bonus_percent"] = int(found.get("damage_bonus_percent", 0)) + 10
+                lines.append("개화 2 이상: 피해량 +10%")
         if ch.get("weapon") == "레볼루시옹(Révolution)" and int(ch.setdefault("statuses", {}).get("복수", 0)) > 0:
             found["value"] += int(ch["statuses"]["복수"])
             lines.append(f"복수: 코인값 +{ch['statuses']['복수']}")
@@ -3097,6 +3268,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 damage = calculate_attack_damage(final_total, ch, target_ch, found, lines, "공격")
                 actual = apply_damage(target_ch, damage)
                 lines.append(f"{target_ch['name']} 피해: {actual} (체력 {target_ch['hp']})")
+                trigger_sinking_on_hit(target_ch, lines, "피격")
+                apply_flower_skill_effects(ch, target_ch, found, lines, "공격")
                 if special["base_name"] == "장검고용세" and is_dead(target_ch):
                     if int(ch.get("mentality", 0)) < 30:
                         ch["mentality"] = clamp_mentality(int(ch.get("mentality", 0)) + 5)
@@ -3110,6 +3283,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     lines.append(f"물로 추정?되는 액체: 현재 체력의 10% 추가 피해 {extra_actual}")
                 if skill_activates:
                     apply_weapon_hit_passives(ch, target_ch, found, found["coins"], lines)
+                    if special["base_name"] == "연계:타겟 지정" and ch.get("weapon") == "로직 아틀리에제 소총" and not is_dead(target_ch):
+                        headshot = copy.deepcopy(load_skills()["헤드샷"])
+                        headshot_rolls, _, _ = roll_skill(headshot, ch["mentality"], ch["statuses"], artifact=ch.get("artifact"))
+                        headshot_power = sum(headshot_rolls) + weapon_attack_bonus(ch, headshot, lines)
+                        lines.append(f"헤드샷 원호 공격: {' + '.join(map(str, headshot_rolls))} / 위력 {headshot_power}")
+                        apply_unopposed_hit(ch, target_ch, headshot, headshot_power, lines, "헤드샷")
+                        touched.add(target_uid)
                     wax = int(ch.setdefault("statuses", {}).get("밀랍 날개", 0))
                     if wax:
                         add_keyword(target_ch, "화상", wax * 2)
