@@ -332,17 +332,41 @@ def load_currencies() -> list:
 
 
 def load_currency_options() -> list:
-    """재화와 제작 재료로 사용되는 장비를 /재화변경에서 함께 선택할 수 있게 합니다."""
+    """기존 재화 전체와 모든 제작법의 재료(재화·아이템·장비)를 통합합니다."""
     entries = list(load_currencies())
-    known = {str(entry.get("name", "")) for entry in entries}
+    by_name = {
+        str(entry.get("name", "")).strip(): entry
+        for entry in entries
+        if str(entry.get("name", "")).strip()
+    }
+    recipe_material_names = set()
+
     equipment = load_equipment()
     for group in ("weapons", "armors", "artifacts"):
-        for entry in equipment.get(group, []):
-            name = str(entry.get("name", "")).strip()
-            if name and name not in known:
-                entries.append({"name": name, "category": "장비"})
-                known.add(name)
-    return entries
+        for recipe in equipment.get(group, []):
+            for material in recipe.get("materials", []):
+                name = str(material.get("name", "")).strip()
+                if name and name != "체력":
+                    recipe_material_names.add(name)
+
+    for recipe in load_items():
+        for material in recipe.get("materials", []):
+            name = str(material.get("name", "")).strip()
+            if name and name != "체력":
+                recipe_material_names.add(name)
+
+    # 제작 재료가 재화 목록·아이템 목록·장비 목록 중 어디에 등록되어 있든
+    # /재화변경에서 동일한 이름으로 검색하고 지급할 수 있게 합니다.
+    for name in recipe_material_names:
+        if name not in by_name:
+            by_name[name] = {"name": name, "category": "제작 재료"}
+
+    # Discord 자동완성은 한 번에 최대 25개만 표시하므로,
+    # 제작 재료를 먼저 배치하고 전체 목록은 검색어로 필터링할 수 있게 합니다.
+    return (
+        [by_name[name] for name in sorted(recipe_material_names)]
+        + [entry for name, entry in by_name.items() if name not in recipe_material_names]
+    )
 
 
 def has_weapon(ch: dict) -> bool:
