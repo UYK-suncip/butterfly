@@ -3455,7 +3455,7 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
 
 def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_team: set[str],
                          uid: str, special: dict, lines: list[str], touched: set[str],
-                         coin_count: int, clash_won: bool) -> None:
+                         coin_count: int, clash_won: bool, had_clash: bool) -> None:
     statuses = ch.setdefault("statuses", {})
     def self_kw(keyword: str, amount: int = 1, cap: Optional[int] = None):
         gained = add_keyword(ch, keyword, amount, cap, lines=lines)
@@ -3534,7 +3534,7 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
             burn = 0
         if burn:
             target_kw("화상", burn)
-    if name == "대적출검세" and clash_context is not None and not no_clash_action and clash_won:
+    if name == "대적출검세" and had_clash and clash_won:
         self_kw("제독검세(提督劍勢)", 1, 1)
     if name == "진전살적세":
         self_kw("호흡", 2)
@@ -4305,7 +4305,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         apply_unopposed_hit(ch, follow_target, follow_skill, follow_power, lines, "장검고용세")
                         touched.add(follow_uid)
         grant_skill_keywords(special["base_name"], ch, target_ch, own_team, uid, special,
-                             lines, touched, found["coins"], clash_won)
+                             lines, touched, found["coins"], clash_won,
+                             clash_context is not None and not no_clash_action)
         grudge = int(ch.setdefault("statuses", {}).get("원한", 0))
         if grudge and found["coins"]:
             heal = found["coins"] * (2 if 골단 else 1) * grudge
