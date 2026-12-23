@@ -745,10 +745,14 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         extra = max(1, int(int(attacker.get("hp", 0)) * 0.10))
         damage += extra
         lines.append(f"테스트::추상: 현재 체력의 10% 추가 피해 +{extra}")
-    bonus_percent = max(0, int(skill.get("damage_bonus_percent", 0)))
+    bonus_percent = int(skill.get("damage_bonus_percent", 0))
     if damage > 0 and bonus_percent:
-        damage = int(damage * (1 + bonus_percent / 100))
-        lines.append(f"{label}: 피해량 +{bonus_percent}%")
+        damage = max(0, int(damage * (1 + bonus_percent / 100)))
+        lines.append(f"{label}: 피해량 {bonus_percent:+d}%")
+    damage_multiplier = float(skill.get("damage_multiplier", 1.0))
+    if damage > 0 and damage_multiplier != 1.0:
+        damage = max(0, int(damage * damage_multiplier))
+        lines.append(f"{label}: 다음 턴 효과 피해량 {damage_multiplier:.0%} 적용")
     max_hp = max(1, int(defender.get("max_hp", 100)))
     if (damage > 0 and attacker.get("artifact") == "일격시(一擊弑)"
             and int(skill.get("coins", 0)) > 0
@@ -917,6 +921,20 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         before = int(ch.get("mentality", 0))
         ch["mentality"] = clamp_mentality(before - 2)
         lines.append(f"흐려지는 정체성: 매 턴 정신력 -{before - ch['mentality']} → {ch['mentality']}")
+    pending_swap = weapon_state.pop("pandolligi_swap_uid", None)
+    if pending_swap in CHARACTERS and not is_dead(CHARACTERS[pending_swap]):
+        opponent = CHARACTERS[pending_swap]
+        own_mental = int(ch.get("mentality", 0))
+        opponent_mental = int(opponent.get("mentality", 0))
+        ch["mentality"] = clamp_mentality(opponent_mental)
+        opponent["mentality"] = clamp_mentality(own_mental)
+        lines.append(f"판돌리기 [정신력 교체]: {opponent['name']}와 정신력을 교체 ({own_mental} ↔ {opponent_mental})")
+    elif pending_swap:
+        lines.append("판돌리기 [정신력 교체]: 상대가 전투 불능이라 효과 취소")
+    if weapon_state.pop("pandolligi_disable_next_turn", False):
+        statuses["행동불가"] = 1
+        lines.append("판돌리기: 다음 턴 행동불가")
+
     if weapon_state.pop("test_overload_next_turn", False):
         statuses["과부하"] = 1
         lines.append("과부하: 받는 피해 +2, 합 위력 -3 (다음 턴)")
@@ -3538,6 +3556,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     other_team = enemy_team if uid in player_team else player_team
     living_enemy_uids_before = [enemy_uid for enemy_uid in other_team if not is_dead(CHARACTERS[enemy_uid])]
     found, special = prepare_effective_skill(base, ch, uid, own_team)
+    pending_damage_multiplier = ch.setdefault("weapon_state", {}).pop("pandolligi_next_damage_multiplier", None)
+    if pending_damage_multiplier is not None:
+        found["damage_multiplier"] = float(pending_damage_multiplier)
+        lines_for_pending = ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", [])
+        lines_for_pending.append(
+            f"판돌리기: 이번 턴 첫 스킬 피해량 {int(float(pending_damage_multiplier) * 100)}% 적용"
+        )
     if found.get("curse") and ch.get("artifact") == "부적인형":
         for effect in found.get("stat_effects", []):
             effect["amount"] = -int(effect.get("amount", 0))
@@ -3855,7 +3880,50 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         results.append(reused)
         lines.append(f"가능성: 코인 재사용 ({reused})")
     total = sum(results)
-    final_total = total + int(special.get("flat_power", 0)) + weapon_bonus
+    pandolligi_outcome = None
+    pandolligi_power_fixed_zero = False
+    if special["base_name"] == "판돌리기" and skill_activates and clash_won and not no_clash_action:
+        pandolligi_outcome = total
+        if 13 <= pandolligi_outcome <= 13:
+            lines.append("판돌리기 13: [한판 더!] 발동 — 위력 0으로 고정하고 즉시 재사용")
+            pandolligi_power_fixed_zero = True
+            # 재사용은 별도 합 없이 즉시 같은 스킬을 다시 굴립니다.
+            for reuse_index in range(20):
+                results, rate, omitted = roll_skill(found, ch["mentality"], ch["statuses"], artifact=ch.get("artifact"))
+                total = sum(results)
+                lines.append(f"한판 더! 재사용 {reuse_index + 1}: {' + '.join(map(str, results))} = {total}")
+                if total != 13:
+                    pandolligi_outcome = total
+                    pandolligi_power_fixed_zero = False
+                    break
+                pandolligi_power_fixed_zero = True
+            else:
+                lines.append("한판 더! 재사용 한도 도달")
+        if pandolligi_outcome is not None:
+            if 1 <= pandolligi_outcome <= 4:
+                ch.setdefault("weapon_state", {})["pandolligi_next_damage_multiplier"] = 0.5
+                lines.append("판돌리기 1~4: 다음 턴 첫 스킬 피해량 50% 감소 예약")
+            elif pandolligi_outcome == 5:
+                weapon_bonus += 1
+                lines.append("판돌리기 5: 최종 위력 +1")
+            elif 6 <= pandolligi_outcome <= 7:
+                ch.setdefault("weapon_state", {})["pandolligi_disable_next_turn"] = True
+                lines.append("판돌리기 6~7: 다음 턴 행동불가 예약")
+            elif 8 <= pandolligi_outcome <= 10:
+                weapon_bonus -= 2
+                lines.append("판돌리기 8~10: 최종 위력 -2")
+            elif 11 <= pandolligi_outcome <= 12:
+                ch.setdefault("weapon_state", {})["pandolligi_swap_uid"] = target_uid
+                lines.append("판돌리기 11~12: 다음 턴 상대와 정신력 교체 예약")
+            elif 14 <= pandolligi_outcome <= 15:
+                if int(ch.get("cost", 0)) >= 2:
+                    ch["cost"] = int(ch.get("cost", 0)) - 2
+                    ch.setdefault("weapon_state", {})["pandolligi_next_damage_multiplier"] = 1.5
+                    lines.append("판돌리기 14~15: 코스트 2 추가 소비, 다음 턴 첫 스킬 피해량 50% 증가 예약")
+                else:
+                    lines.append("판돌리기 14~15: 코스트가 부족하여 추가 효과 발동 실패")
+    total = sum(results)
+    final_total = 0 if pandolligi_power_fixed_zero else total + int(special.get("flat_power", 0)) + weapon_bonus
     if progress_callback:
         dice_text = " + ".join(map(str, results)) if results else "주사위 없음"
         await progress_callback(
@@ -4294,10 +4362,10 @@ async def progress_turn(interaction: discord.Interaction):
         if is_dead(CHARACTERS[uid]):
             continue
         action_state = CHARACTERS[uid].setdefault("weapon_state", {})
-        if action_state.get("staggered_this_turn") or action_state.get("staggered_next_turn"):
+        if action_state.get("staggered_this_turn") or action_state.get("staggered_next_turn") or CHARACTERS[uid].setdefault("statuses", {}).pop("행동불가", 0):
             skipped = discord.Embed(
                 title=f"{CHARACTERS[uid]['name']} — 행동 불가",
-                description="흐트러짐선에 도달하여 예약된 스킬이 취소되었습니다.",
+                description="흐트러짐 또는 판돌리기 효과로 예약된 스킬이 취소되었습니다.",
                 color=discord.Color.dark_grey(),
             )
             output.append(skipped)
