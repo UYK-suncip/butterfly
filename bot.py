@@ -402,6 +402,9 @@ def parse_skill(text: str) -> dict:
     ]
     props, requires, effects, keyword_defs, notes = [], [], [], {}, []
     multiplier = None
+    clash_modifier_bonus = 0
+    conditional_no_clash_status = None
+    conditional_defenses = []
     defense = {"incoming_power_reduction": 0, "incoming_damage_reduction": 0, "outgoing_power_reduction": 0, "counter_damage": 0}
     for tok in brackets:
         if not tok:
@@ -411,6 +414,24 @@ def parse_skill(text: str) -> dict:
             stat_effects.append({
                 "stat": STAT_KEYS[label], "label": label,
                 "amount": int(amount.replace(" ", "")),
+            })
+        heal_match = re.search(r"체력\s*(\d+)\s*회복", tok)
+        if heal_match:
+            stat_effects.append({"stat": "hp", "label": "체력", "amount": int(heal_match.group(1))})
+        clash_match = re.search(r"합\s*위력\s*([+-]\s*\d+)", tok)
+        if clash_match:
+            clash_modifier_bonus += int(clash_match.group(1).replace(" ", ""))
+        no_clash_match = re.search(r"자신에게\s*(.+?)\s*(?:이|가)\s*있다면\s*합\s*불가능", tok)
+        if no_clash_match:
+            conditional_no_clash_status = no_clash_match.group(1).strip()
+        conditional_defense_match = re.search(
+            r"자신에게\s*(.+?)\s*(?:이|가)\s*있다면.*?받는\s*피해\s*[-−]\s*(\d+)", tok
+        )
+        if conditional_defense_match:
+            conditional_defenses.append({
+                "status": conditional_defense_match.group(1).strip(),
+                "kind": "incoming_damage_reduction",
+                "amount": int(conditional_defense_match.group(2)),
             })
         received_match = re.search(r"(?:자신의\s*)?받는\s*피해량\s*([+-]\s*\d+)", tok)
         if received_match:
@@ -476,6 +497,9 @@ def parse_skill(text: str) -> dict:
         "multiplier": multiplier, "keyword_defs": keyword_defs, "stat_effects": stat_effects,
         "no_clash": any(n in ("합 불가", "합 불가능", "상대의 합을 무시하고 발동") for n in notes) or ("상대 위력" in body and coins == 0),
         "notes": notes, "defense": defense, "support": support,
+        "clash_modifier_bonus": clash_modifier_bonus,
+        "conditional_no_clash_status": conditional_no_clash_status,
+        "conditional_defenses": conditional_defenses,
         "curse": "저주" in notes,
         "test_keyword": name in ("테스트::마이크로", "테스트:오버클럭", "테스트::최종 버전"),
         "unbreakable_coin": any(n.replace(" ", "") == "파괴불가코인" for n in notes), "weight": weight,
@@ -687,11 +711,16 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     withdrawal = int(attacker.setdefault("statuses", {}).get("금단증상", 0))
     if withdrawal:
         damage = int(damage * (1 + withdrawal / 100))
+    bait = max(0, int(defender.setdefault("statuses", {}).get("미끼", 0)))
+    if unopposed and bait:
+        before_bait = damage
+        damage = max(0, damage - 2 * bait)
+        lines.append(f"미끼 {bait}: 일방 공격 피해 -{before_bait - damage}")
     return max(0, damage)
 
 
 def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
-                            skill: dict, lines: list[str], label: str) -> int:
+                            skill: dict, lines: list[str], label: str, unopposed: bool = False) -> int:
     """아티팩트 피해 보정과 호흡/확정 크리티컬을 적용합니다."""
     damage = calculate_damage(final_power, attacker, defender, skill)
     if damage > 0 and skill.get("test_keyword") and int(defender.setdefault("statuses", {}).get("마이크로칩", 0)) > 0:
@@ -859,6 +888,9 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     statuses = ch.setdefault("statuses", {})
     lines = []
     weapon_state = ch.setdefault("weapon_state", {})
+    if ch.get("armor") == "미끼 초롱" and int(statuses.get("도발", 0)) > 0:
+        gained_bait = add_keyword(ch, "미끼")
+        lines.append(f"미끼 초롱 [낚시]: 미끼 {gained_bait} 획득")
     if ch.get("artifact") == "저주의 부적":
         ch["mentality"] = clamp_mentality(int(ch.get("mentality", 0)) - 2)
         lines.append(f"저주의 부적: 매 턴 정신력 -2 → {ch['mentality']}")
@@ -2725,14 +2757,21 @@ def apply_mirror_passive(owner: dict, other: dict, lines: list[str], owner_label
     return True
 
 
+def apply_received_hit_passive(defender: dict, lines: list[str], label: str) -> None:
+    if defender.get("armor") == "미끼 초롱" and int(defender.setdefault("statuses", {}).get("도발", 0)) > 0:
+        healed = apply_healing(defender, 3)
+        lines.append(f"미끼 초롱 [루어]: 피격 후 체력 +{healed} ({label})")
+
+
 def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
                         lines: list[str], label: str) -> int:
     """합 없이 처리되는 추가 대상/지원 공격의 단일 타격을 적용합니다."""
     if is_dead(defender):
         lines.append(f"{label}: {defender['name']}은(는) 이미 사망해 공격을 건너뜀")
         return 0
-    damage = calculate_attack_damage(power, attacker, defender, skill, lines, label)
+    damage = calculate_attack_damage(power, attacker, defender, skill, lines, label, unopposed=True)
     actual = apply_damage(defender, damage)
+    apply_received_hit_passive(defender, lines, label)
     lines.append(f"{label}: {defender['name']}에게 피해 {actual} (체력 {defender['hp']})")
     trigger_sinking_on_hit(defender, lines, label)
     apply_flower_skill_effects(attacker, defender, skill, lines, label)
@@ -2933,7 +2972,7 @@ def resolve_maehwa_followup(uid: str, preferred_target_uid: Optional[str], battl
     power = sum(rolls) + bonus
     lines.append(f"주사위: {' + '.join(map(str, rolls))} / 무기 보정 +{bonus} / 총 위력 {power}")
     apply_unopposed_hit(ch, target_ch, skill, power, lines, "오혈읍루")
-    actual_self_damage = apply_damage(ch, 20)
+    actual_self_damage = apply_damage(ch, 10)
     lines.append(f"사용 후 자신의 체력 -{actual_self_damage} (체력 {ch['hp']})")
 
     embed = discord.Embed(
@@ -3008,6 +3047,10 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
 
 
 def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_count: int, lines: list[str]) -> None:
+    if attacker.get("artifact") == "어둠의 초롱" and chance_hit(15):
+        add_keyword(defender, "실명", lines=lines)
+        add_keyword(attacker, "도발", lines=lines)
+        lines.append("어둠의 초롱 [초롱]: 상대 실명 및 자신에게 도발 부여 (15%)")
     if not weapon_effects_enabled(attacker):
         return
     weapon = attacker.get("weapon")
@@ -3071,6 +3114,9 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     special = {"base_name": base["name"], "flat_power": 0, "linked_uid": None,
                "heal_burn": False, "remove_sun": False, "mental_gain": 0}
     name = base["name"]
+    conditional_status = skill.get("conditional_no_clash_status")
+    if conditional_status and int(ch.setdefault("statuses", {}).get(conditional_status, 0)) > 0:
+        skill["no_clash"] = True
     if ch.get("weapon") == "로직 아틀리에제 소총" and "베기" in skill.get("props", []):
         skill["props"] = [prop for prop in skill["props"] if prop != "베기"]
         skill["props"] = list(dict.fromkeys(skill["props"] + ["마법"]))
@@ -3510,6 +3556,17 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if possible_targets:
             target_uid = random.choice(possible_targets)
             target_ch = CHARACTERS[target_uid]
+    taunt_redirected_from = None
+    if target_uid in other_team:
+        taunt_targets = [
+            candidate_uid for candidate_uid in other_team
+            if not is_dead(CHARACTERS[candidate_uid])
+            and int(CHARACTERS[candidate_uid].setdefault("statuses", {}).get("도발", 0)) > 0
+        ]
+        if taunt_targets and target_uid not in taunt_targets:
+            taunt_redirected_from = target_uid
+            target_uid = random.choice(taunt_targets)
+            target_ch = CHARACTERS[target_uid]
     weight = max(0, int(found.get("weight", 0)))
     extra_target_pool = player_team | enemy_team if special.get("indiscriminate") else other_team
     extra_target_candidates = [
@@ -3520,6 +3577,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     is_opponent = bool(target_uid and target_ch is not None and (target_uid in other_team or ch.get("weapon") == "혈겁마도-업(業)"))
     is_ally = bool(target_uid and target_uid in own_team and target_ch is not None)
     lines, touched = [], {uid}
+    if taunt_redirected_from:
+        lines.append(f"도발 발동: 공격 대상이 {CHARACTERS[taunt_redirected_from]['name']}에서 {target_ch['name']}으로 변경")
     if found.get("test_keyword") and ch.get("weapon") == "테스트::추상" and test_weapon_active:
         lines.append("테스트::추상: 테스트 기술 효과 적용")
     if found.get("test_keyword") and special["base_name"] == "테스트::최종 버전" and test_weapon_active and int(ch.get("hp", 0)) < int(ch.get("max_hp", 100)) * 0.60:
@@ -3816,7 +3875,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             lines.append(f"정신력 +{special['mental_gain']} → {ch['mentality']}")
 
         if is_opponent and (found["coins"] or "합값으로 계산" in found["raw"]):
-            taunter_uid = next((x for x in other_team if x != target_uid and int(CHARACTERS[x].get("statuses", {}).get("초롱", 0)) > 0), None)
+            taunter_uid = None if int(target_ch.setdefault("statuses", {}).get("도발", 0)) > 0 else next((x for x in other_team if x != target_uid and int(CHARACTERS[x].get("statuses", {}).get("초롱", 0)) > 0), None)
             if taunter_uid:
                 target_uid, target_ch = taunter_uid, CHARACTERS[taunter_uid]
                 touched.add(taunter_uid)
@@ -3835,8 +3894,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             if guarded or not skill_activates:
                 lines.append(f"{target_ch['name']} 피격 없음")
             else:
-                damage = calculate_attack_damage(final_total, ch, target_ch, found, lines, "공격")
+                damage = calculate_attack_damage(
+                    final_total, ch, target_ch, found, lines, "공격",
+                    unopposed=(no_clash_action or bool(found.get("no_clash", False))),
+                )
                 actual = apply_damage(target_ch, damage)
+                apply_received_hit_passive(target_ch, lines, "공격")
                 if found.get("test_keyword") and ch.get("weapon") == "테스트::추상" and test_weapon_active and not is_dead(target_ch):
                     add_keyword(target_ch, "마비")
                     lines.append("테스트::추상: 대상에게 마비 1 부여")
@@ -3984,6 +4047,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 applied_to.setdefault("turn_defenses", []).append({"kind": kind, "amount": amount, "turns": 1})
                 lines.append(f"{kind}: {amount} (이번 턴)")
                 touched.add(applied_uid)
+        for conditional in found.get("conditional_defenses", []):
+            if int(ch.setdefault("statuses", {}).get(conditional["status"], 0)) > 0:
+                ch.setdefault("turn_defenses", []).append({
+                    "kind": conditional["kind"], "amount": int(conditional["amount"]), "turns": 1
+                })
+                lines.append(f"{conditional['status']} 보유 조건: 이번 턴 받는 피해 -{conditional['amount']}")
+                touched.add(uid)
 
         for eff in found["effects"]:
             kw, pct = eff["keyword"], eff["chance"]
