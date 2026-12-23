@@ -2884,11 +2884,13 @@ def apply_flower_skill_effects(attacker: dict, defender: dict, skill: dict,
         add_keyword(defender, "침잠", 2)
         stacks = int(defender.setdefault("statuses", {}).get("침잠", 0))
         mental_damage = stacks * 2
-        actual_mental = apply_mental_damage(defender, mental_damage, lines, "침잠쇄도")
-        overflow = 0 if (defender.get("artifact") == "십자가"
-                         and defender.setdefault("weapon_state", {}).get("holy_first_turn_protection")) else max(
-            0, -30 - (int(defender.get("mentality", 0)) - mental_damage)
+        before_mental = int(defender.get("mentality", 0))
+        protected = (
+            defender.get("artifact") == "십자가"
+            and defender.setdefault("weapon_state", {}).get("holy_first_turn_protection")
         )
+        actual_mental = apply_mental_damage(defender, mental_damage, lines, "침잠쇄도")
+        overflow = 0 if protected else max(0, -30 - (before_mental - mental_damage))
         lines.append(f"침잠쇄도: 정신력 피해 {actual_mental}")
         if overflow:
             extra = apply_damage(defender, overflow)
