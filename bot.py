@@ -3823,29 +3823,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         frost = max(0, int(target_ch.setdefault("statuses", {}).get("서리", 0)))
         frost_bonus = (frost // 2) * 2
         special["flat_power"] = int(special.get("flat_power", 0)) + frost_bonus
-        if frost_bonus:
-            lines_for_frost = ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", [])
-            lines_for_frost.append(f"만년설: 대상 서리 {frost}스택으로 위력 +{frost_bonus}")
+        special["frost_bonus"] = frost_bonus
+        special["target_frost"] = frost
     if special["base_name"] == "강호낭만":
         special["flat_power"] = int(special.get("flat_power", 0)) + max(0, int(ch.setdefault("statuses", {}).get("침잠", 0)))
-    if special["base_name"] == "재판진행" and target_ch is not None and int(target_ch.setdefault("statuses", {}).get("재판", 0)) > 0:
-        verdict = random.choice(("징역", "벌금", "사형"))
-        target_ch["statuses"].pop("재판", None)
-        target_ch["statuses"][verdict] = 1
-        special["verdict_changed"] = verdict
-    if special["base_name"] == "죄형집행" and target_ch is not None:
-        verdict_statuses = target_ch.setdefault("statuses", {})
-        if int(verdict_statuses.get("징역", 0)) > 0 or int(verdict_statuses.get("벌금", 0)) > 0:
-            found["value"] += 5
-            verdict_statuses.pop("징역", None)
-            verdict_statuses.pop("벌금", None)
-            special["verdict_executed"] = "징역/벌금"
-    if special["base_name"] == "사형집행" and target_ch is not None and int(target_ch.setdefault("statuses", {}).get("사형", 0)) > 0:
-        special["flat_power"] = int(special.get("flat_power", 0)) + 50
-        target_ch["statuses"].pop("사형", None)
-        special["verdict_executed"] = "사형"
     if special["base_name"] in ("영겁빙쇄", "과의식증", "무죄부정"):
         special["indiscriminate"] = True
+        special["ego_all_targets"] = True
     test_weapon_active = equipped_weapon_has_keyword(ch, "테스트") and weapon_effects_enabled(ch)
     if found.get("test_keyword") and test_weapon_active:
         state = ch.setdefault("weapon_state", {})
@@ -3909,6 +3893,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if special.get("linked_uid"):
         touched.add(special["linked_uid"])
 
+    is_opponent = is_opponent or bool(special.get("ego_all_targets"))
     no_clash_action = bool(clash_context and clash_context.get("no_clash"))
     clash_rounds, clash_won = [], not no_clash_action
     if clash_context is not None and not no_clash_action:
@@ -4086,6 +4071,27 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             weapon_bonus += weapon_attack_bonus(ch, found, lines)
     if skill_activates:
         prepare_new_skill_costs(ch, found, special, lines)
+        if special["base_name"] == "재판진행" and target_ch is not None and int(target_ch.setdefault("statuses", {}).get("재판", 0)) > 0:
+            verdict = random.choice(("징역", "벌금", "사형"))
+            target_ch["statuses"].pop("재판", None)
+            target_ch["statuses"][verdict] = 1
+            special["verdict_changed"] = verdict
+            lines.append(f"재판진행: 재판을 {verdict}(으)로 변경")
+        if special["base_name"] == "죄형집행" and target_ch is not None:
+            verdict_statuses = target_ch.setdefault("statuses", {})
+            if int(verdict_statuses.get("징역", 0)) > 0 or int(verdict_statuses.get("벌금", 0)) > 0:
+                found["value"] += 5
+                verdict_statuses.pop("징역", None)
+                verdict_statuses.pop("벌금", None)
+                special["verdict_executed"] = "징역/벌금"
+                lines.append("죄형집행: 징역/벌금 제거, 코인값 +5")
+        if special["base_name"] == "사형집행" and target_ch is not None and int(target_ch.setdefault("statuses", {}).get("사형", 0)) > 0:
+            special["flat_power"] = int(special.get("flat_power", 0)) + 50
+            target_ch["statuses"].pop("사형", None)
+            special["verdict_executed"] = "사형"
+            lines.append("사형집행: 사형 제거, 최종 위력 +50")
+        if special.get("frost_bonus"):
+            lines.append(f"만년설: 대상 서리 {special.get('target_frost', 0)}스택으로 위력 +{special['frost_bonus']}")
         if special["base_name"] == "사의 경계" and chance_hit(25):
             special["flat_power"] = int(special.get("flat_power", 0)) + 40
             lines.append("사의 경계: 25% 발동, 최종 위력 +40")
@@ -4378,6 +4384,19 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             else:
                 lines.append(f"갈고리 사출: 둔화 미부여 ({10 * hook_coins}%)")
 
+        if skill_activates and special.get("ego_all_targets"):
+            all_targets = [x for x in player_team | enemy_team if x != uid and x != target_uid and not is_dead(CHARACTERS[x])]
+            lines.append(f"E.G.O 침식: 피아식별 없이 추가 대상 {len(all_targets)}명 공격")
+            for extra_uid in all_targets:
+                extra_target = CHARACTERS[extra_uid]
+                apply_unopposed_hit(ch, extra_target, found, final_total, lines, "E.G.O 침식 광역 공격")
+                if special["base_name"] == "영겁빙쇄":
+                    add_keyword(extra_target, "서리", 3, lines=lines)
+                elif special["base_name"] == "과의식증":
+                    add_keyword(extra_target, "내면", lines=lines)
+                elif special["base_name"] == "무죄부정":
+                    add_keyword(extra_target, "유죄", lines=lines)
+                touched.add(extra_uid)
         if skill_activates and is_opponent and extra_target_uids:
             lines.append(f"가중치: 추가 대상 {len(extra_target_uids)}명 — 합 없이 공격")
             for extra_uid in extra_target_uids:
