@@ -501,7 +501,7 @@
         },
         {
           "name": "오혈읍루",
-          "description": "3코인, 코인값 +11, [타격/베기]. 사용 후 자신에게 피해 20."
+          "description": "3코인, 코인값 +11, [타격/베기]. 사용 후 자신에게 피해 10."
         },
         {
           "name": "출혈",
@@ -1235,6 +1235,32 @@
           "description": "코오쟌 사용 시 합 위력 +3."
         }
       ]
+    },
+    {
+      "name": "미끼 초롱",
+      "tier": "2급",
+      "slot": "armor",
+      "incoming_damage_reduction": 2,
+      "materials": [
+        {
+          "name": "수정",
+          "amount": 23
+        },
+        {
+          "name": "에메랄드",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "루어",
+          "description": "피격 시 자신에게 도발이 있다면 체력을 3 회복한다."
+        },
+        {
+          "name": "낚시",
+          "description": "턴 시작 시 자신에게 도발이 있다면 미끼를 얻는다."
+        }
+      ]
     }
   ],
   "artifacts": [
@@ -1458,6 +1484,32 @@
         {
           "name": "그리스",
           "description": "패 수급 시 20% 확률로 송학, 억새, 청벚꽃 중 하나를 1개 획득."
+        }
+      ]
+    },
+    {
+      "name": "어둠의 초롱",
+      "tier": "3급",
+      "slot": "artifact",
+      "cost_modifier": 1,
+      "materials": [
+        {
+          "name": "수정",
+          "amount": 18
+        },
+        {
+          "name": "나무",
+          "amount": 10
+        },
+        {
+          "name": "구리",
+          "amount": 5
+        }
+      ],
+      "passives": [
+        {
+          "name": "초롱",
+          "description": "공격 적중 시 15% 확률로 상대에게 실명을 부여하고 자신에게 도발을 부여한다."
         }
       ]
     }
