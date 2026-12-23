@@ -1040,6 +1040,26 @@ def apply_turn_start_effects(uid: str) -> list[str]:
 
 
 def load_skills() -> dict:
+EGO_SKILL_LINES = {
+    "만년빙괴": [
+        "서리쇄도: 4코인 / 코인값 +4 [성질:마법/빙결] [상대에게 서리 2 부여] [5]",
+        "만년설: 3코인 / 코인값 +6 [성질:마법/빙결] [5]",
+        "빙괴낙하: 2코인 / 코인값 +10 [성질:마법/빙결] [5]",
+        "절대영도: 1코인 / 코인값 +2 [성질:마법/빙결] [상대에게 동상 부여] [5]",
+    ],
+    "자의선풍": [
+        "수월풍가: 5코인 / 코인값 +5 [성질:seotive] [자신에게 신속 부여] [파괴불가코인] [5]",
+        "열원차단: 4코인 / 코인값 +3 [성질:seotive] [자신에게 자의식 부여] [5]",
+        "연쇄선신: 2코인 / 코인값 +9 [성질:seotive] [상대에게 둔화 부여] [5]",
+        "강호낭만: 2코인 / 코인값 +8 [성질:seotive] [5]",
+    ],
+    "집행권고": [
+        "심판선고: 1코인 / 코인값 +2 [성질:집행] [상대에게 재판 부여] [5]",
+        "재판진행: 3코인 / 코인값 +5 [성질:집행] [5]",
+        "죄형집행: 6코인 / 코인값 +0 [성질:집행] [5]",
+        "사형집행: 1코인 / 코인값 +0 [성질:집행] [5]",
+    ],
+}
     """skills.json -> {스킬 이름: 파싱된 스킬}. 호출할 때마다 읽으므로 봇을 끄지 않고 수정 가능."""
     if not SKILL_FILE.exists():
         _atomic_write(SKILL_FILE, DEFAULT_SKILLS)
@@ -1061,6 +1081,8 @@ def load_skills() -> dict:
         curse_name = curse_skill.split(":", 1)[0]
         if not any(str(line).startswith(curse_name + ":") for line in lines):
             lines.append(curse_skill)
+    for ego_lines in EGO_SKILL_LINES.values():
+        lines.extend(ego_lines)
 
     skills = {}
     for line in lines:
@@ -5077,6 +5099,12 @@ async def skill_autocomplete(interaction: discord.Interaction, current: str):
         return []
     available = list(ch["skills"])
     available.extend(n for n in ch.get("temporary_skills", []) if n not in available)
+    ego_state = ch.get("ego_state", {})
+    if int(ego_state.get("turns", 0)) > 0:
+        available = [parse_skill(line)["name"] for line in EGO_SKILL_LINES.get(ego_state.get("name"), [])]
+    else:
+        available = list(ch["skills"])
+        available.extend(n for n in ch.get("temporary_skills", []) if n not in available)
     return [
         app_commands.Choice(name=n[:100], value=n[:100])
         for n in available
@@ -5121,7 +5149,13 @@ async def use_skill(
         and uid in battle["players"] + battle["enemies"]
         and skill in ch.get("temporary_skills", [])
     )
+    ego_state = ch.get("ego_state", {})
+    ego_available = (
+        int(ego_state.get("turns", 0)) > 0
+        and skill in [parse_skill(line)["name"] for line in EGO_SKILL_LINES.get(ego_state.get("name"), [])]
+    )
     if skill not in ch["skills"] and not temporary_available:
+    if skill not in ch["skills"] and not temporary_available and not ego_available:
         await reply_error(interaction, f"`{skill}` 스킬을 보유하고 있지 않거나 현재 사용할 수 있는 임시 스킬이 아닙니다.")
         return
     found = load_skills().get(skill)
