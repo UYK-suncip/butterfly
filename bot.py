@@ -118,6 +118,7 @@ def load_characters() -> dict:
             if weapon_state.get("directive_marked_skill") == "푸리오소-레플리카":
                 weapon_state["directive_marked_skill"] = "Furioso-Replica"
             ch["skills"] = [name for name in previous_skills if name not in ("처분", "Furioso-Replica")][:4]
+            ch.setdefault("skill_tiers", {})
             # 이전 버전(아이템 이름 목록) -> {이름: 개수}
             if isinstance(ch.get("items"), list):
                 counted = {}
@@ -337,6 +338,7 @@ def new_character(name: str) -> dict:
         "statuses": {},  # 키워드 -> 수치
         "clash_settings": {},  # 합 주사위 개수/코인 위력/합 위력 보정
         "skills": [],
+        "skill_tiers": {},
         "sheet": None,   # 시공록 메시지 위치 {"channel_id", "message_id"}
     }
 
@@ -1651,6 +1653,82 @@ async def change_currency(
     )
 
 
+
+# ==================================
+# 이화 수련장 - 스킬 추첨
+# ==================================
+SKILL_TIER_FILE = DATA_DIR / "skill_tiers.json"
+TRAINING_TABLES = {
+    "기본수련": {"cost": 1, "currency": "흰 매듭", "weights": {"특급": 0.5, "1급": 2.5, "2급": 7.0, "3급": 15.0, "4급": 30.0, "5급": 45.0}},
+    "고급수련": {"cost": 2, "currency": "흰 매듭", "weights": {"특급": 1.0, "1급": 4.0, "2급": 15.0, "3급": 30.0, "4급": 50.0}},
+    "심화수련": {"cost": 5, "currency": "흰 매듭", "weights": {"특급": 1.0, "1급": 9.0, "2급": 30.0, "3급": 60.0}},
+}
+
+
+def load_skill_tiers() -> dict:
+    if not SKILL_TIER_FILE.exists():
+        return {}
+    try:
+        return json.loads(SKILL_TIER_FILE.read_text(encoding="utf-8")).get("tiers", {})
+    except (json.JSONDecodeError, OSError):
+        print("skill_tiers.json 형식 오류 - 빈 급수 목록을 사용합니다.")
+        return {}
+
+
+@bot.tree.command(name="기술수련", description="이화 수련장에서 스킬을 무작위로 습득합니다. (관리자 전용)")
+@app_commands.default_permissions(administrator=True)
+@app_commands.describe(training="수련 단계", user="수련할 캐릭터")
+@app_commands.choices(training=[
+    app_commands.Choice(name="기본수련 (흰 매듭 ×1)", value="기본수련"),
+    app_commands.Choice(name="고급수련 (흰 매듭 ×2)", value="고급수련"),
+    app_commands.Choice(name="심화수련 (흰 매듭 ×5)", value="심화수련"),
+])
+async def skill_training(interaction: discord.Interaction, training: app_commands.Choice[str], user: discord.User):
+    if not is_server_admin(interaction):
+        await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
+        return
+    uid = str(user.id)
+    ch = CHARACTERS.get(uid)
+    if not ch:
+        await reply_error(interaction, "등록된 캐릭터가 없습니다.")
+        return
+    config = TRAINING_TABLES[training.value]
+    inventory = ch.setdefault("currencies", {})
+    currency = config["currency"]
+    if int(inventory.get(currency, 0)) < config["cost"]:
+        await reply_error(interaction, f"{currency}가 부족합니다. 필요 ×{config['cost']} / 보유 ×{int(inventory.get(currency, 0))}")
+        return
+    if len(ch.setdefault("skills", [])) >= 4:
+        await reply_error(interaction, "보유 스킬이 최대 4개입니다. 먼저 스킬 슬롯을 비워주세요.")
+        return
+    tier_map = load_skill_tiers()
+    catalog = load_skills()
+    pools = {
+        tier: [name for name in catalog if tier_map.get(name) == tier and name not in ch["skills"] and name not in ch.get("temporary_skills", [])]
+        for tier in config["weights"]
+    }
+    available = [tier for tier, weight in config["weights"].items() if weight > 0 and pools.get(tier)]
+    if not available:
+        await reply_error(interaction, "현재 추첨 가능한 스킬이 없습니다.")
+        return
+    selected_tier = random.choices(available, weights=[config["weights"][t] for t in available], k=1)[0]
+    selected_skill = random.choice(pools[selected_tier])
+    inventory[currency] = int(inventory.get(currency, 0)) - config["cost"]
+    if inventory[currency] <= 0:
+        inventory.pop(currency, None)
+    ch["skills"].append(selected_skill)
+    ch.setdefault("skill_tiers", {})[selected_skill] = selected_tier
+    save_characters()
+    await refresh_sheet(uid)
+    await interaction.response.send_message(
+        f"**{ch['name']}**의 {training.value} 결과\n획득 스킬: **{selected_skill}** ({selected_tier})\n"
+        f"소모 재화: {currency} ×{config['cost']}\n남은 {currency}: ×{int(inventory.get(currency, 0))}",
+        ephemeral=True,
+    )
+
+
+
+
 async def item_use_autocomplete(interaction: discord.Interaction, current: str):
     ch = CHARACTERS.get(str(interaction.user.id))
     if not ch:
@@ -1980,6 +2058,11 @@ class SkillSelect(discord.ui.Select):
             await interaction.response.send_message("플레이어가 보유할 수 있는 스킬은 최대 4개입니다.", ephemeral=True)
             return
         ch["skills"] = selected
+        tier_map = load_skill_tiers()
+        ch.setdefault("skill_tiers", {}).update({n: tier_map[n] for n in selected if n in tier_map})
+        for old_name in list(ch["skill_tiers"]):
+            if old_name not in selected:
+                ch["skill_tiers"].pop(old_name, None)
         save_characters()
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.view.page, self.view.skill_page, self.view.weapon_page, self.view.status_page)
