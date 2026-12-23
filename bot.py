@@ -831,12 +831,6 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         if effect["turns"] <= 0:
             defenses.remove(effect)
     lines = []
-    ego_state = ch.get("ego_state", {})
-    if int(ego_state.get("turns", 0)) > 0:
-        ego_state["turns"] = int(ego_state["turns"]) - 1
-        if ego_state["turns"] <= 0:
-            ch.pop("ego_state", None)
-            lines.append("E.G.O 각성 상태 종료")
     if statuses.pop("행동불가", 0):
         lines.append("판돌리기: 행동불가 효과 종료")
     weapon_state = ch.setdefault("weapon_state", {})
@@ -944,6 +938,10 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         before = int(ch.get("mentality", 0))
         ch["mentality"] = clamp_mentality(before - drain)
         lines.append(f"E.G.O 유지: 정신력 {before} → {ch['mentality']} (-{before - ch['mentality']})")
+        ego_state["turns"] = int(ego_state["turns"]) - 1
+        if ego_state["turns"] <= 0:
+            ch.pop("ego_state", None)
+            lines.append("E.G.O 각성 상태 종료")
     if ch.get("artifact") == "저주의 부적":
         ch["mentality"] = clamp_mentality(int(ch.get("mentality", 0)) - 2)
         lines.append(f"저주의 부적: 매 턴 정신력 -2 → {ch['mentality']}")
