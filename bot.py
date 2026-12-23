@@ -955,6 +955,16 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
 
     if weapon_state.pop("flow_line_notice", False):
         lines.append("흐트러짐선 도달: 행동 불가 및 예약 스킬 취소 처리")
+    if ch.get("armor") == "리우 제식 도복":
+        turn_start_mentality = weapon_state.pop("mental_at_turn_start", int(ch.get("mentality", 0)))
+        current_mentality = int(ch.get("mentality", 0))
+        if current_mentality < turn_start_mentality:
+            before_recovery = current_mentality
+            ch["mentality"] = clamp_mentality(current_mentality + 10)
+            recovered = ch["mentality"] - before_recovery
+            lines.append(f"리우 방진: 턴 중 정신력 감소 감지, 정신력 +{recovered} ({before_recovery} → {ch['mentality']})")
+    else:
+        weapon_state.pop("mental_at_turn_start", None)
     return lines
 
 
@@ -965,6 +975,7 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     statuses = ch.setdefault("statuses", {})
     lines = []
     weapon_state = ch.setdefault("weapon_state", {})
+    weapon_state["mental_at_turn_start"] = int(ch.get("mentality", 0))
     if ch.get("armor") == "미끼 초롱" and int(statuses.get("도발", 0)) > 0:
         gained_bait = add_keyword(ch, "미끼")
         lines.append(f"미끼 초롱 [낚시]: 미끼 {gained_bait} 획득")
