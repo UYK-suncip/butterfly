@@ -658,6 +658,20 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True) -> int:
     return damage
 
 
+def apply_mental_damage(ch: dict, amount: int, lines: list[str], source: str) -> int:
+    """정신력 피해를 적용하고 십자가의 첫 턴 보호를 처리합니다."""
+    requested = max(0, int(amount))
+    if requested <= 0:
+        return 0
+    state = ch.setdefault("weapon_state", {})
+    if ch.get("artifact") == "십자가" and state.get("holy_first_turn_protection"):
+        lines.append(f"십자가 [신성]: 첫 턴 정신력 피해 무효 ({source})")
+        return 0
+    before = int(ch.get("mentality", 0))
+    ch["mentality"] = clamp_mentality(before - requested)
+    return before - ch["mentality"]
+
+
 def apply_healing(ch: dict, amount: int) -> int:
     """최대 체력을 넘지 않도록 회복하고 실제 회복량을 반환합니다."""
     maximum = max(1, int(ch.get("max_hp", 100)))
@@ -688,6 +702,8 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     armor_entry = equipped_armor_entry(defender)
     reduction += int(armor_entry.get("incoming_power_reduction", 0))
     reduction += int(armor_entry.get("incoming_damage_reduction", 0))
+    if defender.get("artifact") == "당신의 이름은?":
+        reduction += 2
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
     damage = max(0, int(final_power) - reduction - outgoing)
     if defender.get("artifact") == "저주의 부적":
@@ -717,6 +733,9 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
 def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
                             skill: dict, lines: list[str], label: str, unopposed: bool = False) -> int:
     """아티팩트 피해 보정과 호흡/확정 크리티컬을 적용합니다."""
+    if defender.get("artifact") == "당신의 이름은?" and chance_hit(5):
+        lines.append(f"{label}: 흐려지는 정체성 발동 — 피해 무효 (5%)")
+        return 0
     damage = calculate_damage(final_power, attacker, defender, skill)
     if damage > 0 and skill.get("test_keyword") and int(defender.setdefault("statuses", {}).get("마이크로칩", 0)) > 0:
         chip_bonus = 2 if equipped_weapon_has_keyword(attacker, "테스트") and weapon_effects_enabled(attacker) else 1
@@ -824,13 +843,11 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             actual = apply_damage(ch, damage, can_stagger=False)
             lines.append(f"화상 {stacks}스택: 체력 -{actual}")
         elif keyword == "공포":
-            change = -3 * stacks
-            ch["mentality"] = clamp_mentality(ch["mentality"] + change)
-            lines.append(f"공포 {stacks}스택: 정신력 {change}")
+            actual = apply_mental_damage(ch, 3 * stacks, lines, f"공포 {stacks}스택")
+            lines.append(f"공포 {stacks}스택: 정신력 -{actual}")
         elif keyword == "붕괴":
-            change = -3 * stacks
-            ch["mentality"] = clamp_mentality(ch["mentality"] + change)
-            lines.append(f"붕괴 {stacks}스택: 정신력 {change}")
+            actual = apply_mental_damage(ch, 3 * stacks, lines, f"붕괴 {stacks}스택")
+            lines.append(f"붕괴 {stacks}스택: 정신력 -{actual}")
         elif keyword == "오감":
             change = 5 * stacks
             ch["mentality"] = clamp_mentality(ch["mentality"] + change)
@@ -838,9 +855,8 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         elif keyword == "회전":
             triggered = sum(1 for _ in range(stacks) if chance_hit(30))
             if triggered:
-                change = -5 * triggered
-                ch["mentality"] = clamp_mentality(ch["mentality"] + change)
-                lines.append(f"회전: 정신력 {change} ({triggered}회 발동)")
+                actual = apply_mental_damage(ch, 5 * triggered, lines, f"회전 {triggered}회")
+                lines.append(f"회전: 정신력 -{actual} ({triggered}회 발동)")
         elif keyword == "수해":
             requested = sum(1 for _ in range(stacks) if chance_hit(50)) * 3
             healed = apply_healing(ch, requested)
@@ -852,8 +868,8 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             lines.append(f"방사능 {stacks}스택: 체력 -{actual}")
         elif keyword == "밀랍 날개":
             cost = stacks * 3
-            ch["mentality"] = clamp_mentality(ch["mentality"] - cost)
-            lines.append(f"밀랍 날개 {stacks}스택: 정신력 -{cost}")
+            actual = apply_mental_damage(ch, cost, lines, f"밀랍 날개 {stacks}스택")
+            lines.append(f"밀랍 날개 {stacks}스택: 정신력 -{actual}")
         elif keyword == "호흡":
             remaining = max(0, stacks - 1)
             if remaining:
@@ -876,6 +892,9 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         lines.append("방전: 다음 턴 무기 효과 발동 불가")
     weapon_state["turn_boundary_processing"] = False
     weapon_state["staggered_this_turn"] = False
+    if weapon_state.pop("holy_first_turn_protection", False):
+        lines.append("십자가 [신성]: 첫 턴 보호 종료 (전투당 1회)")
+
     if weapon_state.pop("flow_line_notice", False):
         lines.append("흐트러짐선 도달: 행동 불가 및 예약 스킬 취소 처리")
     return lines
@@ -894,6 +913,10 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     if ch.get("artifact") == "저주의 부적":
         ch["mentality"] = clamp_mentality(int(ch.get("mentality", 0)) - 2)
         lines.append(f"저주의 부적: 매 턴 정신력 -2 → {ch['mentality']}")
+    if ch.get("artifact") == "당신의 이름은?":
+        before = int(ch.get("mentality", 0))
+        ch["mentality"] = clamp_mentality(before - 2)
+        lines.append(f"흐려지는 정체성: 매 턴 정신력 -{before - ch['mentality']} → {ch['mentality']}")
     if weapon_state.pop("test_overload_next_turn", False):
         statuses["과부하"] = 1
         lines.append("과부하: 받는 피해 +2, 합 위력 -3 (다음 턴)")
@@ -2600,6 +2623,10 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
         # 흐트러짐 및 흐트러짐선 파괴 상태는 전투 단위이므로 새 전투에서 초기화합니다.
         ch.setdefault("statuses", {}).pop("흐트러짐", None)
         weapon_state = ch.setdefault("weapon_state", {})
+        if ch.get("artifact") == "십자가":
+            weapon_state["holy_first_turn_protection"] = True
+        else:
+            weapon_state.pop("holy_first_turn_protection", None)
         for state_key in (
             "flow_line_broken",
             "flow_line_notice",
@@ -2830,9 +2857,8 @@ def trigger_sinking_on_hit(target: dict, lines: list[str], label: str) -> None:
         return
     mental_damage = stacks // 2
     if mental_damage > 0:
-        before = int(target.get("mentality", 0))
-        target["mentality"] = clamp_mentality(before - mental_damage)
-        lines.append(f"{label}: 침잠 {stacks} 발동, 정신력 -{before - target['mentality']}")
+        actual = apply_mental_damage(target, mental_damage, lines, f"{label}: 침잠 {stacks}")
+        lines.append(f"{label}: 침잠 {stacks} 발동, 정신력 -{actual}")
     bloom = max(0, int(target.setdefault("statuses", {}).get("개화", 0)))
     if bloom:
         recovered = target["mentality"]
@@ -2858,18 +2884,18 @@ def apply_flower_skill_effects(attacker: dict, defender: dict, skill: dict,
         add_keyword(defender, "침잠", 2)
         stacks = int(defender.setdefault("statuses", {}).get("침잠", 0))
         mental_damage = stacks * 2
-        before = int(defender.get("mentality", 0))
-        raw = before - mental_damage
-        overflow = max(0, -30 - raw)
-        defender["mentality"] = clamp_mentality(raw)
-        lines.append(f"침잠쇄도: 정신력 피해 {before - defender['mentality']}")
+        actual_mental = apply_mental_damage(defender, mental_damage, lines, "침잠쇄도")
+        overflow = 0 if (defender.get("artifact") == "십자가"
+                         and defender.setdefault("weapon_state", {}).get("holy_first_turn_protection")) else max(
+            0, -30 - (int(defender.get("mentality", 0)) - mental_damage)
+        )
+        lines.append(f"침잠쇄도: 정신력 피해 {actual_mental}")
         if overflow:
             extra = apply_damage(defender, overflow)
             lines.append(f"침잠쇄도: 정신력 -30 초과분 추가 피해 {extra}")
     elif name == "찬란한 봄바람":
-        before = int(defender.get("mentality", 0))
-        defender["mentality"] = clamp_mentality(before - 10)
-        lines.append(f"정신력 피해: {before - defender['mentality']}")
+        actual_mental = apply_mental_damage(defender, 10, lines, "찬란한 봄바람")
+        lines.append(f"정신력 피해: {actual_mental}")
     elif name == "섬격":
         add_keyword(defender, "출혈", 2)
         add_keyword(attacker, "호흡", 1)
