@@ -1679,6 +1679,14 @@ TRAINING_TABLES = {
     "심화수련": {"cost": 5, "currency": "흰 매듭", "weights": {"특급": 1.0, "1급": 9.0, "2급": 30.0, "3급": 60.0}},
 }
 
+# 다른 스킬의 효과로 연계·후속 발동되거나 전투 중 생성되는 스킬은 수련 대상이 아닙니다.
+NON_TRAINABLE_SKILLS = {
+    "골단",
+    "헤드샷",
+    "처분",
+    "Furioso-Replica",
+}
+
 
 @bot.tree.command(name="기술수련", description="이화 수련장에서 스킬을 무작위로 습득합니다. (관리자 전용)")
 @app_commands.default_permissions(administrator=True)
@@ -1709,7 +1717,7 @@ async def skill_training(interaction: discord.Interaction, training: app_command
     tier_map = load_skill_tiers()
     catalog = load_skills()
     pools = {
-        tier: [name for name in catalog if tier_map.get(name) == tier and name not in ch["skills"] and name not in ch.get("temporary_skills", []) and name not in ("처분", "Furioso-Replica")]
+        tier: [name for name in catalog if tier_map.get(name) == tier and name not in ch["skills"] and name not in ch.get("temporary_skills", []) and name not in NON_TRAINABLE_SKILLS and not name.endswith("[연계]")]
         for tier in config["weights"]
     }
     selected_tier = random.choices(
