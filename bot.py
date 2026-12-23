@@ -1123,8 +1123,10 @@ def build_sheet_embed(uid: str) -> discord.Embed:
     )
     catalog = load_skills()
     marked_skill = ch.setdefault("weapon_state", {}).get("directive_marked_skill")
+    skill_tiers = ch.get("skill_tiers", {})
+    tier_catalog = load_skill_tiers()
     skill_lines = [
-        f"• **{n}**{' [지령]' if n == marked_skill else ''} — {skill_bits(catalog[n])}" if n in catalog else f"• {n}{' [지령]' if n == marked_skill else ''} (skills.json 에 없음)"
+        f"• **{n}** ({skill_tiers.get(n, tier_catalog.get(n, '급수 미등록'))}){' [지령]' if n == marked_skill else ''} — {skill_bits(catalog[n])}" if n in catalog else f"• {n}{' [지령]' if n == marked_skill else ''} (skills.json 에 없음)"
         for n in ch["skills"]
     ]
     embed.add_field(
