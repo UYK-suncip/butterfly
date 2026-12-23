@@ -711,11 +711,6 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     withdrawal = int(attacker.setdefault("statuses", {}).get("금단증상", 0))
     if withdrawal:
         damage = int(damage * (1 + withdrawal / 100))
-    bait = max(0, int(defender.setdefault("statuses", {}).get("미끼", 0)))
-    if unopposed and bait:
-        before_bait = damage
-        damage = max(0, damage - 2 * bait)
-        lines.append(f"미끼 {bait}: 일방 공격 피해 -{before_bait - damage}")
     return max(0, damage)
 
 
@@ -777,6 +772,11 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         before_reduction = damage
         damage //= 2
         lines.append(f"{label}: 파괴불가코인 파괴 — 피해량 절반 감소 ({before_reduction} → {damage})")
+    bait = max(0, int(defender.setdefault("statuses", {}).get("미끼", 0)))
+    if unopposed and bait:
+        before_bait = damage
+        damage = max(0, damage - 2 * bait)
+        lines.append(f"미끼 {bait}: 일방 공격 피해 -{before_bait - damage}")
     return max(0, damage)
 
 
@@ -2758,7 +2758,8 @@ def apply_mirror_passive(owner: dict, other: dict, lines: list[str], owner_label
 
 
 def apply_received_hit_passive(defender: dict, lines: list[str], label: str) -> None:
-    if defender.get("armor") == "미끼 초롱" and int(defender.setdefault("statuses", {}).get("도발", 0)) > 0:
+    if (not is_dead(defender) and defender.get("armor") == "미끼 초롱"
+            and int(defender.setdefault("statuses", {}).get("도발", 0)) > 0):
         healed = apply_healing(defender, 3)
         lines.append(f"미끼 초롱 [루어]: 피격 후 체력 +{healed} ({label})")
 
