@@ -3719,6 +3719,8 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
         target_kw("내면")
     if name == "서리쇄도":
         target_kw("서리", 2)
+    if name == "수월풍가":
+        self_kw("신속")
     if name == "절대영도":
         target_kw("동상")
     if name == "열원차단":
