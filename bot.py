@@ -832,6 +832,12 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             defenses.remove(effect)
     lines = []
     if statuses.pop("행동불가", 0):
+    ego_state = ch.get("ego_state", {})
+    if int(ego_state.get("turns", 0)) > 0:
+        ego_state["turns"] = int(ego_state["turns"]) - 1
+        if ego_state["turns"] <= 0:
+            ch.pop("ego_state", None)
+            lines.append("E.G.O 각성 상태 종료")
         lines.append("판돌리기: 행동불가 효과 종료")
     weapon_state = ch.setdefault("weapon_state", {})
     pending_result_lines = weapon_state.pop("pending_turn_result_lines", [])
@@ -933,6 +939,12 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         gained_bait = add_keyword(ch, "미끼")
         lines.append(f"미끼 초롱 [낚시]: 미끼 {gained_bait} 획득")
     if ch.get("artifact") == "저주의 부적":
+    ego_state = ch.get("ego_state", {})
+    if int(ego_state.get("turns", 0)) > 0:
+        drain = int(ego_state.get("mental_drain", 0))
+        before = int(ch.get("mentality", 0))
+        ch["mentality"] = clamp_mentality(before - drain)
+        lines.append(f"E.G.O 유지: 정신력 {before} → {ch['mentality']} (-{before - ch['mentality']})")
         ch["mentality"] = clamp_mentality(int(ch.get("mentality", 0)) - 2)
         lines.append(f"저주의 부적: 매 턴 정신력 -2 → {ch['mentality']}")
     if ch.get("artifact") == "당신의 이름은?":
@@ -2402,6 +2414,47 @@ class ClashSettingsModal(discord.ui.Modal):
 
 
 class ManageView(discord.ui.View):
+
+class EgoTestSelect(discord.ui.Select):
+    def __init__(self, uid: str):
+        self.uid = uid
+        options = [
+            discord.SelectOption(label="만년빙괴", description="SnowBall · 합 +2 · 턴당 정신력 -6"),
+            discord.SelectOption(label="자의선풍", description="seotive · 합 +1 · 턴당 정신력 -4"),
+            discord.SelectOption(label="집행권고", description="뉴갓 · 합 +4 · 턴당 정신력 -8"),
+        ]
+        super().__init__(placeholder="테스트 개화할 E.G.O 선택", min_values=1, max_values=1, options=options)
+
+    async def callback(self, interaction: discord.Interaction):
+        ch = CHARACTERS[self.uid]
+        settings = {
+            "만년빙괴": {"clash_bonus": 2, "mental_drain": 6},
+            "자의선풍": {"clash_bonus": 1, "mental_drain": 4},
+            "집행권고": {"clash_bonus": 4, "mental_drain": 8},
+        }
+        ego_name = self.values[0]
+        ch["ego_state"] = {"name": ego_name, "turns": 3, **settings[ego_name]}
+        save_characters()
+        await refresh_sheet(self.uid)
+        await interaction.response.edit_message(
+            content=f"**{ego_name}** 테스트 개화 완료! 3턴 동안 합 +{settings[ego_name]['clash_bonus']}, 턴 시작 시 정신력 -{settings[ego_name]['mental_drain']} 적용.",
+            view=None,
+        )
+
+
+class EgoTestView(discord.ui.View):
+    def __init__(self, uid: str):
+        super().__init__(timeout=120)
+        self.uid = uid
+        self.add_item(EgoTestSelect(uid))
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if str(interaction.user.id) != self.uid and not is_server_admin(interaction):
+            await interaction.response.send_message("캐릭터 소유자 또는 서버 관리자만 사용할 수 있습니다.", ephemeral=True)
+            return False
+        return True
+
+
     """페이지 0: 무기 / 방어구 / 아티팩트 / 스킬
     페이지 1: 아이템 지급 / 아이템 제거 / 상태이상 부여 / 상태이상 해제"""
 
@@ -2471,6 +2524,9 @@ class ManageView(discord.ui.View):
             self.add_item(following_status)
 
         if page == PAGE_CLASH:
+            ego_test_button = discord.ui.Button(label="E.G.O 테스트 개화", style=discord.ButtonStyle.success, row=0)
+            ego_test_button.callback = self.open_ego_test
+            self.add_item(ego_test_button)
             clash_button = discord.ui.Button(label="합 설정 수정", style=discord.ButtonStyle.primary, row=4)
             clash_button.callback = self.edit_clash_settings
             self.add_item(clash_button)
@@ -2485,6 +2541,13 @@ class ManageView(discord.ui.View):
         self.add_item(toggle)
 
     async def edit_clash_settings(self, interaction: discord.Interaction):
+    async def open_ego_test(self, interaction: discord.Interaction):
+        await interaction.response.send_message(
+            "테스트로 개화시킬 E.G.O를 선택하세요.",
+            view=EgoTestView(self.uid),
+            ephemeral=True,
+        )
+
         await interaction.response.send_modal(ClashSettingsModal(self.uid, self.page, self.status_page))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
@@ -3424,6 +3487,9 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         )
     base_name = skill.get("base_name", skill.get("name", ""))
     modifier += int(skill.get("clash_modifier_bonus", 0))
+    ego_state = ch.get("ego_state", {})
+    if int(ego_state.get("turns", 0)) > 0:
+        modifier += int(ego_state.get("clash_bonus", 0))
     if ch.get("weapon") == "진리의 마법 지팡이 (a.k.a 화력)" and "마법" in skill.get("props", []):
         modifier += 2
     if is_attacker and base_name in SWORDSMANSHIP_SKILLS and ch.get("artifact") == "검영참":
