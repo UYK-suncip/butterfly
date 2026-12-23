@@ -167,6 +167,7 @@ def load_characters() -> dict:
                 if int(count) > 0
             )
             ch["crafted_recipes"] = list(known_recipes)
+        _atomic_write(CHAR_FILE, data)
         return data
     return {}
 
