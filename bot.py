@@ -831,13 +831,13 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         if effect["turns"] <= 0:
             defenses.remove(effect)
     lines = []
-    if statuses.pop("행동불가", 0):
     ego_state = ch.get("ego_state", {})
     if int(ego_state.get("turns", 0)) > 0:
         ego_state["turns"] = int(ego_state["turns"]) - 1
         if ego_state["turns"] <= 0:
             ch.pop("ego_state", None)
             lines.append("E.G.O 각성 상태 종료")
+    if statuses.pop("행동불가", 0):
         lines.append("판돌리기: 행동불가 효과 종료")
     weapon_state = ch.setdefault("weapon_state", {})
     pending_result_lines = weapon_state.pop("pending_turn_result_lines", [])
@@ -938,13 +938,13 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     if ch.get("armor") == "미끼 초롱" and int(statuses.get("도발", 0)) > 0:
         gained_bait = add_keyword(ch, "미끼")
         lines.append(f"미끼 초롱 [낚시]: 미끼 {gained_bait} 획득")
-    if ch.get("artifact") == "저주의 부적":
     ego_state = ch.get("ego_state", {})
     if int(ego_state.get("turns", 0)) > 0:
         drain = int(ego_state.get("mental_drain", 0))
         before = int(ch.get("mentality", 0))
         ch["mentality"] = clamp_mentality(before - drain)
         lines.append(f"E.G.O 유지: 정신력 {before} → {ch['mentality']} (-{before - ch['mentality']})")
+    if ch.get("artifact") == "저주의 부적":
         ch["mentality"] = clamp_mentality(int(ch.get("mentality", 0)) - 2)
         lines.append(f"저주의 부적: 매 턴 정신력 -2 → {ch['mentality']}")
     if ch.get("artifact") == "당신의 이름은?":
@@ -1039,7 +1039,6 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     return lines
 
 
-def load_skills() -> dict:
 EGO_SKILL_LINES = {
     "만년빙괴": [
         "서리쇄도: 4코인 / 코인값 +4 [성질:마법/빙결] [상대에게 서리 2 부여] [5]",
@@ -1060,6 +1059,9 @@ EGO_SKILL_LINES = {
         "사형집행: 1코인 / 코인값 +0 [성질:집행] [5]",
     ],
 }
+
+
+def load_skills() -> dict:
     """skills.json -> {스킬 이름: 파싱된 스킬}. 호출할 때마다 읽으므로 봇을 끄지 않고 수정 가능."""
     if not SKILL_FILE.exists():
         _atomic_write(SKILL_FILE, DEFAULT_SKILLS)
@@ -2435,8 +2437,6 @@ class ClashSettingsModal(discord.ui.Modal):
         await refresh_sheet(self.uid)
 
 
-class ManageView(discord.ui.View):
-
 class EgoTestSelect(discord.ui.Select):
     def __init__(self, uid: str):
         self.uid = uid
@@ -2477,6 +2477,7 @@ class EgoTestView(discord.ui.View):
         return True
 
 
+class ManageView(discord.ui.View):
     """페이지 0: 무기 / 방어구 / 아티팩트 / 스킬
     페이지 1: 아이템 지급 / 아이템 제거 / 상태이상 부여 / 상태이상 해제"""
 
@@ -2562,7 +2563,6 @@ class EgoTestView(discord.ui.View):
         toggle.callback = self.toggle_page
         self.add_item(toggle)
 
-    async def edit_clash_settings(self, interaction: discord.Interaction):
     async def open_ego_test(self, interaction: discord.Interaction):
         await interaction.response.send_message(
             "테스트로 개화시킬 E.G.O를 선택하세요.",
@@ -2570,6 +2570,7 @@ class EgoTestView(discord.ui.View):
             ephemeral=True,
         )
 
+    async def edit_clash_settings(self, interaction: discord.Interaction):
         await interaction.response.send_modal(ClashSettingsModal(self.uid, self.page, self.status_page))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
@@ -5097,8 +5098,6 @@ async def skill_autocomplete(interaction: discord.Interaction, current: str):
     battle = ACTIVE_BATTLES.get(str(interaction.guild_id or interaction.channel_id))
     if not battle or uid not in battle["players"] + battle["enemies"]:
         return []
-    available = list(ch["skills"])
-    available.extend(n for n in ch.get("temporary_skills", []) if n not in available)
     ego_state = ch.get("ego_state", {})
     if int(ego_state.get("turns", 0)) > 0:
         available = [parse_skill(line)["name"] for line in EGO_SKILL_LINES.get(ego_state.get("name"), [])]
@@ -5155,7 +5154,6 @@ async def use_skill(
         int(ego_state.get("turns", 0)) > 0
         and skill in [parse_skill(line)["name"] for line in EGO_SKILL_LINES.get(ego_state.get("name"), [])]
     )
-    if skill not in ch["skills"] and not temporary_available:
     if skill not in ch["skills"] and not temporary_available and not ego_available:
         await reply_error(interaction, f"`{skill}` 스킬을 보유하고 있지 않거나 현재 사용할 수 있는 임시 스킬이 아닙니다.")
         return
