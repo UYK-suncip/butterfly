@@ -277,6 +277,21 @@
       "name": "어느 가능성",
       "tier": "특급",
       "category": "재화"
+    },
+    {
+      "name": "흰 실",
+      "tier": null,
+      "category": "재화"
+    },
+    {
+      "name": "붉은 실",
+      "tier": null,
+      "category": "재화"
+    },
+    {
+      "name": "주홍 실",
+      "tier": null,
+      "category": "재화"
     }
   ]
 }
