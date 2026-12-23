@@ -180,6 +180,14 @@ def save_characters() -> None:
         character["mentality"] = clamp_mentality(character.get("mentality", 0))
         character["max_hp"] = max(1, int(character.get("max_hp", 100)))
         character["hp"] = min(max(0, int(character.get("hp", 0))), character["max_hp"])
+    for character in CHARACTERS.values():
+        if character.get("ego_ever_awakened"):
+            mentality = int(character.get("mentality", 0))
+            if mentality > -30:
+                character["ego_corrosion_armed"] = True
+            elif character.get("ego_corrosion_armed", True) and not character.get("ego_corrosion_pending", False):
+                character["ego_corrosion_pending"] = True
+                character["ego_corrosion_armed"] = False
     _atomic_write(CHAR_FILE, CHARACTERS)
     if "ACTIVE_BATTLES" in globals():
         _atomic_write(BATTLE_FILE, ACTIVE_BATTLES)
@@ -1086,6 +1094,12 @@ EGO_SKILL_LINES = {
     ],
 }
 
+EGO_CORROSION_LINES = {
+    "만년빙괴": "영겁빙쇄: 3코인 / 코인값 +5 [성질:마법/빙결] [전체 범위, 피아식별불가] [파괴불가코인] [0]",
+    "자의선풍": "과의식증: 5코인 / 코인값 +4 [성질:seotive] [전체 범위, 피아식별불가] [파괴불가코인] [0]",
+    "집행권고": "무죄부정: 5코인 / 코인값 +5 [성질:집행] [전체 범위, 피아식별불가] [파괴불가코인] [0]",
+}
+
 
 def load_skills() -> dict:
     """skills.json -> {스킬 이름: 파싱된 스킬}. 호출할 때마다 읽으므로 봇을 끄지 않고 수정 가능."""
@@ -1111,6 +1125,7 @@ def load_skills() -> dict:
             lines.append(curse_skill)
     for ego_lines in EGO_SKILL_LINES.values():
         lines.extend(ego_lines)
+    lines.extend(EGO_CORROSION_LINES.values())
 
     skills = {}
     for line in lines:
@@ -2482,6 +2497,9 @@ class EgoTestSelect(discord.ui.Select):
         }
         ego_name = self.values[0]
         ch["ego_state"] = {"name": ego_name, "turns": 3, **settings[ego_name]}
+        ch["ego_ever_awakened"] = True
+        ch["ego_corrosion_armed"] = True
+        ch["ego_corrosion_pending"] = False
         save_characters()
         await refresh_sheet(self.uid)
         await interaction.response.edit_message(
@@ -3536,6 +3554,8 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         )
     base_name = skill.get("base_name", skill.get("name", ""))
     modifier += int(skill.get("clash_modifier_bonus", 0))
+    if base_name in {parse_skill(line)["name"] for line in EGO_CORROSION_LINES.values()}:
+        modifier += 50
     ego_state = ch.get("ego_state", {})
     if int(ego_state.get("turns", 0)) > 0:
         modifier += int(ego_state.get("clash_bonus", 0))
@@ -4554,6 +4574,17 @@ async def progress_turn(interaction: discord.Interaction):
         state = CHARACTERS[participant_uid].setdefault("weapon_state", {})
         if state.pop("staggered_next_turn", False):
             state["staggered_this_turn"] = True
+    forced_corrosion = []
+    for participant_uid in players + enemies:
+        participant = CHARACTERS[participant_uid]
+        if participant.get("ego_corrosion_pending"):
+            ego_name = participant.get("ego_state", {}).get("name")
+            corrosion_skill = EGO_CORROSION_LINES.get(ego_name)
+            if corrosion_skill:
+                corrosion_name = parse_skill(corrosion_skill)["name"]
+                queues.setdefault(participant_uid, []).insert(0, {"skill": corrosion_name, "target_uid": None, "forced_ego_corrosion": True})
+                participant["ego_corrosion_pending"] = False
+                forced_corrosion.append(participant["name"])
     if not any(queues.values()):
         await reply_error(interaction, "예약된 스킬이 없습니다. `/스킬사용`으로 먼저 예약하세요.")
         return
