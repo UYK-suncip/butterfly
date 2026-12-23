@@ -1269,6 +1269,37 @@
           "description": "턴 시작 시 자신에게 도발이 있다면 미끼를 얻는다."
         }
       ]
+    },
+    {
+      "name": "리우 제식 도복",
+      "tier": "1급",
+      "slot": "armor",
+      "incoming_power_reduction": 4,
+      "burn_damage_reduction": 6,
+      "materials": [
+        {
+          "name": "방열코트",
+          "amount": 1
+        },
+        {
+          "name": "마나석",
+          "amount": 3
+        },
+        {
+          "name": "백옥",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "방열",
+          "description": "화상으로 받는 피해 -6."
+        },
+        {
+          "name": "리우 방진",
+          "description": "턴 종료 시 정신력이 감소했다면 정신력 10 회복."
+        }
+      ]
     }
   ],
   "artifacts": [
