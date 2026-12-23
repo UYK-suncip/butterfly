@@ -331,6 +331,20 @@ def load_currencies() -> list:
     return load_catalog(CURRENCY_FILE, {"currencies": []}, "currencies")
 
 
+def load_currency_options() -> list:
+    """재화와 제작 재료로 사용되는 장비를 /재화변경에서 함께 선택할 수 있게 합니다."""
+    entries = list(load_currencies())
+    known = {str(entry.get("name", "")) for entry in entries}
+    equipment = load_equipment()
+    for group in ("weapons", "armors", "artifacts"):
+        for entry in equipment.get(group, []):
+            name = str(entry.get("name", "")).strip()
+            if name and name not in known:
+                entries.append({"name": name, "category": "장비"})
+                known.add(name)
+    return entries
+
+
 def has_weapon(ch: dict) -> bool:
     """장착한 무기가 equipment.json 의 무기 목록에 있어야 '무기 있음'으로 인정"""
     names = {str(e.get("name", "")) for e in load_equipment().get("weapons", [])}
@@ -1722,7 +1736,7 @@ async def craft(interaction: discord.Interaction, recipe: Optional[str] = None):
 async def currency_autocomplete(interaction: discord.Interaction, current: str):
     return [
         app_commands.Choice(name=str(entry["name"])[:100], value=str(entry["name"])[:100])
-        for entry in load_currencies()
+        for entry in load_currency_options()
         if current.lower() in str(entry.get("name", "")).lower()
     ][:25]
 
@@ -1749,7 +1763,7 @@ async def change_currency(
     if not can_manage(interaction, uid):
         await reply_error(interaction, "본인 캐릭터이거나 서버 관리 권한이 있어야 합니다.")
         return
-    if currency not in {str(e["name"]) for e in load_currencies()}:
+    if currency not in {str(e["name"]) for e in load_currency_options()}:
         await reply_error(interaction, "재화 목록에 없는 항목입니다.")
         return
     inventory = ch.setdefault("currencies", {})
