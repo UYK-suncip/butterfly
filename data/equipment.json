@@ -511,7 +511,7 @@
     },
     {
       "name": "어느 가능성",
-      "tier": "1급",
+      "tier": "특급",
       "slot": "weapon",
       "slashing_power": 3,
       "other_power": 3,
@@ -526,6 +526,10 @@
         },
         {
           "name": "운석",
+          "amount": 2
+        },
+        {
+          "name": "어느 변수",
           "amount": 1
         }
       ],
@@ -533,6 +537,10 @@
         {
           "name": "가능성",
           "description": "30% 확률로 코인 재사용."
+        },
+        {
+          "name": "꽃 피우지 않은 불꽃",
+          "description": "재료로서 사용 가능."
         }
       ],
       "crafting_material": true
