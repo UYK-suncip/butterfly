@@ -2498,6 +2498,7 @@ class EgoTestSelect(discord.ui.Select):
         ego_name = self.values[0]
         ch["ego_state"] = {"name": ego_name, "turns": 3, **settings[ego_name]}
         ch["ego_ever_awakened"] = True
+        ch["ego_awakened_name"] = ego_name
         ch["ego_corrosion_armed"] = True
         ch["ego_corrosion_pending"] = False
         save_characters()
@@ -4578,7 +4579,7 @@ async def progress_turn(interaction: discord.Interaction):
     for participant_uid in players + enemies:
         participant = CHARACTERS[participant_uid]
         if participant.get("ego_corrosion_pending"):
-            ego_name = participant.get("ego_state", {}).get("name")
+            ego_name = participant.get("ego_awakened_name")
             corrosion_skill = EGO_CORROSION_LINES.get(ego_name)
             if corrosion_skill:
                 corrosion_name = parse_skill(corrosion_skill)["name"]
