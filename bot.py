@@ -5141,11 +5141,6 @@ async def use_skill(
     if uid not in participants:
         await reply_error(interaction, "현재 전투에 참여 중인 캐릭터만 /스킬사용을 사용할 수 있습니다.")
         return
-    temporary_available = bool(
-        battle
-        and uid in battle["players"] + battle["enemies"]
-        and skill in ch.get("temporary_skills", [])
-    )
     ego_state = ch.get("ego_state", {})
     temporary_available = bool(battle and uid in battle["players"] + battle["enemies"] and skill in ch.get("temporary_skills", []))
     ego_available = (
