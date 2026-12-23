@@ -409,7 +409,7 @@ def parse_skill(text: str) -> dict:
         coins = int(coin_m.group(1))
         value_m = SKILL_VALUE_RE.search(plain)
         value = int(value_m.group(1).replace(" ", "")) if value_m else 1
-        if not 1 <= coins <= 100 or not 1 <= value <= 1000:
+        if not 1 <= coins <= 100 or not 0 <= value <= 1000:
             raise ValueError("코인 수 또는 코인값 범위를 벗어났습니다.")
 
     stat_effects = [
@@ -5150,6 +5150,7 @@ async def use_skill(
         and skill in ch.get("temporary_skills", [])
     )
     ego_state = ch.get("ego_state", {})
+    temporary_available = bool(battle and uid in battle["players"] + battle["enemies"] and skill in ch.get("temporary_skills", []))
     ego_available = (
         int(ego_state.get("turns", 0)) > 0
         and skill in [parse_skill(line)["name"] for line in EGO_SKILL_LINES.get(ego_state.get("name"), [])]
