@@ -815,6 +815,8 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         if effect["turns"] <= 0:
             defenses.remove(effect)
     lines = []
+    if statuses.pop("행동불가", 0):
+        lines.append("판돌리기: 행동불가 효과 종료")
     weapon_state = ch.setdefault("weapon_state", {})
     pending_result_lines = weapon_state.pop("pending_turn_result_lines", [])
     if pending_result_lines:
@@ -4362,7 +4364,8 @@ async def progress_turn(interaction: discord.Interaction):
         if is_dead(CHARACTERS[uid]):
             continue
         action_state = CHARACTERS[uid].setdefault("weapon_state", {})
-        if action_state.get("staggered_this_turn") or action_state.get("staggered_next_turn") or CHARACTERS[uid].setdefault("statuses", {}).pop("행동불가", 0):
+        action_disabled = bool(CHARACTERS[uid].setdefault("statuses", {}).pop("행동불가", 0))
+        if action_state.get("staggered_this_turn") or action_state.get("staggered_next_turn") or action_disabled:
             skipped = discord.Embed(
                 title=f"{CHARACTERS[uid]['name']} — 행동 불가",
                 description="흐트러짐 또는 판돌리기 효과로 예약된 스킬이 취소되었습니다.",
