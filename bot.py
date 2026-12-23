@@ -321,6 +321,7 @@ def load_status_keywords() -> list:
         "벌금": "받는 위력 +5, 주는 위력 -1.",
         "사형": "받는 위력 +10, 주는 위력 -5.",
         "유죄": "공격 적중 시 체력 -7, 정신력 -2.",
+        "로직 아틀리에제 고속분쇄탄": "로직 아틀리에제 소총의 특수 탄약. 사용 시 1발 소모.",
     }
     known = {str(entry.get("name", "")) for entry in entries}
     entries.extend({"name": name, "desc": desc} for name, desc in additions.items() if name not in known)
@@ -1816,6 +1817,7 @@ TRAINING_TABLES = {
 NON_TRAINABLE_SKILLS = {
     "골단",
     "헤드샷",
+    "로직 아틀리에제 고속분쇄탄",
     "처분",
     "Furioso-Replica",
 }
@@ -3234,7 +3236,7 @@ def prepare_new_skill_costs(ch: dict, skill: dict, special: dict, lines: list[st
         lines.append("고속분쇄탄: 특수 탄약 1 소모, 코인값 +24로 변경")
     if name in ("삶의 마침표", "연계:타겟 지정", "한 점만 노린다", "응사"):
         needed = 1 if name == "한 점만 노린다" else 3
-        penalty = {"삶의 마침표": 4, "연계:타겟 지정": 3, "한 점만 노린다": 12, "응사": 2}[name]
+        penalty = {"삶의 마침표": 2, "연계:타겟 지정": 1, "한 점만 노린다": 12, "응사": 2}[name]
         available = max(0, int(statuses.get("탄환", 0)))
         spent = min(needed, available)
         if spent:
@@ -3431,6 +3433,8 @@ def missing_special_gear(ch: dict, skill: dict) -> Optional[str]:
     raw, name = skill.get("raw", ""), skill.get("name", "")
     if name == "무기 예열" and not has_named_gear(ch, "라미에르[여명]", "라미에르[황혼]", "스티그마 공방제 무기"):
         return "라미에르[여명] / 라미에르[황혼] / 스티그마제 공방 무기 중 하나"
+    if name == "로직 아틀리에제 고속분쇄탄" and ch.get("weapon") != "로직 아틀리에제 소총":
+        return "로직 아틀리에제 소총"
     if "차원검 필요" in raw and not has_named_gear(ch, "차원검"):
         return "차원검"
     return None
@@ -3454,7 +3458,7 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         skill["no_clash"] = True
     if ch.get("weapon") == "로직 아틀리에제 소총" and "베기" in skill.get("props", []):
         skill["props"] = [prop for prop in skill["props"] if prop != "베기"]
-        skill["props"] = list(dict.fromkeys(skill["props"] + ["마법"]))
+        skill["props"] = list(dict.fromkeys(skill["props"] + ["마법", "불"]))
         special["rifle_conversion"] = True
     if ch.get("weapon") == "진리의 마법 지팡이 (a.k.a 화력)" and "베기" in skill.get("props", []):
         skill["props"] = [prop for prop in skill["props"] if prop != "베기"]
