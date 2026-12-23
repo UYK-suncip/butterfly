@@ -972,8 +972,11 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     if int(ego_state.get("turns", 0)) > 0:
         drain = int(ego_state.get("mental_drain", 0))
         before = int(ch.get("mentality", 0))
-        ch["mentality"] = clamp_mentality(before - drain)
-        lines.append(f"E.G.O 유지: 정신력 {before} → {ch['mentality']} (-{before - ch['mentality']})")
+        actual_drain = apply_mental_damage(ch, drain, lines, "E.G.O 유지")
+        if int(ch.setdefault("statuses", {}).get("자의식", 0)) > 0:
+            lines.append(f"E.G.O 유지: 정신력 감소 {drain}를 침잠으로 변환")
+        else:
+            lines.append(f"E.G.O 유지: 정신력 {before} → {ch['mentality']} (-{actual_drain})")
         ego_state["turns"] = int(ego_state["turns"]) - 1
         if ego_state["turns"] <= 0:
             ch.pop("ego_state", None)
