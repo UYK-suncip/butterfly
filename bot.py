@@ -4071,6 +4071,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             weapon_bonus += weapon_attack_bonus(ch, found, lines)
     if skill_activates:
         prepare_new_skill_costs(ch, found, special, lines)
+        if int(ch.setdefault("statuses", {}).get("유죄", 0)) > 0 and found.get("coins", 0) > 0:
+            guilt_damage = apply_damage(ch, 7)
+            guilt_mental = apply_mental_damage(ch, 2, lines, "유죄")
+            lines.append(f"유죄: 공격 대가로 체력 -{guilt_damage}, 정신력 -{guilt_mental}")
         if special["base_name"] == "재판진행" and target_ch is not None and int(target_ch.setdefault("statuses", {}).get("재판", 0)) > 0:
             verdict = random.choice(("징역", "벌금", "사형"))
             target_ch["statuses"].pop("재판", None)
@@ -4262,10 +4266,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     unopposed=(no_clash_action or bool(found.get("no_clash", False))),
                 )
                 actual = apply_damage(target_ch, damage)
-                if int(target_ch.setdefault("statuses", {}).get("유죄", 0)) > 0:
-                    guilt_damage = apply_damage(target_ch, 7)
-                    guilt_mental = apply_mental_damage(target_ch, 2, lines, "유죄")
-                    lines.append(f"유죄: 추가 체력 피해 {guilt_damage}, 정신력 피해 {guilt_mental}")
                 apply_received_hit_passive(target_ch, lines, "공격")
                 if found.get("test_keyword") and ch.get("weapon") == "테스트::추상" and test_weapon_active and not is_dead(target_ch):
                     add_keyword(target_ch, "마비")
