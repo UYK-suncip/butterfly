@@ -3883,7 +3883,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             and found.get("unbreakable_coin", False)):
         found["_unbreakable_coin_destroyed"] = True
         lines.append("파괴불가코인 파괴: 스킬 효과는 발동하지만 피해량 절반 감소")
-    if skill_activates and not no_clash_action and special["base_name"] == "광란의 유열(流悅)" and not clash_won:
+    if skill_activates and special["base_name"] == "광란의 유열(流悅)" and not clash_won:
         found["value"] += 2
         special["flat_power"] += 2
         lines.append("합 패배: 공격 위력 +2, 공격 코인 위력 +2, 3회 재사용")
