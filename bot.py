@@ -304,6 +304,15 @@ def load_status_keywords() -> list:
         "방전": "다음 턴 동안 무기 효과 발동 불가.",
         "마이크로칩": "다음 턴 테스트 키워드 공격을 받을 때 추가 피해를 받는다.",
         "복수": "아군 사망 수만큼 레볼루시옹의 코인값 증가. 턴 종료 시 소멸.",
+        "서리": "3스택당 주는 위력 -2.",
+        "동상": "턴 종료 시 체력 -2, 정신력 -5.",
+        "자의식": "받는 정신력 감소를 침잠으로 변환.",
+        "내면": "턴 종료 시 정신력 -3.",
+        "재판": "받는 위력 +3, 주는 위력 -3.",
+        "징역": "받는 위력 +1, 주는 위력 -5.",
+        "벌금": "받는 위력 +5, 주는 위력 -1.",
+        "사형": "받는 위력 +10, 주는 위력 -5.",
+        "유죄": "공격 적중 시 체력 -7, 정신력 -2.",
     }
     known = {str(entry.get("name", "")) for entry in entries}
     entries.extend({"name": name, "desc": desc} for name, desc in additions.items() if name not in known)
@@ -555,6 +564,11 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
     rate = max(0, min(100, 50 + mentality))
     statuses = statuses or {}
     value = int(skill["value"]) + int(statuses.get("신속", 0)) + 2 * int(statuses.get("질풍", 0)) + 6 * int(statuses.get("낭랑검법", 0)) - int(statuses.get("둔화", 0)) + skill_group_power_bonus(skill, statuses)
+    value -= (max(0, int(statuses.get("서리", 0))) // 3) * 2
+    value -= int(statuses.get("주는 위력 감소", 0))
+    for verdict in ("재판", "징역", "벌금", "사형"):
+        if int(statuses.get(verdict, 0)) > 0:
+            value -= {"재판": 3, "징역": 5, "벌금": 1, "사형": 5}[verdict]
     if "베기" in skill.get("props", []):
         value += 4 * int(int(statuses.get("제독검세(提督劍勢)", 0)) > 0)
         value += int(statuses.get("制", 0)) // 2
@@ -684,6 +698,10 @@ def apply_mental_damage(ch: dict, amount: int, lines: list[str], source: str) ->
         lines.append(f"십자가 [신성]: 첫 턴 정신력 피해 무효 ({source})")
         return 0
     before = int(ch.get("mentality", 0))
+    if int(ch.setdefault("statuses", {}).get("자의식", 0)) > 0:
+        converted = add_keyword(ch, "침잠", requested)
+        lines.append(f"자의식: 정신력 피해 {requested}를 침잠 {converted}로 변환")
+        return 0
     ch["mentality"] = clamp_mentality(before - requested)
     return before - ch["mentality"]
 
@@ -725,6 +743,9 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     if defender.get("artifact") == "저주의 부적":
         damage += 1
     damage += int(defender.setdefault("statuses", {}).get("예지안 과열", 0)) * 3
+    for verdict in ("재판", "징역", "벌금", "사형"):
+        if int(defender.setdefault("statuses", {}).get(verdict, 0)) > 0:
+            damage += {"재판": 3, "징역": 1, "벌금": 5, "사형": 10}[verdict]
     damage += 2 * int(defender.setdefault("statuses", {}).get("과부하", 0))
     damage += karma // 10
     damage += max(0, int(defender.setdefault("statuses", {}).get("진동-붕괴", 0))) // 4
@@ -879,6 +900,13 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             if triggered:
                 actual = apply_mental_damage(ch, 5 * triggered, lines, f"회전 {triggered}회")
                 lines.append(f"회전: 정신력 -{actual} ({triggered}회 발동)")
+        elif keyword == "동상":
+            actual = apply_damage(ch, 2 * stacks)
+            mental = apply_mental_damage(ch, 5 * stacks, lines, f"동상 {stacks}스택")
+            lines.append(f"동상 {stacks}스택: 체력 -{actual}, 정신력 -{mental}")
+        elif keyword == "내면":
+            mental = apply_mental_damage(ch, 3 * stacks, lines, f"내면 {stacks}스택")
+            lines.append(f"내면 {stacks}스택: 정신력 -{mental}")
         elif keyword == "수해":
             requested = sum(1 for _ in range(stacks) if chance_hit(50)) * 3
             healed = apply_healing(ch, requested)
@@ -3661,6 +3689,22 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
         target_kw("화상", coin_count)
     if name == "테스트::오버브레이크":
         target_kw("붕괴")
+    if name == "영겁빙쇄":
+        target_kw("서리", 3)
+    if name == "과의식증":
+        target_kw("내면")
+    if name == "서리쇄도":
+        target_kw("서리", 2)
+    if name == "절대영도":
+        target_kw("동상")
+    if name == "열원차단":
+        self_kw("자의식")
+    if name == "연쇄선신":
+        target_kw("둔화")
+    if name == "심판선고":
+        target_kw("재판")
+    if name == "무죄부정":
+        target_kw("유죄")
     if name == "낙인" and target_ch is not None:
         healed = int(statuses.get("화상", 0)) * 3
         healed = apply_healing(ch, healed)
@@ -3775,6 +3819,33 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if clash_context and clash_context.get("opponent_uid"):
         target_uid = clash_context["opponent_uid"]
     target_ch = CHARACTERS.get(target_uid) if target_uid else None
+    if special["base_name"] == "만년설" and target_ch is not None:
+        frost = max(0, int(target_ch.setdefault("statuses", {}).get("서리", 0)))
+        frost_bonus = (frost // 2) * 2
+        special["flat_power"] = int(special.get("flat_power", 0)) + frost_bonus
+        if frost_bonus:
+            lines_for_frost = ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", [])
+            lines_for_frost.append(f"만년설: 대상 서리 {frost}스택으로 위력 +{frost_bonus}")
+    if special["base_name"] == "강호낭만":
+        special["flat_power"] = int(special.get("flat_power", 0)) + max(0, int(ch.setdefault("statuses", {}).get("침잠", 0)))
+    if special["base_name"] == "재판진행" and target_ch is not None and int(target_ch.setdefault("statuses", {}).get("재판", 0)) > 0:
+        verdict = random.choice(("징역", "벌금", "사형"))
+        target_ch["statuses"].pop("재판", None)
+        target_ch["statuses"][verdict] = 1
+        special["verdict_changed"] = verdict
+    if special["base_name"] == "죄형집행" and target_ch is not None:
+        verdict_statuses = target_ch.setdefault("statuses", {})
+        if int(verdict_statuses.get("징역", 0)) > 0 or int(verdict_statuses.get("벌금", 0)) > 0:
+            found["value"] += 5
+            verdict_statuses.pop("징역", None)
+            verdict_statuses.pop("벌금", None)
+            special["verdict_executed"] = "징역/벌금"
+    if special["base_name"] == "사형집행" and target_ch is not None and int(target_ch.setdefault("statuses", {}).get("사형", 0)) > 0:
+        special["flat_power"] = int(special.get("flat_power", 0)) + 50
+        target_ch["statuses"].pop("사형", None)
+        special["verdict_executed"] = "사형"
+    if special["base_name"] in ("영겁빙쇄", "과의식증", "무죄부정"):
+        special["indiscriminate"] = True
     test_weapon_active = equipped_weapon_has_keyword(ch, "테스트") and weapon_effects_enabled(ch)
     if found.get("test_keyword") and test_weapon_active:
         state = ch.setdefault("weapon_state", {})
@@ -4185,6 +4256,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     unopposed=(no_clash_action or bool(found.get("no_clash", False))),
                 )
                 actual = apply_damage(target_ch, damage)
+                if int(target_ch.setdefault("statuses", {}).get("유죄", 0)) > 0:
+                    guilt_damage = apply_damage(target_ch, 7)
+                    guilt_mental = apply_mental_damage(target_ch, 2, lines, "유죄")
+                    lines.append(f"유죄: 추가 체력 피해 {guilt_damage}, 정신력 피해 {guilt_mental}")
                 apply_received_hit_passive(target_ch, lines, "공격")
                 if found.get("test_keyword") and ch.get("weapon") == "테스트::추상" and test_weapon_active and not is_dead(target_ch):
                     add_keyword(target_ch, "마비")
