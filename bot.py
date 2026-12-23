@@ -28,6 +28,7 @@ CHAR_FILE = DATA_DIR / "characters.json"     # 사용자 ID -> 캐릭터 정보
 BATTLE_FILE = DATA_DIR / "active_battles.json" # 진행 중인 전투 상태
 EQUIP_FILE = DATA_DIR / "equipment.json"     # 무기/방어구/아티팩트 목록 (직접 수정 가능)
 SKILL_FILE = DATA_DIR / "skills.json"        # 스킬 목록 (직접 수정 가능)
+SKILL_TIER_FILE = DATA_DIR / "skill_tiers.json" # 스킬 급수 목록
 
 # 스킬 한 줄 = "이름: N코인 / 코인값 +V 합산값 [효과...] [코스트]"
 DEFAULT_SKILLS = {
@@ -90,6 +91,16 @@ def clamp_mentality(value: int) -> int:
     return max(-30, min(30, int(value)))
 
 
+def load_skill_tiers() -> dict:
+    if not SKILL_TIER_FILE.exists():
+        return {}
+    try:
+        return json.loads(SKILL_TIER_FILE.read_text(encoding="utf-8")).get("tiers", {})
+    except (json.JSONDecodeError, OSError):
+        print("skill_tiers.json 형식 오류 - 빈 급수 목록을 사용합니다.")
+        return {}
+
+
 def load_characters() -> dict:
     if CHAR_FILE.exists():
         try:
@@ -118,7 +129,9 @@ def load_characters() -> dict:
             if weapon_state.get("directive_marked_skill") == "푸리오소-레플리카":
                 weapon_state["directive_marked_skill"] = "Furioso-Replica"
             ch["skills"] = [name for name in previous_skills if name not in ("처분", "Furioso-Replica")][:4]
-            ch.setdefault("skill_tiers", {})
+            saved_tiers = ch.setdefault("skill_tiers", {})
+            tier_catalog = load_skill_tiers()
+            ch["skill_tiers"] = {n: saved_tiers.get(n, tier_catalog.get(n)) for n in ch["skills"] if saved_tiers.get(n, tier_catalog.get(n))}
             # 이전 버전(아이템 이름 목록) -> {이름: 개수}
             if isinstance(ch.get("items"), list):
                 counted = {}
@@ -1659,22 +1672,11 @@ async def change_currency(
 # ==================================
 # 이화 수련장 - 스킬 추첨
 # ==================================
-SKILL_TIER_FILE = DATA_DIR / "skill_tiers.json"
 TRAINING_TABLES = {
     "기본수련": {"cost": 1, "currency": "흰 매듭", "weights": {"특급": 0.5, "1급": 2.5, "2급": 7.0, "3급": 15.0, "4급": 30.0, "5급": 45.0}},
     "고급수련": {"cost": 2, "currency": "흰 매듭", "weights": {"특급": 1.0, "1급": 4.0, "2급": 15.0, "3급": 30.0, "4급": 50.0}},
     "심화수련": {"cost": 5, "currency": "흰 매듭", "weights": {"특급": 1.0, "1급": 9.0, "2급": 30.0, "3급": 60.0}},
 }
-
-
-def load_skill_tiers() -> dict:
-    if not SKILL_TIER_FILE.exists():
-        return {}
-    try:
-        return json.loads(SKILL_TIER_FILE.read_text(encoding="utf-8")).get("tiers", {})
-    except (json.JSONDecodeError, OSError):
-        print("skill_tiers.json 형식 오류 - 빈 급수 목록을 사용합니다.")
-        return {}
 
 
 @bot.tree.command(name="기술수련", description="이화 수련장에서 스킬을 무작위로 습득합니다. (관리자 전용)")
@@ -1706,14 +1708,17 @@ async def skill_training(interaction: discord.Interaction, training: app_command
     tier_map = load_skill_tiers()
     catalog = load_skills()
     pools = {
-        tier: [name for name in catalog if tier_map.get(name) == tier and name not in ch["skills"] and name not in ch.get("temporary_skills", [])]
+        tier: [name for name in catalog if tier_map.get(name) == tier and name not in ch["skills"] and name not in ch.get("temporary_skills", []) and name not in ("처분", "Furioso-Replica")]
         for tier in config["weights"]
     }
-    available = [tier for tier, weight in config["weights"].items() if weight > 0 and pools.get(tier)]
-    if not available:
-        await reply_error(interaction, "현재 추첨 가능한 스킬이 없습니다.")
+    selected_tier = random.choices(
+        list(config["weights"].keys()),
+        weights=list(config["weights"].values()),
+        k=1,
+    )[0]
+    if not pools.get(selected_tier):
+        await reply_error(interaction, f"{selected_tier} 스킬 중 현재 습득 가능한 항목이 없어 수련을 진행하지 않았습니다. 재화는 차감되지 않았습니다.")
         return
-    selected_tier = random.choices(available, weights=[config["weights"][t] for t in available], k=1)[0]
     selected_skill = random.choice(pools[selected_tier])
     inventory[currency] = int(inventory.get(currency, 0)) - config["cost"]
     if inventory[currency] <= 0:
