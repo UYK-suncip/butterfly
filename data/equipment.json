@@ -1512,6 +1512,50 @@
           "description": "공격 적중 시 15% 확률로 상대에게 실명을 부여하고 자신에게 도발을 부여한다."
         }
       ]
+    },
+    {
+      "name": "십자가",
+      "tier": "4급",
+      "slot": "artifact",
+      "cost_modifier": 1,
+      "materials": [
+        {
+          "name": "나무",
+          "amount": 65
+        },
+        {
+          "name": "흙",
+          "amount": 30
+        }
+      ],
+      "passives": [
+        {
+          "name": "신성",
+          "description": "전투당 1회만 발동. 첫 턴에 정신력 피해를 받지 않는다."
+        }
+      ]
+    },
+    {
+      "name": "당신의 이름은?",
+      "tier": "2급",
+      "slot": "artifact",
+      "cost_modifier": 1,
+      "materials": [
+        {
+          "name": "진공간척",
+          "amount": 1
+        },
+        {
+          "name": "흑요석",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "흐려지는 정체성",
+          "description": "받는 피해량 -2, 5% 확률로 피해를 입지 않음, 매 턴 정신력 2 감소."
+        }
+      ]
     }
   ],
   "power_rules": {
