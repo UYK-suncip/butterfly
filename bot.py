@@ -711,7 +711,10 @@ def apply_mental_damage(ch: dict, amount: int, lines: list[str], source: str) ->
         lines.append(f"자의식: 정신력 피해 {requested}를 침잠 {converted}로 변환")
         return 0
     ch["mentality"] = clamp_mentality(before - requested)
-    return before - ch["mentality"]
+    actual = before - ch["mentality"]
+    if actual > 0 and ch.get("armor") == "리우 제식 도복":
+        ch.setdefault("weapon_state", {})["mental_decreased_this_turn"] = True
+    return actual
 
 
 def apply_healing(ch: dict, amount: int) -> int:
@@ -958,7 +961,7 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
     if ch.get("armor") == "리우 제식 도복":
         turn_start_mentality = weapon_state.pop("mental_at_turn_start", int(ch.get("mentality", 0)))
         current_mentality = int(ch.get("mentality", 0))
-        if current_mentality < turn_start_mentality:
+        if weapon_state.pop("mental_decreased_this_turn", False) or current_mentality < turn_start_mentality:
             before_recovery = current_mentality
             ch["mentality"] = clamp_mentality(current_mentality + 10)
             recovered = ch["mentality"] - before_recovery
@@ -976,6 +979,7 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     lines = []
     weapon_state = ch.setdefault("weapon_state", {})
     weapon_state["mental_at_turn_start"] = int(ch.get("mentality", 0))
+    weapon_state["mental_decreased_this_turn"] = False
     if ch.get("armor") == "미끼 초롱" and int(statuses.get("도발", 0)) > 0:
         gained_bait = add_keyword(ch, "미끼")
         lines.append(f"미끼 초롱 [낚시]: 미끼 {gained_bait} 획득")
