@@ -1224,6 +1224,12 @@ def load_skills() -> dict:
             skill["enemy_effects"] = copy.deepcopy(entry.get("effects", []))
             if entry.get("defense"):
                 skill["defense"].update(entry["defense"])
+            for effect in skill["enemy_effects"]:
+                if effect.get("trigger") == "received_hit" and effect.get("stat") == "mentality":
+                    skill["defense"]["counter_mental_damage"] = max(
+                        int(skill["defense"].get("counter_mental_damage", 0)),
+                        abs(int(effect.get("amount", 0))),
+                    )
             skill["repeatable"] = bool(entry.get("repeatable", False))
             skills[skill["name"]] = skill
     return skills
@@ -2972,6 +2978,7 @@ async def start_battle(interaction: discord.Interaction, player_ids: Optional[st
     if key in ACTIVE_BATTLES:
         await reply_error(interaction, "이미 진행 중인 전투가 있습니다.")
         return
+    temporary_enemies = []
     try:
         players = parse_member_ids(player_ids)
         enemy_tokens = [part.strip() for part in enemy_ids.split(",") if part.strip()]
@@ -2979,7 +2986,6 @@ async def start_battle(interaction: discord.Interaction, player_ids: Optional[st
             raise ValueError("적 팀은 1~20명을 쉼표로 구분해 입력하세요.")
         presets = load_enemy_presets()
         enemies = []
-        temporary_enemies = []
         for index, token in enumerate(enemy_tokens):
             if token in presets:
                 preset = presets[token]
@@ -3011,6 +3017,8 @@ async def start_battle(interaction: discord.Interaction, player_ids: Optional[st
                     raise ValueError(f"같은 캐릭터를 중복 편성할 수 없습니다: {token}")
                 enemies.append(uid)
     except (ValueError, KeyError) as exc:
+        for temporary_uid in temporary_enemies:
+            CHARACTERS.pop(temporary_uid, None)
         await reply_error(interaction, str(exc))
         return
     if set(players) & set(enemies):
@@ -3020,12 +3028,18 @@ async def start_battle(interaction: discord.Interaction, player_ids: Optional[st
         return
     missing = [uid for uid in players + enemies if uid not in CHARACTERS]
     if missing:
+        for temporary_uid in temporary_enemies:
+            CHARACTERS.pop(temporary_uid, None)
         await reply_error(interaction, "등록되지 않은 캐릭터 ID: " + ", ".join(missing))
         return
     if not any(not is_dead(CHARACTERS[uid]) for uid in players):
+        for temporary_uid in temporary_enemies:
+            CHARACTERS.pop(temporary_uid, None)
         await reply_error(interaction, "플레이어 팀에 생존한 캐릭터가 없습니다.")
         return
     if not any(not is_dead(CHARACTERS[uid]) for uid in enemies):
+        for temporary_uid in temporary_enemies:
+            CHARACTERS.pop(temporary_uid, None)
         await reply_error(interaction, "적 팀에 생존한 캐릭터가 없습니다.")
         return
 
@@ -3265,9 +3279,14 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
     if not is_dead(defender):
         counter = sum(int(e.get("amount", 0)) for e in defender.setdefault("turn_defenses", [])
                       if e.get("kind") == "counter_damage")
+        counter_mental = sum(int(e.get("amount", 0)) for e in defender.setdefault("turn_defenses", [])
+                             if e.get("kind") == "counter_mental_damage")
         if counter:
             actual_counter = apply_damage(attacker, counter)
             lines.append(f"{label} 반격 피해: {attacker['name']} 체력 -{actual_counter}")
+        if counter_mental:
+            actual_mental = apply_mental_damage(attacker, counter_mental, lines, f"{label} 반격")
+            lines.append(f"{label} 반격: {attacker['name']} 정신력 -{actual_mental}")
     return actual
 
 
@@ -4517,6 +4536,17 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 )
                 actual = apply_damage(target_ch, damage)
                 apply_received_hit_passive(target_ch, lines, "공격")
+                if not is_dead(target_ch):
+                    counter_damage = sum(int(e.get("amount", 0)) for e in target_ch.setdefault("turn_defenses", [])
+                                          if e.get("kind") == "counter_damage")
+                    counter_mental = sum(int(e.get("amount", 0)) for e in target_ch.setdefault("turn_defenses", [])
+                                          if e.get("kind") == "counter_mental_damage")
+                    if counter_damage:
+                        counter_actual = apply_damage(ch, counter_damage)
+                        lines.append(f"{target_ch['name']} 반격: {ch['name']} 체력 -{counter_actual}")
+                    if counter_mental:
+                        counter_actual = apply_mental_damage(ch, counter_mental, lines, f"{target_ch['name']} 반격")
+                        lines.append(f"{target_ch['name']} 반격: {ch['name']} 정신력 -{counter_actual}")
                 if found.get("test_keyword") and ch.get("weapon") == "테스트::추상" and test_weapon_active and not is_dead(target_ch):
                     add_keyword(target_ch, "마비")
                     lines.append("테스트::추상: 대상에게 마비 1 부여")
@@ -4922,8 +4952,15 @@ async def progress_turn(interaction: discord.Interaction):
             "resolved": False,
             "contexts": {},
         }
-        paired_actions.append((p_uid, p_action, pair_state))
-        paired_actions.append((e_uid, e_action, pair_state))
+        # 적의 방어/반격 행동은 같은 순번의 플레이어 공격보다 먼저 적용합니다.
+        if e_skill and int(e_skill.get("coins", 0)) == 0 and any(
+            int(amount) > 0 for amount in e_skill.get("defense", {}).values()
+        ):
+            paired_actions.append((e_uid, e_action, pair_state))
+            paired_actions.append((p_uid, p_action, pair_state))
+        else:
+            paired_actions.append((p_uid, p_action, pair_state))
+            paired_actions.append((e_uid, e_action, pair_state))
 
     # 짝이 없는 잔여 예약은 합 없이 발동합니다.
     for team, cursor in ((players, p_cursor), (enemies, e_cursor)):
