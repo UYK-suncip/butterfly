@@ -2925,16 +2925,21 @@ class BattleEnemySelect(discord.ui.Select):
     def __init__(self, owner_view):
         self.owner_view = owner_view
         options = owner_view.enemy_options_for_page()
+        if not options:
+            options = [discord.SelectOption(label="등록된 적이 없습니다", value="__no_enemy__")]
         super().__init__(
             placeholder="현재 페이지에서 적을 여러 명 선택하세요",
             min_values=0,
             max_values=max(1, min(25, len(options))),
             options=options,
+            disabled=not owner_view.enemy_entries,
             row=1,
         )
 
     async def callback(self, interaction: discord.Interaction):
-        self.owner_view.set_page_selection([option.value for option in self.values])
+        self.owner_view.set_page_selection([
+            option for option in self.values if option != "__no_enemy__"
+        ])
         await interaction.response.edit_message(
             content=self.owner_view.summary(),
             view=self.owner_view.rebuild(),
@@ -3035,11 +3040,17 @@ class BattleSetupView(discord.ui.View):
             label for value, label in self.enemy_entries if value in self.selected_enemies
         ]
         players = len(self.selected_players)
-        enemy_text = ", ".join(selected_labels) if selected_labels else "선택 안 됨"
+        if selected_labels:
+            shown = selected_labels[:8]
+            enemy_text = ", ".join(shown)
+            if len(selected_labels) > len(shown):
+                enemy_text += f" 외 {len(selected_labels) - len(shown)}명"
+        else:
+            enemy_text = "선택 안 됨"
         return (
             "**전투 편성**\n"
             f"플레이어: {players}명 선택\n"
-            f"적: {enemy_text}\n\n"
+            f"적: {len(selected_labels)}명 ({enemy_text})\n\n"
             f"적 목록 페이지: {self.enemy_page + 1}/{self.enemy_page_count}"
         )
 
