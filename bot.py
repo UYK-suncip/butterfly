@@ -2992,6 +2992,7 @@ async def start_battle(interaction: discord.Interaction, player_ids: Optional[st
                     "clash_settings": copy.deepcopy(preset.get("clash", {})),
                     "enemy_preset": token,
                     "enemy_weapon": preset.get("weapon"),
+                    "weapon": preset.get("weapon"),
                     "enemy_weapon_bonus": copy.deepcopy(preset.get("weapon_bonus", {})),
                     "enemy_passive": preset.get("passive"),
                     "skills": [parse_skill(str(entry.get("line", entry) if isinstance(entry, dict) else entry))["name"]
@@ -3445,9 +3446,15 @@ def resolve_maehwa_followup(uid: str, preferred_target_uid: Optional[str], battl
 def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
     if not weapon_effects_enabled(ch):
         return 0
-    weapon = ch.get("weapon")
-    entry = equipped_weapon_entry(ch)
+    weapon = ch.get("weapon") or ch.get("enemy_weapon")
     props = skill.get("props", [])
+    if ch.get("enemy_preset"):
+        bonus_key = "slashing_power" if ("베기" in props or "참격" in props) else "magic_power" if "마법" in props else "other_power"
+        bonus = int(ch.get("enemy_weapon_bonus", {}).get(bonus_key, 0))
+        if bonus:
+            lines.append(f"{weapon}: 무기 위력 {bonus:+d}")
+        return bonus
+    entry = equipped_weapon_entry(ch)
     if weapon == "주먹도끼" and (
             has_equipped_gear(ch, "주먹도끼 목걸이")
             or int(ch.get("equipment_inventory", {}).get("주먹도끼 목걸이", 0)) > 0
