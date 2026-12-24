@@ -2912,20 +2912,30 @@ async def battle_selection_autocomplete(interaction: discord.Interaction, curren
     prefix = ", ".join(parts[:-1]).strip()
     prefix = f"{prefix}, " if prefix else ""
     query = parts[-1].strip().casefold()
+
+    # 선택된 항목 뒤에 쉼표와 공백을 붙여 다음 자동완성은 항상 새 항목을
+    # 검색하도록 한다. 기존 값이 멘션/프리셋으로 끝난 경우도 새 항목 입력으로 취급한다.
+    if query.startswith("<@") and query.endswith(">"):
+        prefix = f"{prefix}{parts[-1].strip()}, "
+        query = ""
+    elif enemy_names and query in load_enemy_presets():
+        prefix = f"{prefix}{parts[-1].strip()}, "
+        query = ""
+
     choices = []
     if enemy_names:
         for preset_name in load_enemy_presets():
             if query and query not in preset_name.casefold():
                 continue
-            value = prefix + preset_name
+            value = prefix + preset_name + ", "
             if len(value) <= 100:
                 choices.append(app_commands.Choice(name=f"[적 프리셋] {preset_name}"[:100], value=value))
     for uid, ch in CHARACTERS.items():
         name = str(ch.get("name", uid))
         if query and query not in name.casefold() and query not in uid:
             continue
-        # Slash 입력란에 멘션을 이어 붙여 여러 명을 선택할 수 있도록 합니다.
-        value = prefix + f"<@{uid}>"
+        # 선택 직후 쉼표를 자동 삽입해 연속으로 여러 대상을 선택할 수 있게 한다.
+        value = prefix + f"<@{uid}>" + ", "
         if len(value) <= 100:
             choices.append(app_commands.Choice(name=f"{name} ({uid})"[:100], value=value))
     return choices[:25]
