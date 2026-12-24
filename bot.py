@@ -2934,7 +2934,7 @@ async def enemy_slot_autocomplete(interaction: discord.Interaction, current: str
     player9="플레이어 9 (서버 멤버 선택)",
     player10="플레이어 10 (서버 멤버 선택)",
     player11="플레이어 11 (서버 멤버 선택)",
-    player12="플레이어 12 (서버 멤버 선택)"
+    player12="플레이어 12 (서버 멤버 선택)",
     enemy1="적 1 (적 프리셋 또는 등록 캐릭터)",
     enemy2="적 2 (적 프리셋 또는 등록 캐릭터)",
     enemy3="적 3 (적 프리셋 또는 등록 캐릭터)",
@@ -2946,7 +2946,7 @@ async def enemy_slot_autocomplete(interaction: discord.Interaction, current: str
     enemy9="적 9 (적 프리셋 또는 등록 캐릭터)",
     enemy10="적 10 (적 프리셋 또는 등록 캐릭터)",
     enemy11="적 11 (적 프리셋 또는 등록 캐릭터)",
-    enemy12="적 12 (적 프리셋 또는 등록 캐릭터)"
+    enemy12="적 12 (적 프리셋 또는 등록 캐릭터)",
 )
 @app_commands.autocomplete(enemy1=enemy_slot_autocomplete, enemy2=enemy_slot_autocomplete, enemy3=enemy_slot_autocomplete, enemy4=enemy_slot_autocomplete, enemy5=enemy_slot_autocomplete, enemy6=enemy_slot_autocomplete, enemy7=enemy_slot_autocomplete, enemy8=enemy_slot_autocomplete, enemy9=enemy_slot_autocomplete, enemy10=enemy_slot_autocomplete, enemy11=enemy_slot_autocomplete, enemy12=enemy_slot_autocomplete)
 async def start_battle(
