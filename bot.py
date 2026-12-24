@@ -2917,7 +2917,10 @@ class BattlePlayerSelect(discord.ui.UserSelect):
         )
 
     async def callback(self, interaction: discord.Interaction):
-        self.view.selected_players = [str(member.id) for member in self.values]
+        for member in self.values:
+            uid = str(member.id)
+            if uid not in self.view.selected_players:
+                self.view.selected_players.append(uid)
         await interaction.response.edit_message(content=self.view.summary())
 
 
@@ -2968,6 +2971,7 @@ class BattleSetupView(discord.ui.View):
         self.add_navigation()
         self.add_item(BattleConfirmButton())
         self.add_item(BattleCancelButton())
+        self.add_item(BattleClearPlayersButton())
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.requester_id:
@@ -3072,6 +3076,15 @@ class BattleConfirmButton(discord.ui.Button):
             return
         await interaction.response.edit_message(content="전투 편성을 확정했습니다.", view=None)
         await start_battle_from_selection(interaction, view.selected_players, view.selected_enemies)
+
+
+class BattleClearPlayersButton(discord.ui.Button):
+    def __init__(self):
+        super().__init__(label="플레이어 선택 초기화", style=discord.ButtonStyle.secondary, row=4)
+
+    async def callback(self, interaction: discord.Interaction):
+        self.view.selected_players.clear()
+        await interaction.response.edit_message(content=self.view.summary())
 
 
 class BattleCancelButton(discord.ui.Button):
