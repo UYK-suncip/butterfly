@@ -4643,12 +4643,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 healed = apply_healing(ch, 10)
                 lines.append(f"혈겁: 적 처치, 체력 +{healed}")
             touched.add(target_uid)
-            counter = 0 if guarded or not skill_activates or is_dead(target_ch) else sum(int(e.get("amount", 0)) for e in target_ch.setdefault("turn_defenses", []) if e.get("kind") == "counter_damage")
-            if counter:
-                actual = apply_damage(ch, counter)
-                lines.append(f"반격 피해: {ch['name']} 체력 -{actual} (체력 {ch['hp']})")
-                touched.add(uid)
-
         if (skill_activates and is_opponent and found.get("coins")
                 and ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)"
                 and found.get("name") != "갈고리 사출 - 적대 개체내 에너지 흡수/전환(자율)"
