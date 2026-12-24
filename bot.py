@@ -2924,7 +2924,8 @@ async def battle_selection_autocomplete(interaction: discord.Interaction, curren
         name = str(ch.get("name", uid))
         if query and query not in name.casefold() and query not in uid:
             continue
-        value = prefix + (name if enemy_names else uid)
+        # Slash 입력란에 멘션을 이어 붙여 여러 명을 선택할 수 있도록 합니다.
+        value = prefix + f"<@{uid}>"
         if len(value) <= 100:
             choices.append(app_commands.Choice(name=f"{name} ({uid})"[:100], value=value))
     return choices[:25]
@@ -2942,40 +2943,14 @@ async def enemy_ids_autocomplete(interaction: discord.Interaction, current: str)
 # 전투 시작 / 턴 진행
 # ==================================
 
-class BattleSetupModal(discord.ui.Modal, title="전투 인원 편성"):
-    def __init__(self, player_default: str = "", enemy_default: str = ""):
-        super().__init__()
-        self.player_ids = discord.ui.TextInput(
-            label="플레이어 팀 (ID 또는 멘션, 쉼표 구분)",
-            placeholder="예: 123456789012345678, <@987654321098765432>",
-            default=player_default[:4000] or None, max_length=4000,
-        )
-        self.enemy_ids = discord.ui.TextInput(
-            label="적 팀 (적 프리셋 이름 또는 캐릭터 이름)",
-            placeholder="예: 씨앗, 검 든 소년, 과거(질투)",
-            default=enemy_default[:4000] or None, max_length=4000,
-        )
-        self.add_item(self.player_ids)
-        self.add_item(self.enemy_ids)
-
-    async def on_submit(self, interaction: discord.Interaction):
-        await start_battle_flow(interaction, self.player_ids.value, self.enemy_ids.value)
-
-
-@bot.tree.command(name="전투시작", description="플레이어 팀과 적 프리셋/캐릭터로 전투를 시작합니다.")
+@bot.tree.command(name="전투시작", description="플레이어와 적을 여러 명씩 편성해 전투를 시작합니다.")
 @app_commands.default_permissions(administrator=True)
 @app_commands.describe(
-    player_ids="플레이어 팀 ID 선택 (여러 명은 쉼표로 구분)",
-    enemy_ids="적 프리셋 또는 캐릭터 이름 (여러 명은 쉼표로 구분)",
+    player_ids="플레이어 멘션을 쉼표로 구분 (예: @A, @B)",
+    enemy_ids="적 프리셋 이름 또는 캐릭터 멘션을 쉼표로 구분",
 )
 @app_commands.autocomplete(player_ids=player_ids_autocomplete, enemy_ids=enemy_ids_autocomplete)
-async def start_battle(interaction: discord.Interaction, player_ids: Optional[str] = None, enemy_ids: Optional[str] = None):
-    if not is_server_admin(interaction):
-        await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
-        return
-    if player_ids is None or enemy_ids is None:
-        await interaction.response.send_modal(BattleSetupModal(player_ids or "", enemy_ids or ""))
-        return
+async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_ids: str):
     await start_battle_flow(interaction, player_ids, enemy_ids)
 
 
@@ -3021,7 +2996,11 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
                 normalized_token = token.strip().strip("<@!>")
                 matches = [uid for uid, ch in CHARACTERS.items()
                            if str(ch.get("name", "")).casefold() == normalized_token.casefold()]
-                uid = normalized_token if normalized_token in CHARACTERS else (matches[0] if len(matches) == 1 else None)
+                uid = (
+                    normalized_token if normalized_token in CHARACTERS
+                    else matches[0] if len(matches) == 1
+                    else None
+                )
                 if uid is None:
                     raise ValueError(f"적 프리셋 또는 캐릭터를 찾을 수 없습니다: {token}")
                 if uid in enemies:
@@ -4307,7 +4286,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         found["_unbreakable_coin_destroyed"] = True
         lines.append("파괴불가코인 파괴: 스킬 효과는 발동하지만 피해량 절반 감소")
     if (skill_activates and special["base_name"] == "광란의 유열(流悅)"
-            and (not clash_won or no_clash_action or found.get("no_clash", False))):
+            and clash_context is not None and not clash_won and not no_clash_action
+            and not found.get("no_clash", False)):
         found["value"] += 2
         special["flat_power"] += 2
         lines.append("합 패배: 공격 위력 +2, 공격 코인 위력 +2, 3회 재사용")
@@ -4608,7 +4588,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                                 add_keyword(bleed_target, "출혈", 2)
                                 touched.add(bleed_uid)
                                 lines.append(f"{bleed_target['name']}에게 출혈 2 부여")
-                        if not clash_won:
+                        if (clash_context is not None and not clash_won
+                                and not no_clash_action and not found.get("no_clash", False)):
                             for reuse_index in range(3):
                                 add_keyword(ch, "출혈", 1)
                                 lines.append("재사용 효과: 자신에게 출혈 1 부여")
