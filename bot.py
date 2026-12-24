@@ -4902,6 +4902,18 @@ async def progress_turn(interaction: discord.Interaction):
                 break
             target_uid = random.choice(living_targets) if int(skill.get("coins", 0)) > 0 else None
             enemy["cost"] -= cost
+            if int(skill.get("coins", 0)) == 0 and any(
+                int(amount) > 0 for amount in skill.get("defense", {}).values()
+            ):
+                for kind, amount in skill.get("defense", {}).items():
+                    if int(amount) > 0:
+                        enemy.setdefault("turn_defenses", []).append({
+                            "kind": kind, "amount": int(amount), "turns": 1,
+                        })
+                battle.setdefault("ai_setup_lines", []).append(
+                    f"{enemy['name']} — {skill_name}: 방어/반격 효과 준비"
+                )
+                continue
             queues.setdefault(enemy_uid, []).append({
                 "skill": skill_name, "target_uid": target_uid, "enemy_ai": True,
             })
@@ -4989,7 +5001,7 @@ async def progress_turn(interaction: discord.Interaction):
     output = []
     touched = set()
     battle_ended = False
-    progress_lines = []
+    progress_lines = battle.pop("ai_setup_lines", [])
     last_progress_edit = 0.0
 
     async def update_progress():
