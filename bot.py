@@ -3029,6 +3029,7 @@ class BattleSetupView(discord.ui.View):
         self.add_navigation()
         self.add_item(BattleConfirmButton())
         self.add_item(BattleCancelButton())
+        self.add_item(BattleClearPlayersButton())
         return self
 
     async def previous_page(self, interaction: discord.Interaction):
