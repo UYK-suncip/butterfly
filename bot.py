@@ -2907,63 +2907,85 @@ async def delete_character(interaction: discord.Interaction, user: Optional[disc
     )
 
 
-async def battle_selection_autocomplete(interaction: discord.Interaction, current: str, enemy_names: bool):
-    parts = current.split(",")
-    prefix = ", ".join(parts[:-1]).strip()
-    prefix = f"{prefix}, " if prefix else ""
-    query = parts[-1].strip().casefold()
-
-    # 선택된 항목 뒤에 쉼표와 공백을 붙여 다음 자동완성은 항상 새 항목을
-    # 검색하도록 한다. 기존 값이 멘션/프리셋으로 끝난 경우도 새 항목 입력으로 취급한다.
-    if query.startswith("<@") and query.endswith(">"):
-        prefix = f"{prefix}{parts[-1].strip()}, "
-        query = ""
-    elif enemy_names and query in load_enemy_presets():
-        prefix = f"{prefix}{parts[-1].strip()}, "
-        query = ""
-
+async def enemy_slot_autocomplete(interaction: discord.Interaction, current: str):
+    query = current.strip().casefold()
     choices = []
-    if enemy_names:
-        for preset_name in load_enemy_presets():
-            if query and query not in preset_name.casefold():
-                continue
-            value = prefix + preset_name + ", "
-            if len(value) <= 100:
-                choices.append(app_commands.Choice(name=f"[적 프리셋] {preset_name}"[:100], value=value))
+    for preset_name in load_enemy_presets():
+        if not query or query in preset_name.casefold():
+            choices.append(app_commands.Choice(name=f"[적 프리셋] {preset_name}"[:100], value=preset_name))
     for uid, ch in CHARACTERS.items():
         name = str(ch.get("name", uid))
-        if query and query not in name.casefold() and query not in uid:
+        if query and query not in name.casefold() and query not in str(uid).casefold():
             continue
-        # 선택 직후 쉼표를 자동 삽입해 연속으로 여러 대상을 선택할 수 있게 한다.
-        value = prefix + f"<@{uid}>" + ", "
-        if len(value) <= 100:
-            choices.append(app_commands.Choice(name=f"{name} ({uid})"[:100], value=value))
+        choices.append(app_commands.Choice(name=f"[등록 캐릭터] {name} ({uid})"[:100], value=str(uid)))
     return choices[:25]
 
-
-async def player_ids_autocomplete(interaction: discord.Interaction, current: str):
-    return await battle_selection_autocomplete(interaction, current, False)
-
-
-async def enemy_ids_autocomplete(interaction: discord.Interaction, current: str):
-    return await battle_selection_autocomplete(interaction, current, True)
-
-
-# ==================================
-# 전투 시작 / 턴 진행
-# ==================================
-
-@bot.tree.command(name="전투시작", description="플레이어와 적을 여러 명씩 편성해 전투를 시작합니다.")
+@bot.tree.command(name="전투시작", description="플레이어와 적을 각각 최대 12명까지 편성해 전투를 시작합니다.")
 @app_commands.default_permissions(administrator=True)
 @app_commands.describe(
-    player_ids="플레이어 멘션을 쉼표로 구분 (예: @A, @B)",
-    enemy_ids="적 프리셋 이름 또는 캐릭터 멘션을 쉼표로 구분",
+    player1="플레이어 1 (서버 멤버 선택)",
+    player2="플레이어 2 (서버 멤버 선택)",
+    player3="플레이어 3 (서버 멤버 선택)",
+    player4="플레이어 4 (서버 멤버 선택)",
+    player5="플레이어 5 (서버 멤버 선택)",
+    player6="플레이어 6 (서버 멤버 선택)",
+    player7="플레이어 7 (서버 멤버 선택)",
+    player8="플레이어 8 (서버 멤버 선택)",
+    player9="플레이어 9 (서버 멤버 선택)",
+    player10="플레이어 10 (서버 멤버 선택)",
+    player11="플레이어 11 (서버 멤버 선택)",
+    player12="플레이어 12 (서버 멤버 선택)"
+    enemy1="적 1 (적 프리셋 또는 등록 캐릭터)",
+    enemy2="적 2 (적 프리셋 또는 등록 캐릭터)",
+    enemy3="적 3 (적 프리셋 또는 등록 캐릭터)",
+    enemy4="적 4 (적 프리셋 또는 등록 캐릭터)",
+    enemy5="적 5 (적 프리셋 또는 등록 캐릭터)",
+    enemy6="적 6 (적 프리셋 또는 등록 캐릭터)",
+    enemy7="적 7 (적 프리셋 또는 등록 캐릭터)",
+    enemy8="적 8 (적 프리셋 또는 등록 캐릭터)",
+    enemy9="적 9 (적 프리셋 또는 등록 캐릭터)",
+    enemy10="적 10 (적 프리셋 또는 등록 캐릭터)",
+    enemy11="적 11 (적 프리셋 또는 등록 캐릭터)",
+    enemy12="적 12 (적 프리셋 또는 등록 캐릭터)"
 )
-@app_commands.autocomplete(player_ids=player_ids_autocomplete, enemy_ids=enemy_ids_autocomplete)
-async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_ids: str):
-    await start_battle_flow(interaction, player_ids, enemy_ids)
-
-
+@app_commands.autocomplete(enemy1=enemy_slot_autocomplete, enemy2=enemy_slot_autocomplete, enemy3=enemy_slot_autocomplete, enemy4=enemy_slot_autocomplete, enemy5=enemy_slot_autocomplete, enemy6=enemy_slot_autocomplete, enemy7=enemy_slot_autocomplete, enemy8=enemy_slot_autocomplete, enemy9=enemy_slot_autocomplete, enemy10=enemy_slot_autocomplete, enemy11=enemy_slot_autocomplete, enemy12=enemy_slot_autocomplete)
+async def start_battle(
+    interaction: discord.Interaction,
+    player1: Optional[discord.Member] = None,
+    player2: Optional[discord.Member] = None,
+    player3: Optional[discord.Member] = None,
+    player4: Optional[discord.Member] = None,
+    player5: Optional[discord.Member] = None,
+    player6: Optional[discord.Member] = None,
+    player7: Optional[discord.Member] = None,
+    player8: Optional[discord.Member] = None,
+    player9: Optional[discord.Member] = None,
+    player10: Optional[discord.Member] = None,
+    player11: Optional[discord.Member] = None,
+    player12: Optional[discord.Member] = None,
+    enemy1: Optional[str] = None,
+    enemy2: Optional[str] = None,
+    enemy3: Optional[str] = None,
+    enemy4: Optional[str] = None,
+    enemy5: Optional[str] = None,
+    enemy6: Optional[str] = None,
+    enemy7: Optional[str] = None,
+    enemy8: Optional[str] = None,
+    enemy9: Optional[str] = None,
+    enemy10: Optional[str] = None,
+    enemy11: Optional[str] = None,
+    enemy12: Optional[str] = None
+):
+    # 플레이어는 디스코드의 네이티브 멤버 선택기로 받고, 적은 슬롯별 자동완성으로 고른다.
+    player_ids = [str(member.id) for member in (player1, player2, player3, player4, player5, player6, player7, player8, player9, player10, player11, player12) if member is not None]
+    enemy_ids = [str(enemy) for enemy in (enemy1, enemy2, enemy3, enemy4, enemy5, enemy6, enemy7, enemy8, enemy9, enemy10, enemy11, enemy12) if enemy is not None and str(enemy).strip()]
+    if not player_ids:
+        await reply_error(interaction, "플레이어를 최소 1명 선택하세요.")
+        return
+    if not enemy_ids:
+        await reply_error(interaction, "적을 최소 1명 선택하세요.")
+        return
+    await start_battle_flow(interaction, ",".join(player_ids), ",".join(enemy_ids))
 async def start_battle_flow(interaction: discord.Interaction, player_ids: str, enemy_ids: str):
     if not is_server_admin(interaction):
         await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
