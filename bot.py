@@ -2957,7 +2957,8 @@ class BattleSetupView(discord.ui.View):
             name = str(character.get("name", uid))
             self.enemy_entries.append((f"character:{uid}", f"[캐릭터] {name}"))
         self.enemy_page_count = max(1, (len(self.enemy_entries) + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
-        self.add_item(BattlePlayerSelect())
+        self.player_select = BattlePlayerSelect()
+        self.add_item(self.player_select)
         self.add_item(BattleEnemySelect(self))
         self.add_navigation()
         self.add_item(BattleConfirmButton())
@@ -3010,7 +3011,7 @@ class BattleSetupView(discord.ui.View):
 
     def rebuild(self):
         self.clear_items()
-        self.add_item(BattlePlayerSelect())
+        self.add_item(self.player_select)
         self.add_item(BattleEnemySelect(self))
         self.add_navigation()
         self.add_item(BattleConfirmButton())
