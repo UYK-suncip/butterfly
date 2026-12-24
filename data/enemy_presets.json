@@ -143,7 +143,7 @@
         {
           "line": "검 든 소녀 - 회피: 회피 [6]",
           "defense": {
-            "incoming_damage_reduction": 2
+            "incoming_damage_reduction": 1000
           }
         }
       ]
