@@ -2212,7 +2212,10 @@ class SkillSelect(discord.ui.Select):
         self.uid = uid
         self.page = page
         owned = set(CHARACTERS[uid]["skills"])
-        catalog = [(name, skill) for name, skill in load_skills().items() if name != "타오르는 일격"]
+        catalog = [
+            (name, skill) for name, skill in load_skills().items()
+            if name != "타오르는 일격" and not skill.get("enemy_preset")
+        ]
         self.page_count = max(1, (len(catalog) + 24) // 25)
 
         options = []
@@ -2956,7 +2959,7 @@ class BattleSetupModal(discord.ui.Modal, title="전투 인원 편성"):
         self.add_item(self.enemy_ids)
 
     async def on_submit(self, interaction: discord.Interaction):
-        await start_battle(interaction, self.player_ids.value, self.enemy_ids.value)
+        await start_battle_flow(interaction, self.player_ids.value, self.enemy_ids.value)
 
 
 @bot.tree.command(name="전투시작", description="플레이어 팀과 적 프리셋/캐릭터로 전투를 시작합니다.")
@@ -2972,6 +2975,13 @@ async def start_battle(interaction: discord.Interaction, player_ids: Optional[st
         return
     if player_ids is None or enemy_ids is None:
         await interaction.response.send_modal(BattleSetupModal(player_ids or "", enemy_ids or ""))
+        return
+    await start_battle_flow(interaction, player_ids, enemy_ids)
+
+
+async def start_battle_flow(interaction: discord.Interaction, player_ids: str, enemy_ids: str):
+    if not is_server_admin(interaction):
+        await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
         return
 
     key = str(interaction.guild_id or interaction.channel_id)
