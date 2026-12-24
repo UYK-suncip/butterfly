@@ -1081,6 +1081,42 @@
           "description": "참격 스킬의 성질을 마법/불로 변경. 마법/불 성질 스킬 적중 시 화상 2 부여."
         }
       ]
+    },
+    {
+      "name": "로직 아틀리에제 저격총",
+      "tier": "2급",
+      "slot": "weapon",
+      "slashing_power": 0,
+      "other_power": 0,
+      "magic_power": 4,
+      "materials": [
+        {
+          "name": "화약",
+          "amount": 16
+        },
+        {
+          "name": "마법석(불)",
+          "amount": 4
+        },
+        {
+          "name": "철",
+          "amount": 10
+        },
+        {
+          "name": "구리",
+          "amount": 8
+        },
+        {
+          "name": "합금",
+          "amount": 4
+        }
+      ],
+      "passives": [
+        {
+          "name": "탄환",
+          "description": "전투 시작 시 탄환 8 및 로직 아틀리에제 고속분쇄탄 2 획득. 베기 스킬의 성질을 마법/불로 변경."
+        }
+      ]
     }
   ],
   "armors": [
@@ -1593,6 +1629,32 @@
         {
           "name": "흐려지는 정체성",
           "description": "받는 피해량 -2, 5% 확률로 피해를 입지 않음, 매 턴 정신력 2 감소."
+        }
+      ]
+    },
+    {
+      "name": "블루투스 무전기",
+      "tier": "2급",
+      "slot": "artifact",
+      "cost_modifier": 3,
+      "materials": [
+        {
+          "name": "반도체",
+          "amount": 4
+        },
+        {
+          "name": "합금",
+          "amount": 2
+        },
+        {
+          "name": "마나석",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "격발",
+          "description": "스킬에서 소모한 탄환 1발당 최종 위력 +1, 호흡 1 획득. 로직 아틀리에 계열 스킬 코스트 -2."
         }
       ]
     }
