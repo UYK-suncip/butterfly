@@ -2965,6 +2965,10 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
             add_keyword(ch, "탄환", 16)
             add_keyword(ch, "로직 아틀리에제 고속분쇄탄", 1)
             start_effects[uid].append("로직 아틀리에제 소총: 탄환 16, 고속분쇄탄 1 획득")
+        elif ch.get("weapon") == "로직 아틀리에제 저격총":
+            add_keyword(ch, "탄환", 8)
+            add_keyword(ch, "로직 아틀리에제 고속분쇄탄", 2)
+            start_effects[uid].append("로직 아틀리에제 저격총: 탄환 8, 고속분쇄탄 2 획득")
         elif ch.get("weapon") == "진리의 마법 지팡이 (a.k.a 화력)":
             add_keyword(ch, "탄환", 3)
             start_effects[uid].append("진리의 마법 지팡이: 탄환 3 획득")
@@ -3249,8 +3253,13 @@ def prepare_new_skill_costs(ch: dict, skill: dict, special: dict, lines: list[st
             lines.append(f"탄환 부족: {missing}발 부족, 코인값 -{penalty * missing}")
         else:
             lines.append(f"탄환 {spent} 소모")
+        skill["ammo_spent"] = spent
+        if spent and ch.get("artifact") == "블루투스 무전기":
+            special["flat_power"] = int(special.get("flat_power", 0)) + spent
+            skill["post_breath_gain"] = int(skill.get("post_breath_gain", 0)) + 1
+            lines.append(f"블루투스 무전기 [격발]: 탄환 {spent} 소모에 따라 최종 위력 +{spent}, 호흡 +1")
         breath = {"삶의 마침표": 5, "연계:타겟 지정": 3, "한 점만 노린다": 8, "응사": 2}[name]
-        skill["post_breath_gain"] = breath
+        skill["post_breath_gain"] = int(skill.get("post_breath_gain", 0)) + breath
         lines.append(f"호흡 +{breath} (적중 후 획득)")
         if name == "응사":
             skill["post_haste_gain"] = 1
@@ -3392,6 +3401,15 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         return
     weapon = attacker.get("weapon")
     statuses = defender.setdefault("statuses", {})
+    if weapon == "스티그마 공방제 무기":
+        wax_stacks = max(0, int(attacker.setdefault("statuses", {}).get("밀랍 날개", 0)))
+        extra_burn_triggers = wax_stacks // 3
+        burn_amount = 1 + extra_burn_triggers
+        add_keyword(defender, "화상", burn_amount)
+        lines.append(
+            f"스티그마 공방제 무기: 화상 {burn_amount} 부여 "
+            f"(기본 1 + 밀랍 날개 {wax_stacks}스택에 따른 추가 발동 {extra_burn_triggers}회)"
+        )
     if weapon == "진리의 마법 지팡이 (a.k.a 화력)" and "마법" in skill.get("props", []) and "불" in skill.get("props", []):
         add_keyword(defender, "화상", 2)
         lines.append("화력: 마법/불 성질 적중 — 화상 2 부여")
@@ -3433,8 +3451,12 @@ def missing_special_gear(ch: dict, skill: dict) -> Optional[str]:
     raw, name = skill.get("raw", ""), skill.get("name", "")
     if name == "무기 예열" and not has_named_gear(ch, "라미에르[여명]", "라미에르[황혼]", "스티그마 공방제 무기"):
         return "라미에르[여명] / 라미에르[황혼] / 스티그마제 공방 무기 중 하나"
-    if name == "로직 아틀리에제 고속분쇄탄" and ch.get("weapon") != "로직 아틀리에제 소총":
-        return "로직 아틀리에제 소총"
+    logic_skills = {
+        "삶의 마침표", "연계:타겟 지정", "헤드샷", "한 점만 노린다",
+        "로직 아틀리에제 고속분쇄탄", "응사", "리로드",
+    }
+    if name in logic_skills and ch.get("weapon") not in ("로직 아틀리에제 소총", "로직 아틀리에제 저격총"):
+        return "로직 아틀리에제 소총 또는 로직 아틀리에제 저격총"
     if "차원검 필요" in raw and not has_named_gear(ch, "차원검"):
         return "차원검"
     return None
@@ -3456,7 +3478,7 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     conditional_status = skill.get("conditional_no_clash_status")
     if conditional_status and int(ch.setdefault("statuses", {}).get(conditional_status, 0)) > 0:
         skill["no_clash"] = True
-    if ch.get("weapon") == "로직 아틀리에제 소총" and "베기" in skill.get("props", []):
+    if ch.get("weapon") in ("로직 아틀리에제 소총", "로직 아틀리에제 저격총") and "베기" in skill.get("props", []):
         skill["props"] = [prop for prop in skill["props"] if prop != "베기"]
         skill["props"] = list(dict.fromkeys(skill["props"] + ["마법", "불"]))
         special["rifle_conversion"] = True
@@ -3514,6 +3536,10 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
             skill["cost"] = base.get("cost", skill.get("cost", 0))
         if int(ch.get("mentality", 0)) >= 20:
             skill["value"] = 35
+        if wax >= 8:
+            skill["value"] += 6
+        elif wax >= 4:
+            skill["value"] += 4
         special["variant"] = "밀랍 날개"
         special["wax_strike"] = True
     if name == "기사회생" and int(ch.get("hp", 0)) * 10 <= max(1, int(ch.get("max_hp", 100))):
@@ -3521,12 +3547,21 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     if name == "세치오나투라 디 체르보" and int(ch.get("hp", 0)) * 2 <= max(1, int(ch.get("max_hp", 100))):
         special["flat_power"], special["variant"] = 5, "체력 50% 이하"
     if name == "노을빛 검" and wax:
-        skill["value"] += max(1, wax // 2)
+        skill["value"] += wax * 2
         skill["weight"] = int(skill.get("weight", 0)) + 1
         special["variant"] = "밀랍 날개"
     if name == "돌진" and wax:
-        skill["value"] += wax
+        skill["value"] += wax * 2
         special["variant"] = "밀랍 날개"
+    if name == "타오르는 일격":
+        if int(ch.get("mentality", 0)) >= 20:
+            skill["value"] = 35
+        if wax >= 8:
+            skill["value"] += 6
+        elif wax >= 4:
+            skill["value"] += 4
+        if wax:
+            special["variant"] = "밀랍 날개"
     if name == "무형검" and not has_weapon(ch):
         skill["value"] += 1
         special["variant"] = "무기 없음"
@@ -3724,12 +3759,21 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
         lines.append(f"아군 전체 체력 +5 / 정신력 -5 → {ch['mentality']}")
     if not special.get("heal_burn") and name in ("태양의 섬광", "태양빛검", "양력일참", "아지랑이"):
         self_kw("양력", coin_count * (3 if name == "양력일참" else 2), 30)
-    if not special.get("heal_burn") and name in ("태양의 섬광", "태양빛검", "양력일참", "아지랑이", "노을빛 검", "돌진", "낙인", "폭쇄격") and target_ch is not None:
-        burn = 10 if name == "낙인" and special.get("wax_strike") else (2 if name == "낙인" else (3 if name == "노을빛 검" else 1))
+    if not special.get("heal_burn") and name in ("태양의 섬광", "태양빛검", "양력일참", "아지랑이", "노을빛 검", "돌진", "낙인", "타오르는 일격", "폭쇄격") and target_ch is not None:
+        burn = 10 if (name == "타오르는 일격" or (name == "낙인" and special.get("wax_strike"))) else (2 if name == "낙인" else (3 if name == "노을빛 검" else 1))
         if name == "폭쇄격" and not chance_hit(30):
             burn = 0
         if burn:
             target_kw("화상", burn)
+    if name == "타오르는 일격" or special.get("wax_strike"):
+        own_burn = max(0, int(statuses.get("화상", 0)))
+        healed = apply_healing(ch, own_burn * 3)
+        lines.append(f"타오르는 일격: 자신의 화상 {own_burn} × 3, 체력 +{healed}")
+    if name == "리로드":
+        add_keyword(ch, "탄환", 3)
+        add_keyword(ch, "호흡", 2)
+        touched.add(uid)
+        lines.append("리로드: 탄환 +3, 호흡 +2")
     if name == "대적출검세" and had_clash and clash_won:
         self_kw("제독검세(提督劍勢)", 1, 1)
     if name == "진전살적세":
@@ -5116,6 +5160,11 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
     if name == "식검사적세":
         resource_total = int(ch.setdefault("statuses", {}).get("制", 0)) + int(ch.setdefault("statuses", {}).get("獨", 0))
         cost -= min(5, resource_total // 2)
+    if ch.get("artifact") == "블루투스 무전기" and name in {
+        "삶의 마침표", "연계:타겟 지정", "헤드샷", "한 점만 노린다",
+        "로직 아틀리에제 고속분쇄탄", "응사", "리로드",
+    }:
+        cost -= 2
     if skill.get("test_keyword") and equipped_weapon_has_keyword(ch, "테스트"):
         cost += 2
     return max(0, cost)
@@ -5485,6 +5534,9 @@ async def use_skill(
         else:
             ch[e["stat"]] = clamp_mentality(ch[e["stat"]] + e["amount"]) if e["stat"] == "mentality" else ch[e["stat"]] + e["amount"]
             lines.append(f"{e['label']} {e['amount']:+d} → `{ch[e['stat']]}`")
+    if found["name"] == "리로드":
+        add_keyword(ch, "탄환", 3, lines=lines)
+        add_keyword(ch, "호흡", 2, lines=lines)
 
     save_characters()
 
