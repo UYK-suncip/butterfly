@@ -2907,86 +2907,202 @@ async def delete_character(interaction: discord.Interaction, user: Optional[disc
     )
 
 
-async def enemy_slot_autocomplete(interaction: discord.Interaction, current: str):
-    query = current.strip().casefold()
-    choices = []
-    for preset_name in load_enemy_presets():
-        if not query or query in preset_name.casefold():
-            choices.append(app_commands.Choice(name=f"[적 프리셋] {preset_name}"[:100], value=preset_name))
-    for uid, ch in CHARACTERS.items():
-        name = str(ch.get("name", uid))
-        if query and query not in name.casefold() and query not in str(uid).casefold():
-            continue
-        choices.append(app_commands.Choice(name=f"[등록 캐릭터] {name} ({uid})"[:100], value=str(uid)))
-    return choices[:25]
+class BattlePlayerSelect(discord.ui.UserSelect):
+    def __init__(self):
+        super().__init__(
+            placeholder="플레이어를 여러 명 선택하세요",
+            min_values=1,
+            max_values=20,
+            row=0,
+        )
 
-@bot.tree.command(name="전투시작", description="플레이어와 적을 각각 최대 12명까지 편성해 전투를 시작합니다.")
+    async def callback(self, interaction: discord.Interaction):
+        self.view.selected_players = [str(member.id) for member in self.values]
+        await interaction.response.defer()
+
+
+class BattleEnemySelect(discord.ui.Select):
+    def __init__(self, owner_view):
+        self.owner_view = owner_view
+        options = owner_view.enemy_options_for_page()
+        super().__init__(
+            placeholder="현재 페이지에서 적을 여러 명 선택하세요",
+            min_values=0,
+            max_values=max(1, min(25, len(options))),
+            options=options,
+            row=1,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        self.owner_view.set_page_selection([option.value for option in self.values])
+        await interaction.response.edit_message(
+            content=self.owner_view.summary(),
+            view=self.owner_view.rebuild(),
+        )
+
+
+class BattleSetupView(discord.ui.View):
+    PAGE_SIZE = 25
+
+    def __init__(self, requester_id: int):
+        super().__init__(timeout=600)
+        self.requester_id = requester_id
+        self.selected_players = []
+        self.selected_enemies = set()
+        self.enemy_page = 0
+        self.enemy_entries = []
+        for name in load_enemy_presets():
+            self.enemy_entries.append((f"preset:{name}", f"[프리셋] {name}"))
+        for uid, character in CHARACTERS.items():
+            name = str(character.get("name", uid))
+            self.enemy_entries.append((f"character:{uid}", f"[캐릭터] {name}"))
+        self.enemy_page_count = max(1, (len(self.enemy_entries) + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
+        self.add_item(BattlePlayerSelect())
+        self.add_item(BattleEnemySelect(self))
+        self.add_navigation()
+        self.add_item(BattleConfirmButton())
+        self.add_item(BattleCancelButton())
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.requester_id:
+            await interaction.response.send_message("명령어를 실행한 관리자만 편성할 수 있습니다.", ephemeral=True)
+            return False
+        if not is_server_admin(interaction):
+            await interaction.response.send_message("이 명령어는 서버 관리자만 사용할 수 있습니다.", ephemeral=True)
+            return False
+        return True
+
+    def enemy_options_for_page(self):
+        begin = self.enemy_page * self.PAGE_SIZE
+        entries = self.enemy_entries[begin:begin + self.PAGE_SIZE]
+        return [
+            discord.SelectOption(
+                label=label[:100],
+                value=value,
+                default=value in self.selected_enemies,
+            )
+            for value, label in entries
+        ]
+
+    def set_page_selection(self, values):
+        begin = self.enemy_page * self.PAGE_SIZE
+        page_values = {value for value, _ in self.enemy_entries[begin:begin + self.PAGE_SIZE]}
+        self.selected_enemies.difference_update(page_values)
+        self.selected_enemies.update(values)
+
+    def add_navigation(self):
+        previous = discord.ui.Button(
+            label="◀ 이전 적 목록",
+            style=discord.ButtonStyle.secondary,
+            row=2,
+            disabled=self.enemy_page <= 0,
+        )
+        following = discord.ui.Button(
+            label="다음 적 목록 ▶",
+            style=discord.ButtonStyle.secondary,
+            row=2,
+            disabled=self.enemy_page >= self.enemy_page_count - 1,
+        )
+        previous.callback = self.previous_page
+        following.callback = self.next_page
+        self.add_item(previous)
+        self.add_item(following)
+
+    def rebuild(self):
+        self.clear_items()
+        self.add_item(BattlePlayerSelect())
+        self.add_item(BattleEnemySelect(self))
+        self.add_navigation()
+        self.add_item(BattleConfirmButton())
+        self.add_item(BattleCancelButton())
+        return self
+
+    async def previous_page(self, interaction: discord.Interaction):
+        self.enemy_page = max(0, self.enemy_page - 1)
+        await interaction.response.edit_message(content=self.summary(), view=self.rebuild())
+
+    async def next_page(self, interaction: discord.Interaction):
+        self.enemy_page = min(self.enemy_page_count - 1, self.enemy_page + 1)
+        await interaction.response.edit_message(content=self.summary(), view=self.rebuild())
+
+    def summary(self):
+        selected_labels = [
+            label for value, label in self.enemy_entries if value in self.selected_enemies
+        ]
+        players = len(self.selected_players)
+        enemy_text = ", ".join(selected_labels) if selected_labels else "선택 안 됨"
+        return (
+            "**전투 편성**\n"
+            f"플레이어: {players}명 선택\n"
+            f"적: {enemy_text}\n\n"
+            f"적 목록 페이지: {self.enemy_page + 1}/{self.enemy_page_count}"
+        )
+
+
+class BattleConfirmButton(discord.ui.Button):
+    def __init__(self):
+        super().__init__(label="전투 시작", style=discord.ButtonStyle.danger, row=3)
+
+    async def callback(self, interaction: discord.Interaction):
+        view = self.view
+        if not view.selected_players:
+            await interaction.response.send_message("플레이어를 최소 1명 선택하세요.", ephemeral=True)
+            return
+        if not view.selected_enemies:
+            await interaction.response.send_message("적을 최소 1명 선택하세요.", ephemeral=True)
+            return
+        if len(view.selected_players) > 20 or len(view.selected_enemies) > 20:
+            await interaction.response.send_message("각 팀은 최대 20명까지 편성할 수 있습니다.", ephemeral=True)
+            return
+        await interaction.response.edit_message(content="전투 편성을 확정했습니다.", view=None)
+        await start_battle_from_selection(interaction, view.selected_players, view.selected_enemies)
+
+
+class BattleCancelButton(discord.ui.Button):
+    def __init__(self):
+        super().__init__(label="취소", style=discord.ButtonStyle.secondary, row=3)
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.edit_message(content="전투 편성을 취소했습니다.", view=None)
+
+
+async def start_battle_from_selection(interaction: discord.Interaction, player_ids, enemy_values):
+    if not is_server_admin(interaction):
+        await interaction.followup.send("이 명령어는 서버 관리자만 사용할 수 있습니다.", ephemeral=True)
+        return
+    enemy_tokens = []
+    for value in enemy_values:
+        kind, token = value.split(":", 1)
+        enemy_tokens.append(f"preset:{token}" if kind == "preset" else token)
+    await start_battle_flow(
+        interaction,
+        ",".join(player_ids),
+        ",".join(enemy_tokens),
+        use_followup=True,
+    )
+
+
+@bot.tree.command(name="전투시작", description="플레이어와 적을 다중 선택해 전투를 시작합니다.")
 @app_commands.default_permissions(administrator=True)
-@app_commands.describe(
-    player1="플레이어 1 (서버 멤버 선택)",
-    player2="플레이어 2 (서버 멤버 선택)",
-    player3="플레이어 3 (서버 멤버 선택)",
-    player4="플레이어 4 (서버 멤버 선택)",
-    player5="플레이어 5 (서버 멤버 선택)",
-    player6="플레이어 6 (서버 멤버 선택)",
-    player7="플레이어 7 (서버 멤버 선택)",
-    player8="플레이어 8 (서버 멤버 선택)",
-    player9="플레이어 9 (서버 멤버 선택)",
-    player10="플레이어 10 (서버 멤버 선택)",
-    player11="플레이어 11 (서버 멤버 선택)",
-    player12="플레이어 12 (서버 멤버 선택)",
-    enemy1="적 1 (적 프리셋 또는 등록 캐릭터)",
-    enemy2="적 2 (적 프리셋 또는 등록 캐릭터)",
-    enemy3="적 3 (적 프리셋 또는 등록 캐릭터)",
-    enemy4="적 4 (적 프리셋 또는 등록 캐릭터)",
-    enemy5="적 5 (적 프리셋 또는 등록 캐릭터)",
-    enemy6="적 6 (적 프리셋 또는 등록 캐릭터)",
-    enemy7="적 7 (적 프리셋 또는 등록 캐릭터)",
-    enemy8="적 8 (적 프리셋 또는 등록 캐릭터)",
-    enemy9="적 9 (적 프리셋 또는 등록 캐릭터)",
-    enemy10="적 10 (적 프리셋 또는 등록 캐릭터)",
-    enemy11="적 11 (적 프리셋 또는 등록 캐릭터)",
-    enemy12="적 12 (적 프리셋 또는 등록 캐릭터)",
-)
-@app_commands.autocomplete(enemy1=enemy_slot_autocomplete, enemy2=enemy_slot_autocomplete, enemy3=enemy_slot_autocomplete, enemy4=enemy_slot_autocomplete, enemy5=enemy_slot_autocomplete, enemy6=enemy_slot_autocomplete, enemy7=enemy_slot_autocomplete, enemy8=enemy_slot_autocomplete, enemy9=enemy_slot_autocomplete, enemy10=enemy_slot_autocomplete, enemy11=enemy_slot_autocomplete, enemy12=enemy_slot_autocomplete)
-async def start_battle(
-    interaction: discord.Interaction,
-    player1: Optional[discord.Member] = None,
-    player2: Optional[discord.Member] = None,
-    player3: Optional[discord.Member] = None,
-    player4: Optional[discord.Member] = None,
-    player5: Optional[discord.Member] = None,
-    player6: Optional[discord.Member] = None,
-    player7: Optional[discord.Member] = None,
-    player8: Optional[discord.Member] = None,
-    player9: Optional[discord.Member] = None,
-    player10: Optional[discord.Member] = None,
-    player11: Optional[discord.Member] = None,
-    player12: Optional[discord.Member] = None,
-    enemy1: Optional[str] = None,
-    enemy2: Optional[str] = None,
-    enemy3: Optional[str] = None,
-    enemy4: Optional[str] = None,
-    enemy5: Optional[str] = None,
-    enemy6: Optional[str] = None,
-    enemy7: Optional[str] = None,
-    enemy8: Optional[str] = None,
-    enemy9: Optional[str] = None,
-    enemy10: Optional[str] = None,
-    enemy11: Optional[str] = None,
-    enemy12: Optional[str] = None
-):
-    # 플레이어는 디스코드의 네이티브 멤버 선택기로 받고, 적은 슬롯별 자동완성으로 고른다.
-    player_ids = [str(member.id) for member in (player1, player2, player3, player4, player5, player6, player7, player8, player9, player10, player11, player12) if member is not None]
-    enemy_ids = [str(enemy) for enemy in (enemy1, enemy2, enemy3, enemy4, enemy5, enemy6, enemy7, enemy8, enemy9, enemy10, enemy11, enemy12) if enemy is not None and str(enemy).strip()]
-    if not player_ids:
-        await reply_error(interaction, "플레이어를 최소 1명 선택하세요.")
+async def start_battle(interaction: discord.Interaction):
+    if not is_server_admin(interaction):
+        await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
         return
-    if not enemy_ids:
-        await reply_error(interaction, "적을 최소 1명 선택하세요.")
+    if interaction.guild is None:
+        await reply_error(interaction, "서버 안에서만 사용할 수 있습니다.")
         return
-    await start_battle_flow(interaction, ",".join(player_ids), ",".join(enemy_ids))
-async def start_battle_flow(interaction: discord.Interaction, player_ids: str, enemy_ids: str):
+    if str(interaction.guild_id or interaction.channel_id) in ACTIVE_BATTLES:
+        await reply_error(interaction, "이미 진행 중인 전투가 있습니다.")
+        return
+    view = BattleSetupView(interaction.user.id)
+    await interaction.response.send_message(
+        content=view.summary(),
+        view=view,
+        ephemeral=True,
+    )
+
+
+async def start_battle_flow(interaction: discord.Interaction, player_ids: str, enemy_ids: str, use_followup: bool = False):
     if not is_server_admin(interaction):
         await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
         return
@@ -3004,16 +3120,18 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
         presets = load_enemy_presets()
         enemies = []
         for index, token in enumerate(enemy_tokens):
-            if token in presets:
-                preset = presets[token]
+            is_preset_token = token.startswith("preset:")
+            preset_name = token.split(":", 1)[1] if is_preset_token else token
+            if preset_name in presets:
+                preset = presets[preset_name]
                 uid = f"enemy:{key}:{time.time_ns()}:{index}"
-                enemy = new_character(token)
+                enemy = new_character(preset_name)
                 enemy.update({
                     "hp": int(preset["hp"]), "max_hp": int(preset["hp"]),
                     "min_cost": int(preset.get("cost_min", 0)),
                     "max_cost": int(preset.get("cost_max", 10)),
                     "clash_settings": copy.deepcopy(preset.get("clash", {})),
-                    "enemy_preset": token,
+                    "enemy_preset": preset_name,
                     "enemy_weapon": preset.get("weapon"),
                     "weapon": preset.get("weapon"),
                     "enemy_weapon_bonus": copy.deepcopy(preset.get("weapon_bonus", {})),
@@ -3025,7 +3143,8 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
                 enemies.append(uid)
                 temporary_enemies.append(uid)
             else:
-                normalized_token = token.strip().strip("<@!>")
+                normalized_token = token.split(":", 1)[1] if token.startswith("character:") else token
+                normalized_token = normalized_token.strip().strip("<@!>")
                 matches = [uid for uid, ch in CHARACTERS.items()
                            if str(ch.get("name", "")).casefold() == normalized_token.casefold()]
                 uid = (
@@ -3138,11 +3257,15 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
         if effects:
             desc.append(f"• {CHARACTERS[uid]['name']} 턴 시작: " + " / ".join(effects))
     desc.append("`/스킬사용`으로 플레이어 기술을 예약하고 `/턴진행`으로 교전을 진행하세요. 적 프리셋은 자동으로 행동합니다.")
-    await interaction.response.send_message(embed=discord.Embed(
+    battle_embed = discord.Embed(
         title="전투 시작 — 1턴",
         description=clip("\n".join(desc)),
         color=discord.Color.dark_red(),
-    ))
+    )
+    if use_followup or interaction.response.is_done():
+        await interaction.followup.send(embed=battle_embed)
+    else:
+        await interaction.response.send_message(embed=battle_embed)
 
 
 
