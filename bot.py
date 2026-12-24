@@ -4779,7 +4779,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     continue
                 if enemy_effect.get("target") == "opponent":
                     if enemy_effect.get("status"):
-                        add_keyword(target_ch, str(enemy_effect["status"]), int(enemy_effect.get("amount", 1)), lines=lines)
+                        status_name = str(enemy_effect["status"])
+                        status_amount = int(enemy_effect.get("amount", 1))
+                        add_keyword(target_ch, status_name, status_amount, lines=lines)
+                        lines.append(f"{found['name']}: {target_ch['name']} {status_name} +{status_amount}")
                     elif enemy_effect.get("stat") == "mentality":
                         amount = int(enemy_effect.get("amount", 0))
                         if amount < 0:
@@ -5313,7 +5316,6 @@ async def progress_turn(interaction: discord.Interaction):
             touched.add(participant_uid)
         ACTIVE_BATTLES.pop(key, None)
         temporary_ids = battle.get("temporary_participants", [])
-        save_characters()
         for participant_uid in temporary_ids:
             CHARACTERS.pop(participant_uid, None)
         save_characters()
