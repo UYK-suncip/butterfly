@@ -1,0 +1,335 @@
+{
+  "enemies": {
+    "씨앗": {
+      "hp": 60,
+      "cost_min": 3,
+      "cost_max": 8,
+      "clash": {
+        "coins": 5,
+        "coin_value": 1,
+        "power_bonus": 0
+      },
+      "skills": [
+        {
+          "line": "씨앗 - 뿌리 뻗기: 2코인 / 코인값 +1 [성질:타격] [3]"
+        },
+        {
+          "line": "씨앗 - 박치기: 1코인 / 코인값 +3 [성질:타격] [3]"
+        },
+        {
+          "line": "씨앗 - 발아: 3코인 / 코인값 +2 [성질:타격] [4]"
+        },
+        {
+          "line": "씨앗 - 견디기: 받는 피해 -1 [6]",
+          "defense": {
+            "incoming_damage_reduction": 1
+          }
+        }
+      ]
+    },
+    "알": {
+      "hp": 70,
+      "cost_min": 4,
+      "cost_max": 7,
+      "clash": {
+        "coins": 2,
+        "coin_value": 2,
+        "power_bonus": 0
+      },
+      "skills": [
+        {
+          "line": "알 - 박치기: 1코인 / 코인값 +2 [성질:타격] [4]"
+        },
+        {
+          "line": "알 - 구르기: 2코인 / 코인값 +1 [성질:타격] [3]"
+        }
+      ]
+    },
+    "새싹": {
+      "hp": 65,
+      "cost_min": 4,
+      "cost_max": 7,
+      "clash": {
+        "coins": 4,
+        "coin_value": 1,
+        "power_bonus": 0
+      },
+      "skills": [
+        {
+          "line": "새싹 - 잎새: 2코인 / 코인값 +2 [성질:타격] [3]"
+        },
+        {
+          "line": "새싹 - 잎날: 2코인 / 코인값 +2 [성질:베기] [3]"
+        },
+        {
+          "line": "새싹 - 뿌리 박기: 1코인 / 코인값 +6 [성질:타격] [4]"
+        }
+      ]
+    },
+    "광물": {
+      "hp": 80,
+      "cost_min": 1,
+      "cost_max": 4,
+      "clash": {
+        "coins": 2,
+        "coin_value": 2,
+        "power_bonus": 0
+      },
+      "skills": [
+        {
+          "line": "광물 - 박치기: 1코인 / 코인값 +2 [성질:타격] [1]",
+          "repeatable": true
+        }
+      ]
+    },
+    "검 든 소년": {
+      "hp": 80,
+      "cost_min": 5,
+      "cost_max": 8,
+      "clash": {
+        "coins": 6,
+        "coin_value": 1,
+        "power_bonus": 0
+      },
+      "weapon": "목검",
+      "weapon_bonus": {
+        "slashing_power": 1,
+        "other_power": -5
+      },
+      "passive": "possibility",
+      "skills": [
+        {
+          "line": "검 든 소년 - 세로베기: 1코인 / 코인값 +3 [성질:베기] [3]"
+        },
+        {
+          "line": "검 든 소년 - 가로베기: 2코인 / 코인값 +2 [성질:베기] [4]"
+        },
+        {
+          "line": "검 든 소년 - 십자베기: 3코인 / 코인값 +3 [성질:베기] [5]"
+        },
+        {
+          "line": "검 든 소년 - 막기: 받는 피해 -1 [5]",
+          "defense": {
+            "incoming_damage_reduction": 1
+          }
+        }
+      ]
+    },
+    "검 든 소녀": {
+      "hp": 75,
+      "cost_min": 6,
+      "cost_max": 10,
+      "clash": {
+        "coins": 6,
+        "coin_value": 1,
+        "power_bonus": 0
+      },
+      "weapon": "목자검",
+      "weapon_bonus": {
+        "slashing_power": 1,
+        "other_power": -5
+      },
+      "passive": "possibility",
+      "skills": [
+        {
+          "line": "검 든 소녀 - 찌르기: 1코인 / 코인값 +2 [성질:베기] [2]"
+        },
+        {
+          "line": "검 든 소녀 - 연속 찌르기: 3코인 / 코인값 +1 [성질:베기] [3]"
+        },
+        {
+          "line": "검 든 소녀 - 일점 찌르기: 1코인 / 코인값 +6 [성질:베기] [5]"
+        },
+        {
+          "line": "검 든 소녀 - 회피: 회피 [6]",
+          "defense": {
+            "incoming_damage_reduction": 2
+          }
+        }
+      ]
+    },
+    "과거(질투)": {
+      "hp": 120,
+      "cost_min": 5,
+      "cost_max": 10,
+      "clash": {
+        "coins": 6,
+        "coin_value": 1,
+        "power_bonus": 0
+      },
+      "weapon": "헥사파츠(1)",
+      "passive": "envy",
+      "skills": [
+        {
+          "line": "과거(질투) - 질투가시: 5코인 / 코인값 +2 [성질:베기] [5]",
+          "effects": [
+            {
+              "target": "opponent",
+              "stat": "mentality",
+              "amount": -5
+            }
+          ]
+        },
+        {
+          "line": "과거(질투) - 질투화원: 2코인 / 코인값 +4 [성질:베기] [3]",
+          "effects": [
+            {
+              "target": "opponent",
+              "stat": "mentality",
+              "amount": -2
+            }
+          ]
+        },
+        {
+          "line": "과거(질투) - 질투난격: 6코인 / 코인값 +2 [성질:베기] [6]",
+          "effects": [
+            {
+              "target": "opponent",
+              "stat": "mentality",
+              "amount": -10
+            }
+          ]
+        },
+        {
+          "line": "과거(질투) - 되갚기: 받는 피해 -0 [6]",
+          "defense": {
+            "counter_damage": 3
+          },
+          "effects": [
+            {
+              "trigger": "received_hit",
+              "target": "opponent",
+              "stat": "mentality",
+              "amount": -5
+            }
+          ]
+        },
+        {
+          "line": "과거(질투) - 질투쇄도: 3코인 / 코인값 +6 [성질:베기] [파괴불가코인] [6]",
+          "effects": [
+            {
+              "target": "opponent",
+              "stat": "mentality",
+              "amount": -15
+            }
+          ]
+        }
+      ],
+      "pattern": [
+        [
+          "과거(질투) - 질투가시",
+          1
+        ],
+        [
+          "과거(질투) - 질투화원",
+          2
+        ],
+        [
+          "과거(질투) - 질투난격",
+          1
+        ],
+        [
+          "과거(질투) - 질투화원",
+          2
+        ],
+        [
+          "과거(질투) - 되갚기",
+          1
+        ],
+        [
+          "과거(질투) - 질투가시",
+          3
+        ],
+        [
+          "과거(질투) - 되갚기",
+          1
+        ],
+        [
+          "과거(질투) - 질투쇄도",
+          1
+        ]
+      ]
+    },
+    "과거(분노)": {
+      "hp": 100,
+      "cost_min": 5,
+      "cost_max": 10,
+      "clash": {
+        "coins": 5,
+        "coin_value": 1,
+        "power_bonus": 0
+      },
+      "weapon": "헥사파츠(2)",
+      "passive": "wrath",
+      "skills": [
+        {
+          "line": "과거(분노) - 분노권격: 3코인 / 코인값 +4 [성질:타격] [5]",
+          "effects": [
+            {
+              "target": "opponent",
+              "status": "화상",
+              "amount": 1
+            }
+          ]
+        },
+        {
+          "line": "과거(분노) - 분노겁화: 5코인 / 코인값 +3 [성질:타격] [6]",
+          "effects": [
+            {
+              "target": "opponent",
+              "status": "화상",
+              "amount": 1
+            }
+          ]
+        },
+        {
+          "line": "과거(분노) - 분노쇄도: 6코인 / 코인값 +4 [성질:타격] [6]",
+          "effects": [
+            {
+              "trigger": "clash_loss",
+              "target": "opponent",
+              "stat": "mentality",
+              "amount": 5
+            }
+          ]
+        },
+        {
+          "line": "과거(분노) - 분노전염: 3코인 / 코인값 +2 [성질:타격] [파괴불가코인] [4]",
+          "effects": [
+            {
+              "target": "opponent",
+              "status": "화상",
+              "amount": 3
+            }
+          ]
+        }
+      ],
+      "pattern": [
+        [
+          "과거(분노) - 분노권격",
+          1
+        ],
+        [
+          "과거(분노) - 분노겁화",
+          2
+        ],
+        [
+          "과거(분노) - 분노쇄도",
+          1
+        ],
+        [
+          "과거(분노) - 분노겁화",
+          2
+        ],
+        [
+          "과거(분노) - 분노전염",
+          1
+        ],
+        [
+          "과거(분노) - 분노쇄도",
+          1
+        ]
+      ]
+    }
+  }
+}
