@@ -3018,9 +3018,10 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
                 enemies.append(uid)
                 temporary_enemies.append(uid)
             else:
+                normalized_token = token.strip().strip("<@!>")
                 matches = [uid for uid, ch in CHARACTERS.items()
-                           if str(ch.get("name", "")).casefold() == token.casefold()]
-                uid = token if token in CHARACTERS else (matches[0] if len(matches) == 1 else None)
+                           if str(ch.get("name", "")).casefold() == normalized_token.casefold()]
+                uid = normalized_token if normalized_token in CHARACTERS else (matches[0] if len(matches) == 1 else None)
                 if uid is None:
                     raise ValueError(f"적 프리셋 또는 캐릭터를 찾을 수 없습니다: {token}")
                 if uid in enemies:
@@ -4899,7 +4900,7 @@ async def progress_turn(interaction: discord.Interaction):
             living_targets = [uid for uid in players if not is_dead(CHARACTERS[uid])]
             if not living_targets:
                 break
-            target_uid = random.choice(living_targets)
+            target_uid = random.choice(living_targets) if int(skill.get("coins", 0)) > 0 else None
             enemy["cost"] -= cost
             queues.setdefault(enemy_uid, []).append({
                 "skill": skill_name, "target_uid": target_uid, "enemy_ai": True,
