@@ -29,6 +29,7 @@ BATTLE_FILE = DATA_DIR / "active_battles.json" # 진행 중인 전투 상태
 EQUIP_FILE = DATA_DIR / "equipment.json"     # 무기/방어구/아티팩트 목록 (직접 수정 가능)
 SKILL_FILE = DATA_DIR / "skills.json"        # 스킬 목록 (직접 수정 가능)
 SKILL_TIER_FILE = DATA_DIR / "skill_tiers.json" # 스킬 급수 목록
+ENEMY_PRESET_FILE = DATA_DIR / "enemy_presets.json" # 전생 스테이지 적 프리셋
 
 # 스킬 한 줄 = "이름: N코인 / 코인값 +V 합산값 [효과...] [코스트]"
 DEFAULT_SKILLS = {
@@ -1036,6 +1037,10 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         if ego_state["turns"] <= 0:
             ch.pop("ego_state", None)
             lines.append("E.G.O 각성 상태 종료")
+    if ch.get("enemy_passive") == "envy":
+        before = int(ch.get("mentality", 0))
+        ch["mentality"] = clamp_mentality(before + 5)
+        lines.append(f"질투심: 정신력 +{ch['mentality'] - before}")
     if ch.get("artifact") == "저주의 부적":
         ch["mentality"] = clamp_mentality(int(ch.get("mentality", 0)) - 2)
         lines.append(f"저주의 부적: 매 턴 정신력 -2 → {ch['mentality']}")
@@ -1131,6 +1136,16 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     return lines
 
 
+def load_enemy_presets() -> dict:
+    if not ENEMY_PRESET_FILE.exists():
+        return {}
+    try:
+        return json.loads(ENEMY_PRESET_FILE.read_text(encoding="utf-8")).get("enemies", {})
+    except (json.JSONDecodeError, OSError):
+        print("enemy_presets.json 형식 오류 - 적 프리셋을 불러오지 못했습니다.")
+        return {}
+
+
 EGO_SKILL_LINES = {
     "만년빙괴": [
         "서리쇄도: 4코인 / 코인값 +4 [성질:마법/빙결] [상대에게 서리 2 부여] [5]",
@@ -1193,6 +1208,24 @@ def load_skills() -> dict:
             print(f"skills.json 스킬 건너뜀: {line!r} ({e})")
             continue
         skills[skill["name"]] = skill
+
+    # 적 전용 스킬은 이름 충돌을 막기 위해 '적 이름 - 스킬명'으로 등록합니다.
+    for preset_name, preset in load_enemy_presets().items():
+        for entry in preset.get("skills", []):
+            if isinstance(entry, str):
+                entry = {"line": entry}
+            line = str(entry.get("line", ""))
+            try:
+                skill = parse_skill(line)
+            except ValueError as e:
+                print(f"적 스킬 건너뜀: {line!r} ({e})")
+                continue
+            skill["enemy_preset"] = preset_name
+            skill["enemy_effects"] = copy.deepcopy(entry.get("effects", []))
+            if entry.get("defense"):
+                skill["defense"].update(entry["defense"])
+            skill["repeatable"] = bool(entry.get("repeatable", False))
+            skills[skill["name"]] = skill
     return skills
 
 
@@ -1467,8 +1500,13 @@ def combat_cost_modifier(ch: dict) -> int:
 
 def randomize_combat_cost(uid: str) -> int:
     ch = CHARACTERS[uid]
-    maximum = max(5, int(ch.get("max_cost", 10)))
-    base_cost = random.randint(5, maximum)
+    if ch.get("enemy_preset"):
+        minimum = max(0, int(ch.get("min_cost", 0)))
+        maximum = max(minimum, int(ch.get("max_cost", minimum)))
+        base_cost = random.randint(minimum, maximum)
+    else:
+        maximum = max(5, int(ch.get("max_cost", 10)))
+        base_cost = random.randint(5, maximum)
     modifier = combat_cost_modifier(ch)
     ch["cost"] = max(0, base_cost + modifier)
     return ch["cost"]
@@ -2866,6 +2904,13 @@ async def battle_selection_autocomplete(interaction: discord.Interaction, curren
     prefix = f"{prefix}, " if prefix else ""
     query = parts[-1].strip().casefold()
     choices = []
+    if enemy_names:
+        for preset_name in load_enemy_presets():
+            if query and query not in preset_name.casefold():
+                continue
+            value = prefix + preset_name
+            if len(value) <= 100:
+                choices.append(app_commands.Choice(name=f"[적 프리셋] {preset_name}"[:100], value=value))
     for uid, ch in CHARACTERS.items():
         name = str(ch.get("name", uid))
         if query and query not in name.casefold() and query not in uid:
@@ -2888,16 +2933,39 @@ async def enemy_ids_autocomplete(interaction: discord.Interaction, current: str)
 # 전투 시작 / 턴 진행
 # ==================================
 
-@bot.tree.command(name="전투시작", description="플레이어 팀과 테스트용 적 팀(플레이어 캐릭터 가능)으로 전투를 시작합니다.")
+class BattleSetupModal(discord.ui.Modal, title="전투 인원 편성"):
+    def __init__(self, player_default: str = "", enemy_default: str = ""):
+        super().__init__()
+        self.player_ids = discord.ui.TextInput(
+            label="플레이어 팀 (ID 또는 멘션, 쉼표 구분)",
+            placeholder="예: 123456789012345678, <@987654321098765432>",
+            default=player_default[:4000] or None, max_length=4000,
+        )
+        self.enemy_ids = discord.ui.TextInput(
+            label="적 팀 (적 프리셋 이름 또는 캐릭터 이름)",
+            placeholder="예: 씨앗, 검 든 소년, 과거(질투)",
+            default=enemy_default[:4000] or None, max_length=4000,
+        )
+        self.add_item(self.player_ids)
+        self.add_item(self.enemy_ids)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await start_battle(interaction, self.player_ids.value, self.enemy_ids.value)
+
+
+@bot.tree.command(name="전투시작", description="플레이어 팀과 적 프리셋/캐릭터로 전투를 시작합니다.")
 @app_commands.default_permissions(administrator=True)
 @app_commands.describe(
     player_ids="플레이어 팀 ID 선택 (여러 명은 쉼표로 구분)",
-    enemy_ids="적 팀 캐릭터 이름 선택 (여러 명은 쉼표로 구분)",
+    enemy_ids="적 프리셋 또는 캐릭터 이름 (여러 명은 쉼표로 구분)",
 )
 @app_commands.autocomplete(player_ids=player_ids_autocomplete, enemy_ids=enemy_ids_autocomplete)
-async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_ids: str):
+async def start_battle(interaction: discord.Interaction, player_ids: Optional[str] = None, enemy_ids: Optional[str] = None):
     if not is_server_admin(interaction):
         await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
+        return
+    if player_ids is None or enemy_ids is None:
+        await interaction.response.send_modal(BattleSetupModal(player_ids or "", enemy_ids or ""))
         return
 
     key = str(interaction.guild_id or interaction.channel_id)
@@ -2906,12 +2974,48 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
         return
     try:
         players = parse_member_ids(player_ids)
-        enemies = parse_member_ids(enemy_ids, allow_names=True)
-    except ValueError as exc:
+        enemy_tokens = [part.strip() for part in enemy_ids.split(",") if part.strip()]
+        if not enemy_tokens or len(enemy_tokens) > 20:
+            raise ValueError("적 팀은 1~20명을 쉼표로 구분해 입력하세요.")
+        presets = load_enemy_presets()
+        enemies = []
+        temporary_enemies = []
+        for index, token in enumerate(enemy_tokens):
+            if token in presets:
+                preset = presets[token]
+                uid = f"enemy:{key}:{time.time_ns()}:{index}"
+                enemy = new_character(token)
+                enemy.update({
+                    "hp": int(preset["hp"]), "max_hp": int(preset["hp"]),
+                    "min_cost": int(preset.get("cost_min", 0)),
+                    "max_cost": int(preset.get("cost_max", 10)),
+                    "clash_settings": copy.deepcopy(preset.get("clash", {})),
+                    "enemy_preset": token,
+                    "enemy_weapon": preset.get("weapon"),
+                    "enemy_weapon_bonus": copy.deepcopy(preset.get("weapon_bonus", {})),
+                    "enemy_passive": preset.get("passive"),
+                    "skills": [parse_skill(str(entry.get("line", entry) if isinstance(entry, dict) else entry))["name"]
+                               for entry in preset.get("skills", [])],
+                })
+                CHARACTERS[uid] = enemy
+                enemies.append(uid)
+                temporary_enemies.append(uid)
+            else:
+                matches = [uid for uid, ch in CHARACTERS.items()
+                           if str(ch.get("name", "")).casefold() == token.casefold()]
+                uid = token if token in CHARACTERS else (matches[0] if len(matches) == 1 else None)
+                if uid is None:
+                    raise ValueError(f"적 프리셋 또는 캐릭터를 찾을 수 없습니다: {token}")
+                if uid in enemies:
+                    raise ValueError(f"같은 캐릭터를 중복 편성할 수 없습니다: {token}")
+                enemies.append(uid)
+    except (ValueError, KeyError) as exc:
         await reply_error(interaction, str(exc))
         return
     if set(players) & set(enemies):
         await reply_error(interaction, "같은 캐릭터를 양 팀에 동시에 배치할 수 없습니다.")
+        for uid in locals().get("temporary_enemies", []):
+            CHARACTERS.pop(uid, None)
         return
     missing = [uid for uid in players + enemies if uid not in CHARACTERS]
     if missing:
@@ -2947,6 +3051,11 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
     ACTIVE_BATTLES[key] = {
         "players": players,
         "enemies": enemies,
+        "temporary_participants": temporary_enemies,
+        "enemy_ai": {
+            uid: {"preset": CHARACTERS[uid]["enemy_preset"]}
+            for uid in temporary_enemies
+        },
         "queues": {uid: [] for uid in players + enemies},
         "round": 1,
     }
@@ -2985,13 +3094,13 @@ async def start_battle(interaction: discord.Interaction, player_ids: str, enemy_
     desc.append("**플레이어 팀**")
     desc.extend(f"• {CHARACTERS[uid]['name']} — 코스트 {costs[uid]}" for uid in players)
     desc.append("")
-    desc.append("**적 팀 (테스트용 플레이어 캐릭터)**")
+    desc.append("**적 팀**")
     desc.extend(f"• {CHARACTERS[uid]['name']} — 코스트 {costs[uid]}" for uid in enemies)
     desc.append("")
     for uid, effects in start_effects.items():
         if effects:
             desc.append(f"• {CHARACTERS[uid]['name']} 턴 시작: " + " / ".join(effects))
-    desc.append("`/스킬사용`으로 기술을 예약하고 `/턴진행`으로 교전을 진행하세요.")
+    desc.append("`/스킬사용`으로 플레이어 기술을 예약하고 `/턴진행`으로 교전을 진행하세요. 적 프리셋은 자동으로 행동합니다.")
     await interaction.response.send_message(embed=discord.Embed(
         title="전투 시작 — 1턴",
         description=clip("\n".join(desc)),
@@ -3601,6 +3710,12 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         skill["value"] += bonus
         if bonus:
             special["lost_hp_power"] = bonus
+    if ch.get("enemy_preset") == "과거(분노)":
+        skill["value"] += 2
+        special["enemy_wrath_bonus"] = 2
+    if ch.get("enemy_passive") == "possibility" and skill.get("coins") and chance_hit(30):
+        skill["coins"] += 1
+        special["enemy_possibility_coin"] = True
     if name == "연대":
         battle = next((b for b in ACTIVE_BATTLES.values()
                        if uid in b.get("players", []) + b.get("enemies", [])), None)
@@ -4616,6 +4731,23 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         grant_skill_keywords(special["base_name"], ch, target_ch, own_team, uid, special,
                              lines, touched, found["coins"], clash_won,
                              clash_context is not None and not no_clash_action)
+        if skill_activates and target_ch is not None:
+            for enemy_effect in found.get("enemy_effects", []):
+                if enemy_effect.get("trigger"):
+                    continue
+                if enemy_effect.get("target") == "opponent":
+                    if enemy_effect.get("status"):
+                        add_keyword(target_ch, str(enemy_effect["status"]), int(enemy_effect.get("amount", 1)), lines=lines)
+                    elif enemy_effect.get("stat") == "mentality":
+                        amount = int(enemy_effect.get("amount", 0))
+                        if amount < 0:
+                            actual = apply_mental_damage(target_ch, -amount, lines, found["name"])
+                            lines.append(f"{found['name']}: {target_ch['name']} 정신력 -{actual}")
+                        else:
+                            before = int(target_ch.get("mentality", 0))
+                            target_ch["mentality"] = clamp_mentality(before + amount)
+                            lines.append(f"{found['name']}: {target_ch['name']} 정신력 +{target_ch['mentality'] - before}")
+                    touched.add(target_uid)
         grudge = int(ch.setdefault("statuses", {}).get("원한", 0))
         if grudge and found["coins"]:
             heal = found["coins"] * (2 if 골단 else 1) * grudge
@@ -4678,6 +4810,53 @@ async def progress_turn(interaction: discord.Interaction):
 
     queues = battle["queues"]
     players, enemies = battle["players"], battle["enemies"]
+    # 적 프리셋의 자동 행동을 플레이어 예약 행동과 함께 이번 턴 큐에 넣습니다.
+    for enemy_uid, ai in battle.get("enemy_ai", {}).items():
+        enemy = CHARACTERS.get(enemy_uid)
+        if not enemy or is_dead(enemy) or queues.get(enemy_uid):
+            continue
+        preset = load_enemy_presets().get(ai.get("preset"), {})
+        skills = load_skills()
+        pattern = preset.get("pattern", [])
+        planned = []
+        if pattern:
+            # 패턴은 턴별 행동 목록이며, 4턴 이후에는 처음부터 반복합니다.
+            turn_actions = pattern[(int(battle.get("round", 1)) - 1) % len(pattern)]
+            for skill_name, count in turn_actions:
+                planned.extend([skill_name] * int(count))
+        else:
+            budget = max(0, int(enemy.get("cost", 0)))
+            candidates = [
+                name for name in enemy.get("skills", [])
+                if name in skills and effective_skill_cost(enemy, skills[name]) <= budget
+            ]
+            random.shuffle(candidates)
+            # 한 턴에 최대 3개 행동. 지정된 반복 가능 기술만 중복 선택합니다.
+            while candidates and len(planned) < 3:
+                affordable = [name for name in candidates
+                              if effective_skill_cost(enemy, skills[name]) <= budget]
+                if not affordable:
+                    break
+                chosen = random.choice(affordable)
+                planned.append(chosen)
+                budget -= effective_skill_cost(enemy, skills[chosen])
+                if not skills[chosen].get("repeatable"):
+                    candidates.remove(chosen)
+        for skill_name in planned:
+            skill = skills.get(skill_name)
+            if not skill:
+                continue
+            cost = effective_skill_cost(enemy, skill)
+            if int(enemy.get("cost", 0)) < cost:
+                continue
+            living_targets = [uid for uid in players if not is_dead(CHARACTERS[uid])]
+            if not living_targets:
+                break
+            target_uid = random.choice(living_targets)
+            enemy["cost"] -= cost
+            queues.setdefault(enemy_uid, []).append({
+                "skill": skill_name, "target_uid": target_uid, "enemy_ai": True,
+            })
     for participant_uid in players + enemies:
         state = CHARACTERS[participant_uid].setdefault("weapon_state", {})
         if state.pop("staggered_next_turn", False):
@@ -4959,6 +5138,16 @@ async def progress_turn(interaction: discord.Interaction):
 
         if clash_context is not None and not clash_context["won"]:
             losing_skill = load_skills().get(action["skill"], {})
+            for effect in losing_skill.get("enemy_effects", []):
+                if effect.get("trigger") == "clash_loss" and effect.get("target") == "opponent":
+                    opponent_uid = clash_context.get("opponent_uid")
+                    opponent = CHARACTERS.get(opponent_uid) if opponent_uid else None
+                    if opponent and effect.get("stat") == "mentality":
+                        amount = int(effect.get("amount", 0))
+                        before = int(opponent.get("mentality", 0))
+                        opponent["mentality"] = clamp_mentality(before + amount)
+                        progress_lines.append(f"{CHARACTERS[uid]['name']} — 합 패배 효과: {opponent['name']} 정신력 {opponent['mentality'] - before:+d}")
+                        touched.add(opponent_uid)
             # 육참이 첫 번째(플레이어 측) 행동으로 합에서 패배했다면,
             # 상대의 스킬이 먼저 해결된 뒤 골단을 발동하도록 보류합니다.
             if (action["skill"] == "육참" and clash_holder
@@ -5062,9 +5251,14 @@ async def progress_turn(interaction: discord.Interaction):
             weapon_state.pop("turn_evasion_bonus", None)
             touched.add(participant_uid)
         ACTIVE_BATTLES.pop(key, None)
+        temporary_ids = battle.get("temporary_participants", [])
+        save_characters()
+        for participant_uid in temporary_ids:
+            CHARACTERS.pop(participant_uid, None)
         save_characters()
         for participant_uid in players + enemies:
-            await refresh_sheet(participant_uid)
+            if participant_uid not in temporary_ids:
+                await refresh_sheet(participant_uid)
         if outcome == "players":
             result_text = "플레이어 팀 승리!"
         elif outcome == "enemies":
