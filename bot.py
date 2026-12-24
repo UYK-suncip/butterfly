@@ -3748,7 +3748,7 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         if bonus:
             special["lost_hp_power"] = bonus
     if ch.get("enemy_preset") == "과거(분노)":
-        skill["value"] += 2
+        special["flat_power"] = int(special.get("flat_power", 0)) + 2
         special["enemy_wrath_bonus"] = 2
     if ch.get("enemy_passive") == "possibility" and skill.get("coins") and chance_hit(30):
         skill["coins"] += 1
