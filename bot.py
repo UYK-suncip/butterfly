@@ -2948,7 +2948,7 @@ class BattleSetupView(discord.ui.View):
         super().__init__(timeout=600)
         self.requester_id = requester_id
         self.selected_players = []
-        self.selected_enemies = set()
+        self.selected_enemies = []
         self.enemy_page = 0
         self.enemy_entries = []
         for name in load_enemy_presets():
@@ -2988,8 +2988,12 @@ class BattleSetupView(discord.ui.View):
     def set_page_selection(self, values):
         begin = self.enemy_page * self.PAGE_SIZE
         page_values = {value for value, _ in self.enemy_entries[begin:begin + self.PAGE_SIZE]}
-        self.selected_enemies.difference_update(page_values)
-        self.selected_enemies.update(values)
+        self.selected_enemies = [
+            value for value in self.selected_enemies if value not in page_values
+        ]
+        for value in values:
+            if value not in self.selected_enemies:
+                self.selected_enemies.append(value)
 
     def add_navigation(self):
         previous = discord.ui.Button(
