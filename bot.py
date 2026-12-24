@@ -321,7 +321,8 @@ def load_status_keywords() -> list:
         "벌금": "받는 위력 +5, 주는 위력 -1.",
         "사형": "받는 위력 +10, 주는 위력 -5.",
         "유죄": "공격 적중 시 체력 -7, 정신력 -2.",
-        "로직 아틀리에제 고속분쇄탄": "로직 아틀리에제 소총의 특수 탄약. 사용 시 1발 소모.",
+        "로직 아틀리에제 고속분쇄탄": "로직 아틀리에제 소총/저격총의 특수 탄약. 사용 시 1발 소모.",
+        "탄환": "로직 아틀리에 계열 기술 사용 시 소모되는 탄약.",
     }
     known = {str(entry.get("name", "")) for entry in entries}
     entries.extend({"name": name, "desc": desc} for name, desc in additions.items() if name not in known)
