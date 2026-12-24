@@ -2918,7 +2918,7 @@ class BattlePlayerSelect(discord.ui.UserSelect):
 
     async def callback(self, interaction: discord.Interaction):
         self.view.selected_players = [str(member.id) for member in self.values]
-        await interaction.response.defer()
+        await interaction.response.edit_message(content=self.view.summary())
 
 
 class BattleEnemySelect(discord.ui.Select):
