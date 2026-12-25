@@ -5181,8 +5181,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     no_clash_action = bool(clash_context and clash_context.get("no_clash"))
     clash_rounds, clash_won = [], not no_clash_action
     if clash_context is not None and not no_clash_action:
-        if ch.get("weapon") == "천살성도-아라야시키" and target_uid in other_team and target_ch is not None:
-            trigger_fate_chain(uid, target_uid, lines)
         clash_rounds = clash_context.get("rounds", [])
         clash_won = bool(clash_context.get("won", True))
         removed_by_attacker = sum(int(r.get("removed_defend", 0)) for r in clash_rounds)
@@ -6194,6 +6192,11 @@ async def progress_turn(interaction: discord.Interaction):
                 p_uid = clash_holder["player_uid"]
                 e_uid = clash_holder["enemy_uid"]
                 contexts = {}
+                if clash_holder["can_clash"] and not is_dead(CHARACTERS[p_uid]) and not is_dead(CHARACTERS[e_uid]):
+                    # 필연쇄는 합 주사위를 굴리기 전에 잔상보 대상에게 선제 발동합니다.
+                    trigger_fate_chain(p_uid, e_uid, progress_lines)
+                    if not is_dead(CHARACTERS[e_uid]):
+                        trigger_fate_chain(e_uid, p_uid, progress_lines)
                 if clash_holder["can_clash"] and not is_dead(CHARACTERS[p_uid]) and not is_dead(CHARACTERS[e_uid]):
                     p_skill = load_skills()[clash_holder["player_action"]["skill"]]
                     e_skill = load_skills()[clash_holder["enemy_action"]["skill"]]
