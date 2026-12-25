@@ -2176,7 +2176,7 @@
     {
       "name": "이카루스",
       "slot": "artifact",
-      "cost_modifier": -3,
+      "cost_modifier": 3,
       "materials": [
         {
           "name": "밀랍양초",
