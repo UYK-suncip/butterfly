@@ -3870,8 +3870,13 @@ def trigger_burn_once(attacker: dict, defender: dict, lines: list[str], label: s
     if burn <= 0 or is_dead(defender):
         return 0
     record_field_burn(defender, burn)
+    burn_reduction = int(equipped_armor_entry(defender).get("burn_damage_reduction", 0))
+    if defender.get("weapon") in ("라미에르[여명]", "라미에르[황혼]"):
+        burn_reduction += 2
+    damage = max(0, burn - burn_reduction)
     sadness = max(0, int(defender.setdefault("statuses", {}).get("불확실한 슬픔의 감정", 0)))
-    damage = int(burn * (1 + sadness / 100))
+    if damage and sadness:
+        damage = int(damage * (1 + sadness / 100))
     actual = apply_damage(defender, damage, can_stagger=False)
     passion = max(0, int(attacker.setdefault("statuses", {}).get("격정의 마음", 0)))
     mental_gain = burn // 5 if passion else 0
