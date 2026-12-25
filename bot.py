@@ -4362,6 +4362,28 @@ def trigger_rupture_on_hit(defender: dict, lines: list[str], label: str) -> int:
     return actual
 
 
+def resolve_stipamen(defender: dict, lines: list[str], label: str) -> int:
+    """파열·에프링고 조합의 처형 조건을 확인하고 두 상태를 소모합니다."""
+    if is_dead(defender):
+        return 0
+    statuses = defender.setdefault("statuses", {})
+    rupture = max(0, int(statuses.get("파열", 0)))
+    efringo = max(0, int(statuses.get("에프링고(effríngo)", 0)))
+    execute_damage = (rupture * efringo) // 4
+    if execute_damage <= 0 or int(defender.get("hp", 0)) > execute_damage:
+        return 0
+    current_hp = int(defender.get("hp", 0))
+    statuses.pop("파열", None)
+    statuses.pop("에프링고(effríngo)", None)
+    actual = apply_damage(defender, execute_damage)
+    lines.append(
+        f"{label} 스티파멘: 체력 {current_hp} ≤ "
+        f"(파열 {rupture}/2 × 에프링고 {efringo}/2) {execute_damage} — "
+        f"파열·에프링고 소모, 추가 피해 {actual}"
+    )
+    return actual
+
+
 def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_count: int, lines: list[str]) -> None:
     if attacker.get("artifact") == "어둠의 초롱" and chance_hit(15):
         add_keyword(defender, "실명", lines=lines)
@@ -5330,18 +5352,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             and ch.get("weapon") == "인튀티오스(intuítĭos)" and weapon_effects_enabled(ch)):
         efringo_gain = add_keyword(target_ch, "에프링고(effríngo)", 1, lines=lines)
         lines.append(f"깨어진 운명: {target_ch['name']}에게 에프링고 +{efringo_gain}")
-        rupture = max(0, int(target_ch.setdefault("statuses", {}).get("파열", 0)))
-        efringo = max(0, int(target_ch.setdefault("statuses", {}).get("에프링고(effríngo)", 0)))
-        execute_damage = (rupture * efringo) // 4
-        if execute_damage > 0 and int(target_ch.get("hp", 0)) <= execute_damage:
-            target_ch["statuses"].pop("파열", None)
-            target_ch["statuses"].pop("에프링고(effríngo)", None)
-            actual_execute = apply_damage(target_ch, execute_damage)
-            lines.append(
-                f"스티파멘: 체력 {target_ch['hp'] + actual_execute} ≤ "
-                f"(파열 {rupture}/2 × 에프링고 {efringo}/2) {execute_damage} — "
-                f"파열·에프링고 소모, 추가 피해 {actual_execute}"
-            )
     if skill_activates and clash_won and not 골단 and not no_clash_action and special["base_name"] == "육참":
         gained_breath = add_keyword(ch, "호흡", 10)
         lines.append(f"육참 합 승리: 호흡 +{gained_breath}")
@@ -5728,6 +5738,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             if target_ch["hp"] <= 0 and target_uid in other_team and ch.get("weapon") == "혈겁마도-업(業)":
                 healed = apply_healing(ch, max(1, int(ch.get("max_hp", 100) * 0.20)))
                 lines.append(f"피를 마시는 검: 적 처치, 체력 +{healed}")
+            if (clash_context is not None and clash_won and not 골단 and not no_clash_action
+                    and ch.get("weapon") == "인튀티오스(intuítĭos)" and weapon_effects_enabled(ch)):
+                resolve_stipamen(target_ch, lines, "스티파멘")
             touched.add(target_uid)
         if (skill_activates and is_opponent and found.get("coins")
                 and ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)"
