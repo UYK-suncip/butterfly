@@ -633,7 +633,9 @@ def skill_bits(sk: dict) -> str:
     for e in sk["stat_effects"]:
         bits.append(f"{e['label']} {e['amount']:+d}")
     if sk["props"]:
-        bits.append("/".join(sk["props"]))
+        display_props = [prop for prop in sk["props"]
+                         if not (prop == "마법" and any(str(other).startswith("마법/") for other in sk["props"]))]
+        bits.append("/".join(display_props))
     if sk["multiplier"]:
         bits.append(f"{sk['multiplier']['chance']:g}% 딜 {sk['multiplier']['mult']:g}배")
     for e in sk["effects"]:
