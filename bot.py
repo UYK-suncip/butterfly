@@ -960,6 +960,11 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         reduction += 2
     if defender.get("artifact") == "따뜻한 바다 사진":
         reduction += 1
+    if weapon_effects_enabled(defender):
+        if defender.get("weapon") == "무리의 주먹(Replica)":
+            reduction += 10
+        elif defender.get("weapon") == "모글레이":
+            reduction += 2
     reduction += 2 * int(defender.setdefault("statuses", {}).get("레바테인 절연", 0))
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
     damage = max(0, int(final_power) - reduction - outgoing)
@@ -1228,6 +1233,15 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         before = int(ch.get("mentality", 0))
         ch["mentality"] = clamp_mentality(before + 2)
         lines.append("따뜻한 바다 사진 [늦여름]: 정신력 +{}".format(ch["mentality"] - before))
+    if weapon_effects_enabled(ch) and ch.get("weapon") == "무리의 주먹(Replica)":
+        max_hp = max(1, int(ch.get("max_hp", 100)))
+        drain = max(1, (max_hp * 2) // 100)
+        actual = apply_damage(ch, drain, can_stagger=False)
+        lines.append(f"무리의 주먹 [허락되지 않은 힘]: 체력 -{actual} (최대 체력의 2%)")
+    if weapon_effects_enabled(ch) and ch.get("weapon") == "심검(心劍)":
+        before = int(ch.get("mentality", 0))
+        ch["mentality"] = clamp_mentality(before + 3)
+        lines.append(f"심검 [일청정념]: 정신력 +{ch['mentality'] - before}")
     if ch.get("weapon") == "금강초롱" and weapon_effects_enabled(ch):
         _, _, _, opposing = fate_team(ch)
         candidates = [target_uid for target_uid in opposing if not is_dead(CHARACTERS[target_uid])]
@@ -4033,6 +4047,9 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
     if weapon == "창포검":
         gained = add_keyword(attacker, "호흡", 1)
         lines.append(f"창포검: 적중, 호흡 +{gained}")
+    if weapon == "무리의 주먹(Replica)" and "타격" in skill.get("props", []) and chance_hit(40):
+        add_keyword(defender, "마비", 1)
+        lines.append("무리의 주먹 [강력]: 타격 스킬 적중, 마비 1 부여 (40%)")
     if weapon == "티비아":
         add_keyword(defender, "출혈", 4)
         lines.append("티비아 [신체가 울리는 선율]: 상대에게 출혈 4 부여")
@@ -4295,10 +4312,44 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         skill["coins"] += int(controls >= 7) + int(independence >= 7)
         special["control_stacks"] = controls
         special["independence_stacks"] = independence
-    if ch.get("artifact") == "일격시(一擊弑)" and skill.get("coins", 0):
-        artifact_coin_bonus = 10 if skill["coins"] == 1 else -5
-        skill["artifact_coin_bonus"] = artifact_coin_bonus
-        special["artifact_coin_bonus"] = artifact_coin_bonus
+    if weapon_effects_enabled(ch):
+        weapon = ch.get("weapon")
+        props = list(skill.get("props", []))
+        blade_skill = "베기" in props or "참격" in props
+        if weapon == "무리의 주먹(Replica)" and skill.get("coins", 0) > 0:
+            if blade_skill:
+                skill["props"] = [p for p in props if p not in ("베기", "참격")]
+                skill["props"] = list(dict.fromkeys(skill["props"] + ["타격"]))
+                special["replica_blade_conversion"] = True
+            if "타격" in skill.get("props", []):
+                skill["unbreakable_coin"] = True
+            max_hp = max(1, int(ch.get("max_hp", 100)))
+            lost_hp = max(0, max_hp - int(ch.get("hp", 0)))
+            lost_percent = (lost_hp * 100) // max_hp
+            power_gain = lost_percent // 20
+            coin_gain = lost_percent // 30
+            skill["value"] = int(skill.get("value", 0)) + power_gain
+            skill["coins"] = min(100, int(skill.get("coins", 0)) + coin_gain)
+            if int(skill.get("coins", 0)) == 1:
+                skill["value"] += 25
+                special["replica_single_reuse"] = True
+            if power_gain or coin_gain:
+                special["replica_lost_hp_power"] = power_gain
+                special["replica_lost_hp_coins"] = coin_gain
+        elif weapon == "모글레이" and int(skill.get("coins", 0)) > 0:
+            skill["coins"] = max(1, int(skill["coins"]) - 2)
+            skill["value"] = int(skill.get("value", 0)) + 1
+            special["moglay_heavy_blade"] = True
+        elif weapon == "심검(心劍)" and skill.get("coins", 0) > 0:
+            if blade_skill:
+                skill["unbreakable_coin"] = True
+                if "광역 난사" not in skill.setdefault("notes", []):
+                    skill["notes"].append("광역 난사")
+            if int(skill.get("coins", 0)) < 3:
+                skill["value"] = int(skill.get("value", 0)) + 2
+            if int(ch.get("mentality", 0)) >= 25:
+                skill["value"] = int(skill.get("value", 0)) + 1
+            special["mind_sword"] = True
     return skill, special
 
 
@@ -4321,6 +4372,11 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         )
     base_name = skill.get("base_name", skill.get("name", ""))
     modifier += int(skill.get("clash_modifier_bonus", 0))
+    if weapon_effects_enabled(ch):
+        if ch.get("weapon") == "무리의 주먹(Replica)":
+            modifier += 4
+        elif ch.get("weapon") == "모글레이" and "타격" in skill.get("props", []):
+            modifier += 1
     if base_name in {parse_skill(line)["name"] for line in EGO_CORROSION_LINES.values()}:
         modifier += 50
     ego_state = ch.get("ego_state", {})
@@ -4989,6 +5045,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         reused = random.choice(results)
         results.append(reused)
         lines.append(f"가능성: 코인 재사용 ({reused})")
+    if skill_activates and special.get("replica_single_reuse") and results:
+        reused = results[0]
+        results.append(reused)
+        lines.append(f"무리의 주먹 [일섬]: 단일 코인 재사용 ({reused})")
     total = sum(results)
     pandolligi_outcome = None
     pandolligi_power_fixed_zero = False
@@ -6034,6 +6094,10 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
         cost += 2
     if ch.get("artifact") == "따뜻한 바다 사진":
         cost -= 1
+    if weapon_effects_enabled(ch) and weapon == "무리의 주먹(Replica)":
+        cost += 7
+    if weapon_effects_enabled(ch) and weapon == "심검(心劍)":
+        cost = max(1, cost)
     if skill.get("test_keyword") and equipped_weapon_has_keyword(ch, "테스트"):
         cost += 2
     return max(0, cost)
