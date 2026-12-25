@@ -3980,6 +3980,8 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
         add_keyword(attacker, "천살성도", 10, cap=50)
         lines.append("검흔 발동: 천살성도 +10")
     actual = apply_damage(defender, damage)
+    if not is_dead(defender):
+        trigger_rupture_on_hit(defender, lines, label)
     if (is_dead(defender) and int(attacker.setdefault("statuses", {}).get("늑대", 0)) > 0
             and int(defender.setdefault("statuses", {}).get("개", 0)) > 0):
         defender["statuses"].pop("개", None)
@@ -4343,6 +4345,23 @@ def apply_blood_calamity(attacker: dict, defender: dict, lines: list[str], label
         lines.append(f"{label} 혈겁: 대상 출혈 {bleed} 기준 체력 +{healed}")
 
 
+def trigger_rupture_on_hit(defender: dict, lines: list[str], label: str) -> int:
+    """피격 시 파열 수치에 에프링고 배율을 적용해 추가 피해를 줍니다. 파열은 별도 소모 규칙이 없어 유지됩니다."""
+    statuses = defender.setdefault("statuses", {})
+    rupture = max(0, int(statuses.get("파열", 0)))
+    if rupture <= 0:
+        return 0
+    efringo = max(0, int(statuses.get("에프링고(effríngo)", 0)))
+    base_damage = rupture
+    damage = int(base_damage * (1 + efringo * 0.05))
+    actual = apply_damage(defender, damage)
+    lines.append(
+        f"{label} 파열: 기본 피해 {base_damage}, 에프링고 {efringo} "
+        f"(피해 +{efringo * 5}%) → 실제 피해 {actual}"
+    )
+    return actual
+
+
 def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_count: int, lines: list[str]) -> None:
     if attacker.get("artifact") == "어둠의 초롱" and chance_hit(15):
         add_keyword(defender, "실명", lines=lines)
@@ -4350,6 +4369,11 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         lines.append("어둠의 초롱 [초롱]: 상대 실명 및 자신에게 도발 부여 (15%)")
     weapon_enabled = weapon_effects_enabled(attacker)
     weapon = attacker.get("weapon")
+    if weapon_enabled and weapon == "인튀티오스(intuítĭos)":
+        rupture_gain = max(0, int(coin_count) // 2)
+        if rupture_gain:
+            add_keyword(defender, "파열", rupture_gain, lines=lines)
+            lines.append(f"고정된 가능성(破): 사용 코인 {coin_count}개 기준 파열 +{rupture_gain}")
     if weapon_enabled and weapon == "e.g.o::밀랍날개 - 이글거리는 검":
         add_keyword(defender, "화상", 2)
         before = int(attacker.get("mentality", 0))
@@ -5301,6 +5325,23 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             and ch.get("artifact") == "e.g.o::밀랍날개 - 추락" and ego_is_active(ch)):
         mental_loss = apply_mental_damage(ch, 5, lines, "추락")
         lines.append(f"추락: 합 패배, 정신력 -{mental_loss}")
+    if (clash_context is not None and clash_won and not 골단 and not no_clash_action
+            and target_ch is not None and is_opponent
+            and ch.get("weapon") == "인튀티오스(intuítĭos)" and weapon_effects_enabled(ch)):
+        efringo_gain = add_keyword(target_ch, "에프링고(effríngo)", 1, lines=lines)
+        lines.append(f"깨어진 운명: {target_ch['name']}에게 에프링고 +{efringo_gain}")
+        rupture = max(0, int(target_ch.setdefault("statuses", {}).get("파열", 0)))
+        efringo = max(0, int(target_ch.setdefault("statuses", {}).get("에프링고(effríngo)", 0)))
+        execute_damage = (rupture * efringo) // 4
+        if execute_damage > 0 and int(target_ch.get("hp", 0)) <= execute_damage:
+            target_ch["statuses"].pop("파열", None)
+            target_ch["statuses"].pop("에프링고(effríngo)", None)
+            actual_execute = apply_damage(target_ch, execute_damage)
+            lines.append(
+                f"스티파멘: 체력 {target_ch['hp'] + actual_execute} ≤ "
+                f"(파열 {rupture}/2 × 에프링고 {efringo}/2) {execute_damage} — "
+                f"파열·에프링고 소모, 추가 피해 {actual_execute}"
+            )
     if skill_activates and clash_won and not 골단 and not no_clash_action and special["base_name"] == "육참":
         gained_breath = add_keyword(ch, "호흡", 10)
         lines.append(f"육참 합 승리: 호흡 +{gained_breath}")
@@ -5570,6 +5611,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     unopposed=(no_clash_action or bool(found.get("no_clash", False))),
                 )
                 actual = apply_damage(target_ch, damage)
+                if not is_dead(target_ch):
+                    trigger_rupture_on_hit(target_ch, lines, "공격")
                 if (is_dead(target_ch) and int(ch.setdefault("statuses", {}).get("늑대", 0)) > 0
                         and int(target_ch.setdefault("statuses", {}).get("개", 0)) > 0):
                     target_ch["statuses"].pop("개", None)
