@@ -622,6 +622,11 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
     value = int(skill["value"]) + int(statuses.get("신속", 0)) + 2 * int(statuses.get("질풍", 0)) + 6 * int(statuses.get("낭랑검법", 0)) - int(statuses.get("둔화", 0)) + skill_group_power_bonus(skill, statuses)
     value -= (max(0, int(statuses.get("서리", 0))) // 3) * 2
     value -= int(statuses.get("주는 위력 감소", 0))
+    value += 5 * int(statuses.get("절연", 0))
+    value += 2 * int(statuses.get("레바테인 절연", 0))
+    if int(statuses.get("티비아 절연", 0)) > 0:
+        # 사망한 티비아 보유자의 잃은 체력 2%당 위력 +1을 매 코인에 반영
+        value += int(statuses.get("티비아 위력", 0))
     for verdict in ("재판", "징역", "벌금", "사형"):
         if int(statuses.get(verdict, 0)) > 0:
             value -= {"재판": 3, "징역": 5, "벌금": 1, "사형": 5}[verdict]
@@ -734,13 +739,91 @@ def mark_flow_line_stagger(ch: dict) -> bool:
     return True
 
 
+def fate_team(ch: dict):
+    for battle in ACTIVE_BATTLES.values():
+        for side, other in ((battle.get("players", []), battle.get("enemies", [])),
+                            (battle.get("enemies", []), battle.get("players", []))):
+            for uid in side:
+                if CHARACTERS.get(uid) is ch:
+                    return battle, uid, side, other
+    return None, None, [], []
+
+
+def trigger_ring_on_ally_death(dead_ch: dict) -> list[str]:
+    battle, dead_uid, own_team, _ = fate_team(dead_ch)
+    if not battle:
+        return []
+    dead_gear = equipped_names(dead_ch)
+    lines = []
+    for ally_uid in own_team:
+        ally = CHARACTERS.get(ally_uid)
+        if ally_uid == dead_uid or not ally or is_dead(ally) or ally.get("artifact") != "실 반지":
+            continue
+        healed = apply_healing(ally, 10)
+        before = int(ally.get("mentality", 0))
+        ally["mentality"] = clamp_mentality(before + 10)
+        add_keyword(ally, "절연", 1)
+        lines.append(f"{ally['name']} 실 반지: 체력 +{healed}, 정신력 +{ally['mentality'] - before}, 절연 +1")
+        if "예지안" in dead_gear:
+            add_keyword(ally, "예지안", 1)
+            lines.append(f"{ally['name']} 실 반지: 예지안 효과 — 합 위력 +2")
+        if "카두세우스" in dead_gear:
+            add_keyword(ally, "카두세우스 절연", 1)
+            lines.append(f"{ally['name']} 실 반지: 카두세우스 효과 — 모든 스킬 파괴불가코인")
+        if "레바테인" in dead_gear:
+            add_keyword(ally, "레바테인 절연", 1)
+            lines.append(f"{ally['name']} 실 반지: 레바테인 효과 — 받는 위력 -2, 주는 위력 +2")
+        if "티비아" in dead_gear:
+            add_keyword(ally, "티비아 절연", 1)
+            lines.append(f"{ally['name']} 실 반지: 티비아 효과 — 잃은 체력 2%당 위력 +1")
+    return lines
+
+
+def trigger_fate_chain(attacker_uid: str, target_uid: str, lines: list[str]) -> None:
+    attacker, target = CHARACTERS[attacker_uid], CHARACTERS[target_uid]
+    if attacker.get("weapon") != "천살성도-아라야시키" or int(target.setdefault("statuses", {}).get("잔상보", 0)) <= 0:
+        return
+    target["statuses"].pop("잔상보", None)
+    skill = load_skills().get("필연쇄")
+    if not skill:
+        return
+    rolls, _, omitted = roll_skill(skill, attacker.get("mentality", 0), attacker.setdefault("statuses", {}), artifact=attacker.get("artifact"))
+    power = sum(rolls) + weapon_attack_bonus(attacker, skill, lines)
+    lines.append(f"필연쇄: 합 시작 전 선제 공격 {' + '.join(map(str, rolls))} = {power}")
+    if omitted:
+        lines.append(f"필연쇄: 누락 코인 {omitted}")
+    apply_unopposed_hit(attacker, target, skill, power, lines, "필연쇄")
+
+
 def apply_damage(ch: dict, amount: int, can_stagger: bool = True) -> int:
     """피해 적용. 화상 외 피해가 흐트러짐선을 넘으면 행동 불가를 발생시킵니다."""
     current_hp = max(0, int(ch.get("hp", 0)))
-    damage = min(current_hp, max(0, int(amount)))
+    requested = max(0, int(amount))
+    damage = min(current_hp, requested)
+    # 인연: 사망에 이를 피해를 가장 체력이 많은 아군에게 절반 전가합니다.
+    if current_hp > 0 and damage >= current_hp and ch.get("weapon") == "천살성도-아라야시키":
+        _, uid, own_team, _ = fate_team(ch)
+        if uid and not ch.setdefault("weapon_state", {}).get("fate_link_redirecting"):
+            allies = [CHARACTERS[x] for x in own_team if x != uid and not is_dead(CHARACTERS[x])]
+            if allies:
+                recipient = max(allies, key=lambda ally: int(ally.get("hp", 0)))
+                ch["weapon_state"]["fate_link_redirecting"] = True
+                redirected = apply_damage(recipient, max(1, requested // 2), can_stagger)
+                ch["weapon_state"].pop("fate_link_redirecting", None)
+                ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", []).append(
+                    f"인연: 사망 피해 방지, {recipient['name']}에게 피해 {redirected} 전가"
+                )
+                return 0
     ch["hp"] = current_hp - damage
     if can_stagger and damage > 0 and ch["hp"] <= flow_line_threshold(ch):
         mark_flow_line_stagger(ch)
+    if current_hp > 0 and ch["hp"] <= 0:
+        death_lines = trigger_ring_on_ally_death(ch)
+        if death_lines:
+            _, _, own_team, other_team = fate_team(ch)
+            for ally_uid in own_team + other_team:
+                if ally_uid in CHARACTERS and CHARACTERS[ally_uid] is not ch:
+                    CHARACTERS[ally_uid].setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", []).extend(death_lines)
     return damage
 
 
@@ -990,6 +1073,24 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             loss = max(1, int(ch.get("max_hp", 100) * 0.02))
             actual = apply_damage(ch, loss)
             lines.append(f"갈망: 체력 -{actual}")
+    if int(statuses.get("천살성도", 0)) >= 50:
+        statuses["천살성도"] = int(statuses.get("천살성도", 0)) - 50
+        if statuses["천살성도"] <= 0:
+            statuses.pop("천살성도", None)
+        add_keyword(ch, "잔", 1)
+        _, uid, _, opposing = fate_team(ch)
+        targets = [x for x in opposing if not is_dead(CHARACTERS[x])]
+        skill = load_skills().get("공간참-연")
+        if uid and targets and skill:
+            target_uid = random.choice(targets)
+            rolls, _, omitted = roll_skill(skill, ch.get("mentality", 0), statuses, artifact=ch.get("artifact"))
+            power = sum(rolls) + weapon_attack_bonus(ch, skill, lines)
+            lines.append(f"공간참-연: {' + '.join(map(str, rolls))} = {power}")
+            if omitted:
+                lines.append(f"공간참-연: 누락 코인 {omitted}")
+            apply_unopposed_hit(ch, CHARACTERS[target_uid], skill, power, lines, "공간참-연")
+        else:
+            lines.append("공간참-연: 공격할 상대가 없어 발동 취소")
     if weapon_state.pop("test_overload_next_turn", False):
         statuses["과부하"] = 1
         lines.append("과부하: 받는 피해 +2, 합 위력 -3")
@@ -1028,6 +1129,27 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     weapon_state = ch.setdefault("weapon_state", {})
     weapon_state["mental_at_turn_start"] = int(ch.get("mentality", 0))
     weapon_state["mental_decreased_this_turn"] = False
+    if ch.get("armor") == "하얀 베일":
+        gained = add_keyword(ch, "시간 결손", 1)
+        lines.append(f"하얀 베일: 시간 결손 +{gained}")
+    if ch.get("weapon") == "천살성도-아라야시키":
+        if int(statuses.get("시간 결손", 0)) > 0:
+            removed = int(statuses.pop("시간 결손", 0))
+            gained = add_keyword(ch, "시간 얽힘", removed)
+            lines.append(f"시간 동화: 시간 결손 {removed} 제거, 시간 얽힘 +{gained}")
+        _, _, _, opposing = fate_team(ch)
+        candidates = [x for x in opposing if not is_dead(CHARACTERS[x])]
+        if candidates:
+            target_uid = random.choice(candidates)
+            add_keyword(CHARACTERS[target_uid], "잔상보", 1)
+            lines.append(f"필연: {CHARACTERS[target_uid]['name']}에게 잔상보 부여")
+    if ch.get("armor") == "하얀 베일":
+        actual = apply_mental_damage(ch, 5, lines, "하얀 베일")
+        lines.append(f"시간 결손: 정신력 -{actual}")
+    if int(statuses.get("시간 얽힘", 0)) > 0:
+        before = int(ch.get("mentality", 0))
+        ch["mentality"] = clamp_mentality(before + 5)
+        lines.append(f"시간 얽힘: 정신력 +{ch['mentality'] - before}")
     if ch.get("armor") == "미끼 초롱" and int(statuses.get("도발", 0)) > 0:
         gained_bait = add_keyword(ch, "미끼")
         lines.append(f"미끼 초롱 [낚시]: 미끼 {gained_bait} 획득")
@@ -1051,6 +1173,8 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     if ch.get("artifact") == "저주의 부적":
         ch["mentality"] = clamp_mentality(int(ch.get("mentality", 0)) - 2)
         lines.append(f"저주의 부적: 매 턴 정신력 -2 → {ch['mentality']}")
+    if ch.get("artifact") == "실 반지":
+        statuses.setdefault("실 반지", 1)
     if ch.get("artifact") == "당신의 이름은?":
         before = int(ch.get("mentality", 0))
         ch["mentality"] = clamp_mentality(before - 2)
@@ -3963,6 +4087,12 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
 def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     statuses = ch.setdefault("statuses", {})
     modifier = 0
+    if is_attacker and ch.get("weapon") == "천살성도-아라야시키":
+        modifier += 1
+    if is_attacker:
+        modifier += 2 * int(statuses.get("예지안", 0))
+    if is_attacker:
+        modifier += 5 * int(statuses.get("절연", 0))
     modifier += 2 * int(statuses.get("용의 기운", 0))
     if ch.get("artifact") == "혈서" and int(ch.get("hp", 0)) < int(ch.get("max_hp", 100)) * 0.5:
         modifier += 1
@@ -4252,6 +4382,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         for kind in found.get("defense", {}):
             found["defense"][kind] = -int(found["defense"][kind])
         special["curse_reversed"] = True
+    if int(ch.setdefault("statuses", {}).get("카두세우스 절연", 0)) > 0 and found.get("coins"):
+        found["unbreakable_coin"] = True
+    if int(ch.setdefault("statuses", {}).get("카두세우스 절연", 0)) > 0 and found.get("coins"):
+        found["unbreakable_coin"] = True
     if has_equipped_gear(ch, "카두세우스") and found.get("coins"):
         state = ch.setdefault("weapon_state", {})
         if state.get("directive_marked_skill") == special["base_name"]:
@@ -4348,6 +4482,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     no_clash_action = bool(clash_context and clash_context.get("no_clash"))
     clash_rounds, clash_won = [], not no_clash_action
     if clash_context is not None and not no_clash_action:
+        if ch.get("weapon") == "천살성도-아라야시키" and target_uid in other_team and target_ch is not None:
+            trigger_fate_chain(uid, target_uid, lines)
         clash_rounds = clash_context.get("rounds", [])
         clash_won = bool(clash_context.get("won", True))
         removed_by_attacker = sum(int(r.get("removed_defend", 0)) for r in clash_rounds)
@@ -4751,6 +4887,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     extra_actual = apply_damage(target_ch, extra_damage)
                     lines.append(f"물로 추정?되는 액체: 현재 체력의 10% 추가 피해 {extra_actual}")
                 if skill_activates:
+                    if ch.get("weapon") == "천살성도-아라야시키":
+                        add_keyword(target_ch, "화상", 2)
+                        add_keyword(target_ch, "출혈", 2)
+                        add_keyword(ch, "호흡", 3)
+                        lines.append("삼생연분: 합 위력 +1, 대상 화상 2·출혈 2, 자신 호흡 3")
                     apply_weapon_hit_passives(ch, target_ch, found, found["coins"], lines)
                     if special["base_name"] == "연계:타겟 지정" and ch.get("weapon") == "로직 아틀리에제 소총" and not is_dead(target_ch):
                         headshot = copy.deepcopy(load_skills()["헤드샷"])
@@ -5596,6 +5737,8 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
         "로직 아틀리에제 고속분쇄탄", "응사", "리로드",
     }:
         cost -= 2
+    if ch.get("artifact") == "실 반지":
+        cost += 5
     if skill.get("test_keyword") and equipped_weapon_has_keyword(ch, "테스트"):
         cost += 2
     return max(0, cost)
