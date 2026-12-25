@@ -3961,6 +3961,15 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         return
     weapon = attacker.get("weapon")
     statuses = defender.setdefault("statuses", {})
+    if weapon == "전기톱":
+        extra_hits = random.randint(0, 3)
+        extra_damage = [random.randint(0, 3) for _ in range(extra_hits)]
+        dealt = [apply_damage(defender, amount) for amount in extra_damage]
+        total_extra = sum(dealt)
+        lines.append(
+            f"전기톱 [갈갈갈]: 추가 타격 {extra_hits}회 "
+            f"({', '.join(str(x) for x in dealt) if dealt else '없음'}), 추가 피해 {total_extra}"
+        )
     if weapon == "스티그마 공방제 무기":
         wax_stacks = max(0, int(attacker.setdefault("statuses", {}).get("밀랍 날개", 0)))
         extra_burn_triggers = wax_stacks // 3
@@ -4284,7 +4293,7 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
                     touched.add(target_id)
                     break
             lines.append(f"{target_ch['name']}에게 {keyword} {amount} 부여")
-    if name in ("섬동참", "뇌격", "극광파쇄권") or (name == "청린화" and special.get("variant") == "도깨비팔") or (name == "신속선" and special.get("variant") == "seotive"):
+    if name in ("섬동참", "뇌격", "극광파쇄권", "위진참(位進斬)") or (name == "청린화" and special.get("variant") == "도깨비팔") or (name == "신속선" and special.get("variant") == "seotive"):
         self_kw("신속")
     if name == "쐐기 대형 전개":
         self_kw("질풍")
