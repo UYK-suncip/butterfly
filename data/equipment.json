@@ -1254,7 +1254,6 @@
     },
     {
       "name": "티비아",
-      "tier": "특급",
       "slot": "weapon",
       "slashing_power": 10,
       "other_power": -10,
