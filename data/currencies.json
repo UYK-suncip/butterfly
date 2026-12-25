@@ -302,6 +302,11 @@
       "name": "붉게 얽힌 거미줄",
       "tier": null,
       "category": "재료"
+    },
+    {
+      "name": "오렌지",
+      "tier": "5급",
+      "category": "재화"
     }
   ]
 }
