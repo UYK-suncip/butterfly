@@ -1522,6 +1522,49 @@
         }
       ],
       "desc": "제작불가"
+    },
+    {
+      "name": "인튀티오스(intuítĭos)",
+      "slot": "weapon",
+      "tier": "특급",
+      "slashing_power": 12,
+      "other_power": 1,
+      "materials": [
+        {
+          "name": "어느 가능성",
+          "amount": 1
+        },
+        {
+          "name": "거울",
+          "amount": 78
+        },
+        {
+          "name": "붉은 매듭",
+          "amount": 1
+        },
+        {
+          "name": "흰 매듭",
+          "amount": 1
+        },
+        {
+          "name": "주홍 매듭",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "고정된 가능성(破)",
+          "description": "공격 적중 시 사용한 스킬의 코인 수의 절반(소수점 버림)만큼 대상에게 파열을 부여한다."
+        },
+        {
+          "name": "깨어진 운명",
+          "description": "합 승리 시 대상에게 에프링고(effríngo) 1을 부여한다."
+        },
+        {
+          "name": "스티파멘(stipámen)",
+          "description": "합 승리 시 대상의 체력이 (파열 수치 × 에프링고 수치) / 4 이하라면 파열과 에프링고를 모두 소모하고 해당 계산값만큼 피해를 입힌다."
+        }
+      ]
     }
   ],
   "armors": [
