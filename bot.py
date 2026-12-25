@@ -1419,6 +1419,13 @@ def record_lebatain_burn(ch: dict, amount: int, lines: list[str], source: str) -
         lines.append(f"레바테인 [봉인]: {source} 화상 +{amount} (누적 {total}/45)")
 
 
+def grant_burn(source: dict, target: dict, amount: int, lines: list[str], label: str) -> int:
+    """화상을 부여하고, 부여자의 레바테인 누적 화상에 반영합니다."""
+    gained = add_keyword(target, "화상", amount)
+    record_lebatain_burn(source, gained, lines, label)
+    return gained
+
+
 def apply_turn_start_effects(uid: str) -> list[str]:
     ch = CHARACTERS[uid]
     if is_dead(ch):
@@ -1464,8 +1471,7 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     if ch.get("weapon") == "레바테인" and weapon_effects_enabled(ch):
         stage = 3 if int(statuses.get("레바테인 해방", 0)) else 2 if int(statuses.get("2단계 봉인 해제", 0)) else 1 if int(statuses.get("1단계 봉인 해제", 0)) else 0
         burn = 1 + (1 if stage in (1, 2) else 2 if stage == 3 else 0)
-        gained = add_keyword(ch, "화상", burn)
-        record_lebatain_burn(ch, gained, lines, "뜨겁게 타오르는 검")
+        gained = grant_burn(ch, ch, burn, lines, "뜨겁게 타오르는 검")
         lines.append(f"레바테인 [뜨겁게 타오르는 검]: 자신에게 화상 {gained} 부여")
     if weapon_effects_enabled(ch) and ch.get("weapon") == "무리의 주먹(Replica)":
         max_hp = max(1, int(ch.get("max_hp", 100)))
@@ -3934,7 +3940,7 @@ def apply_received_hit_passive(defender: dict, lines: list[str], label: str,
         lines.append(f"격정의 마음: 피격, {passion} → {remaining}")
     if (attacker is not None and defender.get("armor") == "e.g.o::밀랍날개 - 깃털방패"
             and not is_dead(attacker)):
-        add_keyword(attacker, "화상", 2)
+        grant_burn(defender, attacker, 2, lines, "깃털방패 [껍질]")
         lines.append(f"깃털방패 [껍질]: {attacker['name']}에게 화상 2 부여")
     if defender.get("weapon") == "금강초롱" and weapon_effects_enabled(defender):
         state = defender.setdefault("weapon_state", {})
@@ -3950,7 +3956,7 @@ def apply_fate_sword_target_effects(attacker: dict, defender: dict, skill: dict,
     skill_name = skill.get("base_name", skill.get("name"))
     if skill_name == "절명":
         add_keyword(defender, "출혈", 2)
-        add_keyword(defender, "화상", 2)
+        grant_burn(attacker, defender, 2, lines, "절명")
         lines.append(f"{label} 절명: {defender['name']}에게 출혈 2, 화상 2 부여")
 
 
@@ -3999,24 +4005,24 @@ def apply_wax_skill_hit_effects(attacker: dict, defender: dict, skill: dict,
                                 coin_count: int, lines: list[str], label: str) -> None:
     name = skill.get("base_name", skill.get("name", ""))
     if name == "이글거리는 검" and not skill.get("_unbreakable_coin_destroyed"):
-        add_keyword(defender, "화상", 10)
+        grant_burn(attacker, defender, 10, lines, "이글거리는 검")
         add_keyword(defender, "불확실한 슬픔의 감정", 3)
         lines.append(f"{label} 이글거리는 검: 화상 10, 불확실한 슬픔의 감정 3")
     elif name == "맹렬한 돌진":
         burn = max(0, int(coin_count)) * 4
         emotion = max(0, int(coin_count)) * 2
-        add_keyword(defender, "화상", burn)
+        grant_burn(attacker, defender, burn, lines, "맹렬한 돌진")
         add_keyword(defender, "불확실한 슬픔의 감정", emotion)
         lines.append(f"{label} 맹렬한 돌진: 화상 {burn}, 불확실한 슬픔의 감정 {emotion}")
     elif name == "타오르는 일격" and not skill.get("_unbreakable_coin_destroyed"):
         passion = max(0, int(attacker.setdefault("statuses", {}).get("격정의 마음", 0)))
         burn = 5 + passion // 2
-        add_keyword(defender, "화상", burn)
+        grant_burn(attacker, defender, burn, lines, "타오르는 일격")
         lines.append(f"{label} 타오르는 일격: 화상 {burn}")
         for _ in range(2):
             trigger_burn_once(attacker, defender, lines, "타오르는 일격")
     elif name == "작열하는 열망" and not skill.get("_unbreakable_coin_destroyed"):
-        add_keyword(defender, "화상", 10)
+        grant_burn(attacker, defender, 10, lines, "작열하는 열망")
         lines.append(f"{label} 작열하는 열망: 화상 10")
         for _ in range(3):
             trigger_burn_once(attacker, defender, lines, "작열하는 열망")
@@ -4044,7 +4050,7 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
     apply_fate_sword_target_effects(attacker, defender, skill, lines, label)
     apply_wax_skill_hit_effects(attacker, defender, skill, int(skill.get("coins", 1)), lines, label)
     if attacker.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(attacker):
-        add_keyword(defender, "화상", 2)
+        grant_burn(attacker, defender, 2, lines, "삼생연분")
         add_keyword(defender, "출혈", 2)
         add_keyword(attacker, "호흡", 3)
         lines.append("삼생연분: 대상 화상 2·출혈 2, 자신 호흡 3")
@@ -4074,7 +4080,7 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
             lines.append(f"{label}: {keyword} 부여 ({chance:g}%)")
     wax = int(attacker.setdefault("statuses", {}).get("밀랍 날개", 0))
     if wax:
-        add_keyword(defender, "화상", wax * 2)
+        grant_burn(attacker, defender, wax * 2, lines, "밀랍 날개")
         attacker["mentality"] = clamp_mentality(attacker["mentality"] + 5)
         lines.append(f"밀랍 날개: 화상 {wax * 2} 부여, 정신력 +5")
     bleed_multiplier = 2 if defender.get("weapon") == "매화첨" else 1
@@ -4460,7 +4466,7 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
             add_keyword(defender, "파열", rupture_gain, lines=lines)
             lines.append(f"고정된 가능성(破): 사용 코인 {coin_count}개 기준 파열 +{rupture_gain}")
     if weapon_enabled and weapon == "e.g.o::밀랍날개 - 이글거리는 검":
-        add_keyword(defender, "화상", 2)
+        grant_burn(attacker, defender, 2, lines, "밀랍날개 이글거리는 검")
         before = int(attacker.get("mentality", 0))
         attacker["mentality"] = clamp_mentality(before + 5)
         lines.append(f"이글거리는 검 [격정]: 대상 화상 2, 정신력 +{attacker['mentality'] - before}")
@@ -4474,16 +4480,14 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         stage = 3 if int(attacker.setdefault("statuses", {}).get("레바테인 해방", 0)) else 2 if int(attacker.setdefault("statuses", {}).get("2단계 봉인 해제", 0)) else 1 if int(attacker.setdefault("statuses", {}).get("1단계 봉인 해제", 0)) else 0
         burn = 2 if stage == 3 else 1
         if stage == 1 and chance_hit(50):
-            gained = add_keyword(defender, "화상", burn)
-            record_lebatain_burn(attacker, gained, lines, "공격 효과")
+            gained = grant_burn(attacker, defender, burn, lines, "레바테인 공격 효과")
             lines.append(f"레바테인: 공격 적중, 화상 {gained} 부여 (50%)")
         elif stage >= 2:
             gained = add_keyword(defender, "화상", burn)
             record_lebatain_burn(attacker, gained, lines, "공격 효과")
             lines.append(f"레바테인: 공격 적중, 화상 {gained} 부여")
         if stage == 3:
-            self_burn = add_keyword(attacker, "화상", 1)
-            record_lebatain_burn(attacker, self_burn, lines, "레바테인 해방 반동")
+            self_burn = grant_burn(attacker, attacker, 1, lines, "레바테인 해방 반동")
             lines.append(f"레바테인 해방: 자신에게 화상 {self_burn} 부여")
     if weapon == "창포검":
         gained = add_keyword(attacker, "호흡", 1)
@@ -4512,25 +4516,25 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         wax_stacks = max(0, int(attacker.setdefault("statuses", {}).get("밀랍 날개", 0)))
         extra_burn_triggers = wax_stacks // 3
         burn_amount = 1 + extra_burn_triggers
-        add_keyword(defender, "화상", burn_amount)
+        grant_burn(attacker, defender, burn_amount, lines, "스티그마 공방제 무기")
         lines.append(
             f"스티그마 공방제 무기: 화상 {burn_amount} 부여 "
             f"(기본 1 + 밀랍 날개 {wax_stacks}스택에 따른 추가 발동 {extra_burn_triggers}회)"
         )
     if weapon == "진리의 마법 지팡이 (a.k.a 화력)" and "마법/불" in skill.get("props", []):
-        add_keyword(defender, "화상", 2)
+        grant_burn(attacker, defender, 2, lines, "진리의 마법 지팡이")
         lines.append("화력: 마법/불 성질 적중 — 화상 2 부여")
     if weapon == "흐드러진 동백꽃":
         add_keyword(defender, "침잠", 1)
         add_keyword(attacker, "개화", 1)
         lines.append("흐드러진 꽃: 대상에게 침잠 1, 자신에게 개화 1")
     if weapon in ("라미에르[여명]", "라미에르[황혼]"):
-        add_keyword(defender, "화상", 2)
+        grant_burn(attacker, defender, 2, lines, weapon)
         lines.append(f"{weapon}: 화상 2 부여 (턴당 피해 2)")
     if weapon in ("횃불", "레볼루시옹(Révolution)"):
         chance = 30 if weapon == "횃불" else 50
         if chance_hit(chance):
-            add_keyword(defender, "화상", 1)
+            grant_burn(attacker, defender, 1, lines, weapon)
             label = "불" if weapon == "횃불" else "불길"
             lines.append(f"{label}: 화상 1 부여 ({chance}%)")
     if weapon == "마르토 뒤 시엘":
@@ -4873,7 +4877,10 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
         touched.add(uid)
     def target_kw(keyword: str, amount: int = 1):
         if target_ch is not None:
-            add_keyword(target_ch, keyword, amount, lines=lines)
+            if keyword == "화상":
+                grant_burn(ch, target_ch, amount, lines, f"스킬 {name}")
+            else:
+                add_keyword(target_ch, keyword, amount, lines=lines)
             for target_id, candidate in CHARACTERS.items():
                 if candidate is target_ch:
                     touched.add(target_id)
@@ -5768,7 +5775,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         add_keyword(ch, "천살성도", 10, cap=50)
                         lines.append("검흔 발동: 천살성도 +10")
                     if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
-                        add_keyword(target_ch, "화상", 2)
+                        grant_burn(ch, target_ch, 2, lines, "삼생연분")
                         add_keyword(target_ch, "출혈", 2)
                         add_keyword(ch, "호흡", 3)
                         lines.append("삼생연분: 합 위력 +1, 대상 화상 2·출혈 2, 자신 호흡 3")
@@ -5783,7 +5790,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         touched.add(target_uid)
                     wax = int(ch.setdefault("statuses", {}).get("밀랍 날개", 0))
                     if wax:
-                        add_keyword(target_ch, "화상", wax * 2)
+                        grant_burn(ch, target_ch, wax * 2, lines, "밀랍 날개")
                         ch["mentality"] = clamp_mentality(ch["mentality"] + 5)
                         lines.append(f"밀랍 날개: 화상 {wax * 2} 부여, 정신력 +5")
                     if found["name"] == "Furioso-Replica" or "광역 난사" in found.get("notes", []):
