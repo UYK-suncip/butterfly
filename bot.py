@@ -4262,6 +4262,9 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         add_keyword(defender, "실명", lines=lines)
         add_keyword(attacker, "도발", lines=lines)
         lines.append("어둠의 초롱 [초롱]: 상대 실명 및 자신에게 도발 부여 (15%)")
+    passion = max(0, int(attacker.setdefault("statuses", {}).get("격정의 마음", 0)))
+    if passion:
+        trigger_burn_once(attacker, defender, lines, "격정의 마음")
     if not weapon_effects_enabled(attacker):
         return
     weapon = attacker.get("weapon")
@@ -4271,17 +4274,6 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         before = int(attacker.get("mentality", 0))
         attacker["mentality"] = clamp_mentality(before + 5)
         lines.append(f"이글거리는 검 [격정]: 대상 화상 2, 정신력 +{attacker['mentality'] - before}")
-    passion = max(0, int(attacker.setdefault("statuses", {}).get("격정의 마음", 0)))
-    if passion:
-        trigger_burn_once(attacker, defender, lines, "격정의 마음")
-    if weapon == "e.g.o::밀랍날개 - 이글거리는 검":
-        add_keyword(defender, "화상", 2)
-        before = int(attacker.get("mentality", 0))
-        attacker["mentality"] = clamp_mentality(before + 5)
-        lines.append(f"이글거리는 검 [격정]: 대상 화상 2, 정신력 +{attacker['mentality'] - before}")
-    passion = max(0, int(attacker.setdefault("statuses", {}).get("격정의 마음", 0)))
-    if passion:
-        trigger_burn_once(attacker, defender, lines, "격정의 마음")
     if weapon == "창포검":
         gained = add_keyword(attacker, "호흡", 1)
         lines.append(f"창포검: 적중, 호흡 +{gained}")
