@@ -7179,14 +7179,45 @@ async def view_enemy_status(interaction: discord.Interaction, target: str):
     defense_lines = [f"• {entry.get('kind', '방어')}: {int(entry.get('amount', 0)):+d}" for entry in enemy.get("turn_defenses", [])]
     embed.add_field(name="이번 턴 방어 효과", value=clip("\n".join(defense_lines) or "없음"), inline=False)
 
-    queue = battle.get("queues", {}).get(target_uid, [])
-    queued_lines = [
-        f"• {entry.get('skill', '알 수 없는 스킬')}" + (f" → {CHARACTERS.get(str(entry.get('target_uid')), {}).get('name', '대상 미지정')}" if entry.get("target_uid") else "")
-        for entry in queue
-    ]
-    embed.add_field(name="예약한 행동", value=clip("\n".join(queued_lines) or "예약된 행동 없음"), inline=False)
-    gear = [f"{label}: {enemy.get(slot) or '없음'}" for slot, label in (("weapon", "무기"), ("armor", "방어구"), ("artifact", "아티팩트"))]
-    embed.add_field(name="장착 장비", value=clip("\n".join(gear)), inline=False)
+    skill_catalog = load_skills()
+    skill_names = list(dict.fromkeys(available_character_skills(enemy) + list(enemy.get("temporary_skills", []))))
+    skill_lines = []
+    for skill_name in skill_names:
+        skill = skill_catalog.get(skill_name)
+        if skill:
+            skill_lines.append(f"**{skill_name}**\n{skill.get('raw', '설명 없음')}")
+        else:
+            skill_lines.append(f"**{skill_name}**")
+    embed.add_field(name="보유 스킬과 스킬 기믹", value=clip("\n\n".join(skill_lines) or "확인 가능한 스킬 없음"), inline=False)
+
+    equipment = load_equipment()
+    gear_lines = []
+    for slot, group, label in (("weapon", "weapons", "무기"), ("armor", "armors", "방어구"), ("artifact", "artifacts", "아티팩트")):
+        gear_name = enemy.get(slot) or (enemy.get("enemy_weapon") if slot == "weapon" else None)
+        if not gear_name:
+            gear_lines.append(f"**{label}**: 없음")
+            continue
+        entry = next((item for item in equipment.get(group, []) if item.get("name") == gear_name), {})
+        details = catalog_gimmick_lines(entry)
+        if slot == "weapon" and enemy.get("enemy_weapon_bonus"):
+            bonus = enemy["enemy_weapon_bonus"]
+            for key, display in (("slashing_power", "베기 위력"), ("other_power", "타격 위력"), ("magic_power", "마법 위력")):
+                if int(bonus.get(key, 0)):
+                    details.append(f"{display} {int(bonus[key]):+d}")
+        gear_lines.append(f"**{label}: {gear_name}**" + ("\n" + "\n".join(details) if details else "\n등록된 고유 효과 설명 없음"))
+    if enemy.get("enemy_passive"):
+        gear_lines.append(f"**적 고유 패시브**\n{enemy['enemy_passive']}")
+    embed.add_field(name="장비 및 고유 기믹", value=clip("\n\n".join(gear_lines)), inline=False)
+
+    item_catalog = {str(item.get("name", "")): item for item in load_items()}
+    item_lines = []
+    for item_name, count in enemy.setdefault("items", {}).items():
+        if int(count) <= 0:
+            continue
+        details = catalog_gimmick_lines(item_catalog.get(item_name, {}))
+        item_lines.append(f"**{item_name} ×{int(count)}**" + ("\n" + "\n".join(details) if details else "\n설명 없음"))
+    if item_lines:
+        embed.add_field(name="보유 아이템 기믹", value=clip("\n\n".join(item_lines)), inline=False)
     embed.set_footer(text=f"전투 {int(battle.get('round', 1))}턴")
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
