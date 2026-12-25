@@ -2205,7 +2205,7 @@
     {
       "name": "e.g.o::밀랍날개 - 추락",
       "slot": "artifact",
-      "cost_modifier": -5,
+      "cost_modifier": 5,
       "passives": [
         {
           "name": "활공",
