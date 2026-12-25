@@ -1608,6 +1608,64 @@
           "description": "뜨겁게 타오르는 검 화상 +2, 공격 시 적 화상 2 및 자신 화상 1 부여, 턴 종료 시 출혈 2 제거, 베기 위력 +6, 타격 위력 -6."
         }
       ]
+    },
+    {
+      "name": "월륜검",
+      "tier": "2급",
+      "slot": "weapon",
+      "slashing_power": 4,
+      "other_power": -4,
+      "materials": [
+        {
+          "name": "월석",
+          "amount": 1
+        },
+        {
+          "name": "창포검",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "달빛의 호흡",
+          "description": "공격 적중 시 호흡 1 획득."
+        },
+        {
+          "name": "새어나가는 달빛",
+          "description": "골단 사용 시 새어나가는 달빛 획득. 받는 피해량 +4, 육참 합 패배 시 받는 피해량 -2, 육참 합 위력 -2, 육참 코스트 +1."
+        }
+      ]
+    },
+    {
+      "name": "청월검",
+      "tier": "1급",
+      "slot": "weapon",
+      "slashing_power": 6,
+      "other_power": -9,
+      "materials": [
+        {
+          "name": "월륜검",
+          "amount": 1
+        },
+        {
+          "name": "청춘석",
+          "amount": 1
+        },
+        {
+          "name": "도깨비석",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "푸른 달빛의 호흡",
+          "description": "공격 적중 시 호흡 2 획득."
+        },
+        {
+          "name": "푸른 달빛",
+          "description": "골단 사용 시 푸른 달빛 획득. 받는 피해량 -2, 육참 합 패배 시 받는 피해량 -3, 육참 합 위력 -4, 육참 코스트 +3."
+        }
+      ]
     }
   ],
   "armors": [
