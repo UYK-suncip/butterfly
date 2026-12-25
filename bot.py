@@ -4345,7 +4345,7 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
                 skill["unbreakable_coin"] = True
                 if "광역 난사" not in skill.setdefault("notes", []):
                     skill["notes"].append("광역 난사")
-            if int(skill.get("coins", 0)) < 3:
+            if blade_skill and int(skill.get("coins", 0)) < 3:
                 skill["value"] = int(skill.get("value", 0)) + 2
             if int(ch.get("mentality", 0)) >= 25:
                 skill["value"] = int(skill.get("value", 0)) + 1
