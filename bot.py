@@ -555,7 +555,7 @@ def parse_skill(text: str) -> dict:
             who = gm.group(2) or "상대"
             effects.append({"chance": float(gm.group(1)), "target": "본인" if who in ("본인", "자신") else "상대", "keyword": gm.group(3).strip()})
             continue
-        self_grant_match = re.match(r"^(?:자신에게|본인에게)\\s*(.+?)\\s*(\\d+)\\s*부여$", tok)
+        self_grant_match = re.match(r"^(?:자신에게|본인에게)\s*(.+?)\s*(\d+)\s*부여$", tok)
         if self_grant_match:
             effects.append({
                 "chance": 100.0,
