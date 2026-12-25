@@ -1483,6 +1483,44 @@
           "description": "3코인 미만의 베기/참격 스킬 코인 위력 +2."
         }
       ]
+    },
+    {
+      "name": "모르겐포이어[섬광]",
+      "slot": "weapon",
+      "slashing_power": 10,
+      "other_power": -10,
+      "materials": [
+        {
+          "name": "새벽석",
+          "amount": 1
+        },
+        {
+          "name": "합금",
+          "amount": 4
+        },
+        {
+          "name": "흑요석",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "새벽 검술",
+          "description": "새벽 검술 계열 스킬의 코스트 -2. 공격 시 30% 확률로 최종 위력 +4."
+        }
+      ]
+    },
+    {
+      "name": "e.g.o::밀랍날개 - 이글거리는 검",
+      "slot": "weapon",
+      "slashing_power": 10,
+      "other_power": 5,
+      "passives": [
+        {
+          "name": "격정",
+          "description": "공격 적중 시 대상에게 화상 2 부여, 정신력 5 회복."
+        }
+      ]
     }
   ],
   "armors": [
@@ -1713,6 +1751,17 @@
         {
           "name": "시간 결손",
           "description": "전투 시작 시 자신에게 시간 결손 부여. 매 턴 자신의 정신력 -5."
+        }
+      ]
+    },
+    {
+      "name": "e.g.o::밀랍날개 - 깃털방패",
+      "slot": "armor",
+      "incoming_power_reduction": 5,
+      "passives": [
+        {
+          "name": "껍질",
+          "description": "피격 시 공격자에게 화상 2 부여."
         }
       ]
     }
@@ -2119,6 +2168,54 @@
         {
           "name": "져버린 계절",
           "description": "상대 스킬의 최종 위력 -1."
+        }
+      ]
+    },
+    {
+      "name": "이카루스",
+      "slot": "artifact",
+      "cost_modifier": -3,
+      "materials": [
+        {
+          "name": "밀랍양초",
+          "amount": 1
+        },
+        {
+          "name": "새벽석",
+          "amount": 4
+        },
+        {
+          "name": "화약",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "밀랍날개",
+          "description": "정신력이 20 이상이면 E.G.O::밀랍날개로 개화한다."
+        },
+        {
+          "name": "작열지대",
+          "description": "전투 중 필드 효과 '작열 지대'를 활성화한다."
+        }
+      ]
+    },
+    {
+      "name": "e.g.o::밀랍날개 - 추락",
+      "slot": "artifact",
+      "cost_modifier": -5,
+      "passives": [
+        {
+          "name": "활공",
+          "description": "전용 스킬 활공으로 정신력을 최대 20 소모하여 같은 수치만큼 체력을 회복한다."
+        },
+        {
+          "name": "추락",
+          "description": "정신력이 0 미만이면 E.G.O::밀랍날개 개화 상태가 해제된다. 합 패배 시 정신력 5 감소."
+        },
+        {
+          "name": "작열지대",
+          "description": "필드 효과 '작열 지대'를 활성화한다."
         }
       ]
     }
