@@ -6098,8 +6098,24 @@ async def progress_turn(interaction: discord.Interaction):
                                 "kind": "incoming_power_reduction", "amount": -(5 if stronger else 2), "turns": 1
                             })
                             actor.setdefault("weapon_state", {})["test_overclock_clash_bonus"] = 3 if stronger else 2
-                    p_mod = clash_modifier(CHARACTERS[p_uid], True, p_found) + int(CHARACTERS[p_uid].get("clash_settings", {}).get("power_bonus", 0))
-                    e_mod = clash_modifier(CHARACTERS[e_uid], True, e_found) + int(CHARACTERS[e_uid].get("clash_settings", {}).get("power_bonus", 0))
+                    p_char, e_char = CHARACTERS[p_uid], CHARACTERS[e_uid]
+                    p_status, e_status = p_char.setdefault("statuses", {}), e_char.setdefault("statuses", {})
+                    if int(p_status.get("개", 0)) > 0 and int(e_status.get("늑대", 0)) > 0:
+                        mental_loss = apply_mental_damage(p_char, 2, progress_lines, "개와 늑대의 시간")
+                        progress_lines.append(f"개와 늑대의 시간 [개]: 늑대와 합 시작 — 정신력 -{mental_loss}")
+                    if int(e_status.get("개", 0)) > 0 and int(p_status.get("늑대", 0)) > 0:
+                        mental_loss = apply_mental_damage(e_char, 2, progress_lines, "개와 늑대의 시간")
+                        progress_lines.append(f"개와 늑대의 시간 [개]: 늑대와 합 시작 — 정신력 -{mental_loss}")
+                    p_wolf_bonus = 1 if int(p_status.get("늑대", 0)) > 0 and int(e_status.get("개", 0)) > 0 else 0
+                    e_wolf_bonus = 1 if int(e_status.get("늑대", 0)) > 0 and int(p_status.get("개", 0)) > 0 else 0
+                    p_mod = (clash_modifier(p_char, True, p_found)
+                             + int(p_char.get("clash_settings", {}).get("power_bonus", 0)) + p_wolf_bonus)
+                    e_mod = (clash_modifier(e_char, True, e_found)
+                             + int(e_char.get("clash_settings", {}).get("power_bonus", 0)) + e_wolf_bonus)
+                    if p_wolf_bonus:
+                        progress_lines.append(f"개와 늑대의 시간 [늑대]: 개와 합 시작 — 합 위력 +1")
+                    if e_wolf_bonus:
+                        progress_lines.append(f"개와 늑대의 시간 [늑대]: 개와 합 시작 — 합 위력 +1")
                     p_force_zero = (
                         p_found.get("base_name") == "육참"
                         and int(CHARACTERS[p_uid].get("statuses", {}).get("원한", 0)) > 0
@@ -6713,10 +6729,9 @@ async def use_skill(
         skill_pool = [
             name for name in available_character_skills(ch)
             if name != "도박수" and name in load_skills()
-            and name in load_skills()
         ]
         if not skill_pool:
-            await reply_error(interaction, "도박수로 무작위 발동할 공격 스킬이 없습니다.")
+            await reply_error(interaction, "도박수로 무작위 발동할 보유 스킬이 없습니다.")
             return
         skill = random.choice(skill_pool)
         found = load_skills()[skill]
