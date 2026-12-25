@@ -4659,14 +4659,6 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     if ch.get("artifact") == "혈서" and int(ch.get("hp", 0)) < int(ch.get("max_hp", 100)) * 0.5:
         modifier += 1
     team = battle_team_for(ch)
-    if int(statuses.get("늑대", 0)) > 0:
-        opposing_team = next((battle.get("enemies", []) if uid in battle.get("players", []) else battle.get("players", [])
-                              for battle in ACTIVE_BATTLES.values()
-                              for uid in battle.get("players", []) + battle.get("enemies", [])
-                              if CHARACTERS.get(uid) is ch), [])
-        if any(not is_dead(CHARACTERS[x]) and int(CHARACTERS[x].setdefault("statuses", {}).get("개", 0)) > 0
-               for x in opposing_team):
-            modifier += 1
     if team and any(CHARACTERS[uid].get("weapon") == "레볼루시옹(Révolution)" and not is_dead(CHARACTERS[uid]) for uid in team):
         modifier += sum(
             1 for ally_uid in team
@@ -5153,9 +5145,19 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 and int(ch.setdefault("statuses", {}).get("늑대", 0)) > 0):
             mental_loss = apply_mental_damage(target_ch, 2, lines, "개와 늑대의 시간")
             lines.append(f"개와 늑대의 시간 [개]: 늑대와 합 시작 — 정신력 -{mental_loss}")
+        attack_clash_modifier = clash_modifier(ch, True, found)
+        defend_clash_modifier = clash_modifier(target_ch, False, found)
+        if (int(ch.setdefault("statuses", {}).get("늑대", 0)) > 0
+                and int(target_ch.setdefault("statuses", {}).get("개", 0)) > 0):
+            attack_clash_modifier += 1
+            lines.append("개와 늑대의 시간 [늑대]: 개와 합 시작 — 합 위력 +1")
+        if (int(target_ch.setdefault("statuses", {}).get("늑대", 0)) > 0
+                and int(ch.setdefault("statuses", {}).get("개", 0)) > 0):
+            defend_clash_modifier += 1
+            lines.append("개와 늑대의 시간 [늑대]: 개와 합 시작 — 합 위력 +1")
         clash_rounds, clash_won = roll_decisive_clash(
             ch["mentality"], target_ch["mentality"],
-            clash_modifier(ch, True, found), clash_modifier(target_ch, False, found), force_zero,
+            attack_clash_modifier, defend_clash_modifier, force_zero,
             attack_coin_reduction, defend_coin_reduction
         )
         removed_by_attacker = sum(int(r.get("removed_defend", 0)) for r in clash_rounds)
@@ -5535,6 +5537,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     unopposed=(no_clash_action or bool(found.get("no_clash", False))),
                 )
                 actual = apply_damage(target_ch, damage)
+                if (is_dead(target_ch) and int(ch.setdefault("statuses", {}).get("늑대", 0)) > 0
+                        and int(target_ch.setdefault("statuses", {}).get("개", 0)) > 0):
+                    target_ch["statuses"].pop("개", None)
+                    target_ch["statuses"]["늑대"] = 1
+                    lines.append(f"개와 늑대의 시간: {target_ch['name']} — 늑대에게 처치되어 늑대로 변경")
                 apply_received_hit_passive(target_ch, lines, "공격", ch)
                 apply_fate_sword_target_effects(ch, target_ch, found, lines, "공격")
                 apply_wax_skill_hit_effects(ch, target_ch, found, int(found.get("coins", 1)), lines, "공격")
@@ -6706,7 +6713,7 @@ async def use_skill(
         skill_pool = [
             name for name in available_character_skills(ch)
             if name != "도박수" and name in load_skills()
-            and load_skills()[name].get("coins", 0) > 0
+            and name in load_skills()
         ]
         if not skill_pool:
             await reply_error(interaction, "도박수로 무작위 발동할 공격 스킬이 없습니다.")
