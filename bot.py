@@ -1240,7 +1240,7 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     if ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)":
         add_keyword(ch, "호흡", 2)
         lines.append(f"생체 호흡: 호흡 +2 ({int(statuses.get('호흡', 0))})")
-    if ch.get("weapon") == "혈겁마도-업(業)" and ch["hp"] <= int(ch.get("max_hp", 100)) * 0.5:
+    if ch.get("weapon") == "혈겁마도-업(業)" and ch["hp"] <= int(ch.get("max_hp", 100)) * 0.40:
         statuses["갈망"] = 1
     if ch.get("weapon") == "물병":
         healed = min(3, max(0, int(ch.get("max_hp", 100)) - int(ch.get("hp", 0))))
