@@ -5250,8 +5250,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     return embed, touched
 
 
-@bot.tree.command(name="턴진행", description="양 팀의 예약 스킬을 순서대로 합쳐 처리합니다.")
-@app_commands.default_permissions(administrator=True)
 def battle_team_health_text(team: list[str]) -> str:
     entries = []
     for uid in team:
@@ -5265,6 +5263,8 @@ def battle_team_health_text(team: list[str]) -> str:
     return "\n".join(entries) if entries else "참가자 없음"
 
 
+@bot.tree.command(name="턴진행", description="양 팀의 예약 스킬을 순서대로 합쳐 처리합니다.")
+@app_commands.default_permissions(administrator=True)
 async def progress_turn(interaction: discord.Interaction):
     if not is_server_admin(interaction):
         await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
