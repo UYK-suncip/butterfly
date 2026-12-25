@@ -958,6 +958,8 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         reduction += 2
     if defender.get("artifact") == "시계태엽 오렌지":
         reduction += 2
+    if defender.get("artifact") == "따뜻한 바다 사진":
+        reduction += 1
     reduction += 2 * int(defender.setdefault("statuses", {}).get("레바테인 절연", 0))
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
     damage = max(0, int(final_power) - reduction - outgoing)
@@ -1222,6 +1224,10 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     weapon_state = ch.setdefault("weapon_state", {})
     weapon_state["mental_at_turn_start"] = int(ch.get("mentality", 0))
     weapon_state["mental_decreased_this_turn"] = False
+    if ch.get("artifact") == "따뜻한 바다 사진":
+        before = int(ch.get("mentality", 0))
+        ch["mentality"] = clamp_mentality(before + 2)
+        lines.append("따뜻한 바다 사진 [늦여름]: 정신력 +{}".format(ch["mentality"] - before))
     if ch.get("weapon") == "금강초롱" and weapon_effects_enabled(ch):
         _, _, _, opposing = fate_team(ch)
         candidates = [target_uid for target_uid in opposing if not is_dead(CHARACTERS[target_uid])]
@@ -5373,10 +5379,15 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     elif not skill_activates:
         final_total = 0
 
-    # 플레이어가 적을 처치하면 3% 확률로 저주의 부적을 획득하고 즉시 장착합니다.
+    # 검 든 소녀/소년 처치 시 한 아이의 기억 파편을 10% 확률로 획득합니다.
     if skill_activates and uid in player_team:
         for defeated_uid in living_enemy_uids_before:
-            if is_dead(CHARACTERS[defeated_uid]) and chance_hit(3):
+            defeated = CHARACTERS[defeated_uid]
+            if is_dead(defeated) and defeated.get("name") in ("검 든 소녀", "검 든 소년") and chance_hit(10):
+                currency_inventory = ch.setdefault("currencies", {})
+                currency_inventory["한 아이의 기억 파편"] = int(currency_inventory.get("한 아이의 기억 파편", 0)) + 1
+                lines.append("드롭 (10%): 한 아이의 기억 파편 ×1 — {} 처치".format(defeated["name"]))
+            if is_dead(defeated) and chance_hit(3):
                 inventory = ch.setdefault("equipment_inventory", {})
                 inventory["저주의 부적"] = int(inventory.get("저주의 부적", 0)) + 1
                 discovered = ch.setdefault("crafted_recipes", [])
@@ -6021,6 +6032,8 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
         cost += 5
     if ch.get("artifact") == "시계태엽 오렌지":
         cost += 2
+    if ch.get("artifact") == "따뜻한 바다 사진":
+        cost -= 1
     if skill.get("test_keyword") and equipped_weapon_has_keyword(ch, "테스트"):
         cost += 2
     return max(0, cost)
