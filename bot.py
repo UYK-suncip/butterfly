@@ -334,7 +334,9 @@ def load_status_keywords() -> list:
         "극": "효과 없음.",
         "새어나가는 달빛": "받는 피해량 +4. 육참 합 패배 시 받는 피해량 -2, 육참 합 위력 -2, 육참 코스트 +1.",
         "푸른 달빛": "받는 피해량 -2. 육참 합 패배 시 받는 피해량 -3, 육참 합 위력 -4, 육참 코스트 +3.",
-        "절연": "수치 1당 주는 위력 +5."
+        "절연": "수치 1당 주는 위력 +5.",
+        "죄": "원죄의 내 탓이오. 공격 코인마다 수치의 절반만큼 추가 피해를 주며, 이 추가 피해로 체력을 1 미만으로 낮출 수 없다.",
+        "죄악감": "수치 1당 주는 피해와 받는 피해가 각각 5% 증가한다."
     }
     known = {str(entry.get("name", "")) for entry in entries}
     entries.extend({"name": name, "desc": desc} for name, desc in additions.items() if name not in known)
@@ -1151,6 +1153,17 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         damage = max(0, int(damage * 0.90))
         if damage != before_role:
             lines.append(f"{label}: 개 — 늑대 대상 피해량 -10% ({before_role} → {damage})")
+    if damage > 0:
+        outgoing_guilt = max(0, int(attacker_statuses.get("죄악감", 0))) * 5
+        incoming_guilt = max(0, int(defender_statuses.get("죄악감", 0))) * 5
+        if outgoing_guilt:
+            before_guilt = damage
+            damage = int(damage * (100 + outgoing_guilt) / 100)
+            lines.append(f"{label}: 죄악감 — 주는 피해 +{outgoing_guilt}% ({before_guilt} → {damage})")
+        if incoming_guilt:
+            before_guilt = damage
+            damage = int(damage * (100 + incoming_guilt) / 100)
+            lines.append(f"{label}: 죄악감 — 받는 피해 +{incoming_guilt}% ({before_guilt} → {damage})")
     if damage > 0 and skill.get("test_keyword") and int(defender.setdefault("statuses", {}).get("마이크로칩", 0)) > 0:
         chip_bonus = 2 if equipped_weapon_has_keyword(attacker, "테스트") and weapon_effects_enabled(attacker) else 1
         damage += chip_bonus
@@ -1218,6 +1231,17 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         before_bait = damage
         damage = max(0, damage - 2 * bait)
         lines.append(f"미끼 {bait}: 일방 공격 피해 -{before_bait - damage}")
+    paradise_bonus = max(0, int(skill.get("flat_damage_bonus", 0)))
+    if paradise_bonus:
+        damage += paradise_bonus
+        lines.append(f"{label}: 원죄 [실낙원] — 추가 피해 +{paradise_bonus}")
+    sin_stacks = max(0, int(attacker_statuses.get("죄", 0)))
+    sin_damage = (sin_stacks // 2) * max(0, int(skill.get("coins", 0)))
+    if sin_damage:
+        nonlethal_room = max(0, int(defender.get("hp", 0)) - 1 - damage)
+        actual_sin_damage = min(sin_damage, nonlethal_room)
+        damage += actual_sin_damage
+        lines.append(f"{label}: 원죄 [죄] — 코인당 추가 피해 {sin_damage}, 실제 적용 {actual_sin_damage} (체력 1 미만 방지)")
     return max(0, damage)
 
 
@@ -1233,6 +1257,17 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         if effect["turns"] <= 0:
             defenses.remove(effect)
     lines = []
+    if ch.get("weapon") == "원죄" and weapon_effects_enabled(ch):
+        guilt_gain = add_keyword(ch, "죄악감", 1)
+        lines.append(f"원죄 [낙원의 종결]: 죄악감 +{guilt_gain}")
+        max_hp = max(1, int(ch.get("max_hp", 100)))
+        weapon_state = ch.setdefault("weapon_state", {})
+        fractional = float(weapon_state.get("원죄 참회 누적", 0.0)) + max_hp * 0.005
+        repentance_damage = int(fractional)
+        weapon_state["원죄 참회 누적"] = fractional - repentance_damage
+        if repentance_damage:
+            actual = apply_damage(ch, repentance_damage, can_stagger=False)
+            lines.append(f"원죄 [참회]: 체력 -{actual} (턴당 최대 체력의 0.5%)")
     if ch.get("weapon") == "레바테인" and weapon_effects_enabled(ch):
         removed = min(2, max(0, int(statuses.get("출혈", 0))))
         if removed:
@@ -1632,6 +1667,13 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     if evasion_bonus:
         weapon_state["turn_evasion_bonus"] = evasion_bonus
         lines.append(f"향우격적세: 회피 위력 +{evasion_bonus} (이번 턴)")
+    if ch.get("weapon") == "원죄" and weapon_effects_enabled(ch):
+        max_hp = max(1, int(ch.get("max_hp", 100)))
+        guilt = max(0, int(statuses.get("죄악감", 0)))
+        if int(ch.get("hp", 0)) * 2 <= max_hp and guilt >= 7:
+            _, active_battle = find_battle_for_character(ch)
+            if active_battle and add_temporary_skill(ch, "단악(斷惡)", active_battle):
+                lines.append("원죄 [고해]: 체력 50% 이하 및 죄악감 7 이상 — 단악을 이번 턴 임시 스킬 슬롯에 추가")
     return lines
 
 
@@ -4619,6 +4661,13 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     skill["base_name"] = name
     special = {"base_name": name, "flat_power": 0, "linked_uid": None,
                "heal_burn": False, "remove_sun": False, "mental_gain": 0}
+    if ch.get("weapon") == "원죄" and weapon_effects_enabled(ch) and int(skill.get("coins", 0)) > 0:
+        mentality = int(ch.get("mentality", 0))
+        coin_bonus = max(0, mentality) // 15
+        power_bonus = max(0, -mentality) // 10
+        skill["value"] = int(skill.get("value", 0)) + coin_bonus
+        special["flat_power"] += power_bonus
+        skill["flat_damage_bonus"] = max(0, int(ch.setdefault("statuses", {}).get("죄", 0))) // 3
     if name == "타오르는 일격" and ego_is_active(ch) and ch.get("ego_state", {}).get("name") == "밀랍날개":
         ego_line = next(line for line in EGO_SKILL_LINES["밀랍날개"] if parse_skill(line)["name"] == "타오르는 일격")
         skill = parse_skill(ego_line)
@@ -5445,6 +5494,20 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 lines.append("낫과 망치: 방어 합 승리, 체력 +3")
         touched.add(target_uid)
 
+    if (clash_context is not None and not no_clash_action and not found.get("no_clash", False)
+            and ch.get("weapon") == "원죄" and weapon_effects_enabled(ch)):
+        gained_sin = add_keyword(ch, "죄", 1)
+        lines.append(f"원죄 [내 탓이오]: 합 시작 — 죄 +{gained_sin}")
+        if clash_won:
+            gained_sin = add_keyword(ch, "죄", 1)
+            healed = apply_healing(ch, 5)
+            lines.append(f"원죄 [내 탓이오]: 합 승리 — 죄 +{gained_sin}")
+            lines.append(f"원죄 [참회]: 합 승리 — 체력 +{healed}")
+        else:
+            before_mentality = int(ch.get("mentality", 0))
+            ch["mentality"] = clamp_mentality(before_mentality + 7)
+            lines.append(f"원죄 [참회]: 합 패배 — 정신력 +{ch['mentality'] - before_mentality}")
+
     골단 = False
     if not clash_won and not no_clash_action and special["base_name"] == "육참":
         ch["mentality"] = clamp_mentality(ch["mentality"] + 10)
@@ -5457,6 +5520,14 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if special["base_name"] == "테스트:오버클럭":
         ch.setdefault("weapon_state", {})["test_overload_next_turn"] = True
     skill_activates = (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
+    if skill_activates and special["base_name"] == "단악(斷惡)":
+        statuses = ch.setdefault("statuses", {})
+        spent_sin = max(0, int(statuses.pop("죄", 0)))
+        spent_guilt = max(0, int(statuses.pop("죄악감", 0)))
+        healed = apply_healing(ch, spent_sin * 2)
+        found["damage_bonus_percent"] = int(found.get("damage_bonus_percent", 0)) + spent_guilt * 5
+        lines.append(f"단악: 죄 {spent_sin} 소모 — 체력 +{healed} (회복량 {spent_sin * 2})")
+        lines.append(f"단악: 죄악감 {spent_guilt} 소모 — 이 스킬 피해량 +{spent_guilt * 5}%")
     if skill_activates and 골단 and weapon_effects_enabled(ch):
         if ch.get("weapon") == "월륜검":
             gained = add_keyword(ch, "새어나가는 달빛", 1, cap=1)
