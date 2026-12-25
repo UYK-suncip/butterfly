@@ -775,7 +775,11 @@ def trigger_ring_on_ally_death(dead_ch: dict) -> list[str]:
             lines.append(f"{ally['name']} 실 반지: 레바테인 효과 — 받는 위력 -2, 주는 위력 +2")
         if "티비아" in dead_gear:
             add_keyword(ally, "티비아 절연", 1)
-            lines.append(f"{ally['name']} 실 반지: 티비아 효과 — 잃은 체력 2%당 위력 +1")
+            max_hp = max(1, int(ally.get("max_hp", 100)))
+            lost_hp = max(0, max_hp - int(ally.get("hp", 0)))
+            bonus = (lost_hp * 2) // max_hp
+            ally.setdefault("statuses", {})["티비아 위력"] = int(ally["statuses"].get("티비아 위력", 0)) + bonus
+            lines.append(f"{ally['name']} 실 반지: 티비아 효과 — 위력 +{bonus} (잃은 체력 2%당 +1)")
     return lines
 
 
@@ -880,6 +884,7 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     reduction += int(armor_entry.get("incoming_damage_reduction", 0))
     if defender.get("artifact") == "당신의 이름은?":
         reduction += 2
+    reduction += 2 * int(defender.setdefault("statuses", {}).get("레바테인 절연", 0))
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
     damage = max(0, int(final_power) - reduction - outgoing)
     if defender.get("artifact") == "저주의 부적":
@@ -1129,9 +1134,6 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     weapon_state = ch.setdefault("weapon_state", {})
     weapon_state["mental_at_turn_start"] = int(ch.get("mentality", 0))
     weapon_state["mental_decreased_this_turn"] = False
-    if ch.get("armor") == "하얀 베일":
-        gained = add_keyword(ch, "시간 결손", 1)
-        lines.append(f"하얀 베일: 시간 결손 +{gained}")
     if ch.get("weapon") == "천살성도-아라야시키":
         if int(statuses.get("시간 결손", 0)) > 0:
             removed = int(statuses.pop("시간 결손", 0))
@@ -1143,7 +1145,7 @@ def apply_turn_start_effects(uid: str) -> list[str]:
             target_uid = random.choice(candidates)
             add_keyword(CHARACTERS[target_uid], "잔상보", 1)
             lines.append(f"필연: {CHARACTERS[target_uid]['name']}에게 잔상보 부여")
-    if ch.get("armor") == "하얀 베일":
+    if ch.get("armor") == "하얀 베일" and int(statuses.get("시간 결손", 0)) > 0:
         actual = apply_mental_damage(ch, 5, lines, "하얀 베일")
         lines.append(f"시간 결손: 정신력 -{actual}")
     if int(statuses.get("시간 얽힘", 0)) > 0:
@@ -3350,6 +3352,9 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
         ch = CHARACTERS[uid]
         ch["temporary_skills"] = []
         ch["temporary_skill_expiry"] = {}
+        if ch.get("armor") == "하얀 베일":
+            gained = add_keyword(ch, "시간 결손", 1)
+            start_effects.setdefault(uid, []).append(f"하얀 베일: 전투 시작 시 시간 결손 +{gained}")
         # 흐트러짐 및 흐트러짐선 파괴 상태는 전투 단위이므로 새 전투에서 초기화합니다.
         ch.setdefault("statuses", {}).pop("흐트러짐", None)
         weapon_state = ch.setdefault("weapon_state", {})
@@ -3541,6 +3546,9 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
         lines.append(f"{label}: {defender['name']}은(는) 이미 사망해 공격을 건너뜀")
         return 0
     damage = calculate_attack_damage(power, attacker, defender, skill, lines, label, unopposed=True)
+    if attacker.get("weapon") == "천살성도-아라야시키" and int(defender.setdefault("statuses", {}).get("검흔", 0)) > 0:
+        add_keyword(attacker, "천살성도", 10)
+        lines.append("검흔 발동: 천살성도 +10")
     actual = apply_damage(defender, damage)
     apply_received_hit_passive(defender, lines, label)
     lines.append(f"{label}: {defender['name']}에게 피해 {actual} (체력 {defender['hp']})")
@@ -4091,8 +4099,6 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier += 1
     if is_attacker:
         modifier += 2 * int(statuses.get("예지안", 0))
-    if is_attacker:
-        modifier += 5 * int(statuses.get("절연", 0))
     modifier += 2 * int(statuses.get("용의 기운", 0))
     if ch.get("artifact") == "혈서" and int(ch.get("hp", 0)) < int(ch.get("max_hp", 100)) * 0.5:
         modifier += 1
@@ -4887,6 +4893,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     extra_actual = apply_damage(target_ch, extra_damage)
                     lines.append(f"물로 추정?되는 액체: 현재 체력의 10% 추가 피해 {extra_actual}")
                 if skill_activates:
+                    if ch.get("weapon") == "천살성도-아라야시키" and int(target_ch.setdefault("statuses", {}).get("검흔", 0)) > 0:
+                        add_keyword(ch, "천살성도", 10)
+                        lines.append("검흔 발동: 천살성도 +10")
                     if ch.get("weapon") == "천살성도-아라야시키":
                         add_keyword(target_ch, "화상", 2)
                         add_keyword(target_ch, "출혈", 2)
@@ -5147,6 +5156,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         embed.add_field(name="지정 대상", value=target_ch["name"], inline=True)
     if lines:
         embed.add_field(name="처리 결과", value=clip("\n".join(lines)), inline=False)
+    if skill_activates and found.get("coins", 0) > 0 and target_uid in other_team and ch.get("weapon") == "천살성도-아라야시키" and not has_named_gear(ch, "렌케츠엔"):
+        before_hp = int(ch.get("hp", 0))
+        if before_hp > 0:
+            ch["hp"] = 0
+            lines.append(f"천살: 공격 후 자신의 체력 {before_hp} 전부 소모")
+            lines.extend(trigger_ring_on_ally_death(ch))
     if found["keyword_defs"]:
         embed.add_field(name="키워드 설명", value=clip("\n".join(f"**{k}**: {v}" for k, v in found["keyword_defs"].items())), inline=False)
     if found["notes"]:
