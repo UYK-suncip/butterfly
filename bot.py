@@ -4172,12 +4172,6 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         artifact_coin_bonus = 10 if skill["coins"] == 1 else -5
         skill["artifact_coin_bonus"] = artifact_coin_bonus
         special["artifact_coin_bonus"] = artifact_coin_bonus
-    if ch.get("weapon") == "혈겁마도-업(業)" and skill.get("coins", 0):
-        if chance_hit(40):
-            skill["weight"] = int(skill.get("weight", 0)) + 1
-            special["madness_weight"] = True
-        if chance_hit(10):
-            special["indiscriminate"] = True
     return skill, special
 
 
@@ -5015,9 +5009,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         lines.append("삼생연분: 합 위력 +1, 대상 화상 2·출혈 2, 자신 호흡 3")
                     apply_weapon_hit_passives(ch, target_ch, found, found["coins"], lines)
                     apply_blood_calamity(ch, target_ch, lines, "공격")
-                    if is_dead(target_ch) and ch.get("weapon") == "혈겁마도-업(業)":
-                        healed = apply_healing(ch, max(1, int(ch.get("max_hp", 100) * 0.20)))
-                        lines.append(f"피를 마시는 검: 적 처치, 체력 +{healed}")
                     if special["base_name"] == "연계:타겟 지정" and ch.get("weapon") == "로직 아틀리에제 소총" and not is_dead(target_ch):
                         headshot = copy.deepcopy(load_skills()["헤드샷"])
                         headshot_rolls, _, _ = roll_skill(headshot, ch["mentality"], ch["statuses"], artifact=ch.get("artifact"))
@@ -5079,8 +5070,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 actual = apply_damage(target_ch, extra)
                 lines.append(f"괴괴(怪壞) 피해: {actual}")
             if target_ch["hp"] <= 0 and ch.get("weapon") == "혈겁마도-업(業)":
-                healed = apply_healing(ch, 10)
-                lines.append(f"혈겁: 적 처치, 체력 +{healed}")
+                healed = apply_healing(ch, max(1, int(ch.get("max_hp", 100) * 0.20)))
+                lines.append(f"피를 마시는 검: 적 처치, 체력 +{healed}")
             touched.add(target_uid)
         if (skill_activates and is_opponent and found.get("coins")
                 and ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)"
