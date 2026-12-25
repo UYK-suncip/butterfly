@@ -1231,7 +1231,8 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         before_bait = damage
         damage = max(0, damage - 2 * bait)
         lines.append(f"미끼 {bait}: 일방 공격 피해 -{before_bait - damage}")
-    paradise_bonus = max(0, int(skill.get("flat_damage_bonus", 0)))
+    paradise_bonus = (max(0, int(attacker_statuses.get("죄", 0))) // 3
+                      if attacker.get("weapon") == "원죄" and weapon_effects_enabled(attacker) else 0)
     if paradise_bonus:
         damage += paradise_bonus
         lines.append(f"{label}: 원죄 [실낙원] — 추가 피해 +{paradise_bonus}")
@@ -4661,13 +4662,6 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     skill["base_name"] = name
     special = {"base_name": name, "flat_power": 0, "linked_uid": None,
                "heal_burn": False, "remove_sun": False, "mental_gain": 0}
-    if ch.get("weapon") == "원죄" and weapon_effects_enabled(ch) and int(skill.get("coins", 0)) > 0:
-        mentality = int(ch.get("mentality", 0))
-        coin_bonus = max(0, mentality) // 15
-        power_bonus = max(0, -mentality) // 10
-        skill["value"] = int(skill.get("value", 0)) + coin_bonus
-        special["flat_power"] += power_bonus
-        skill["flat_damage_bonus"] = max(0, int(ch.setdefault("statuses", {}).get("죄", 0))) // 3
     if name == "타오르는 일격" and ego_is_active(ch) and ch.get("ego_state", {}).get("name") == "밀랍날개":
         ego_line = next(line for line in EGO_SKILL_LINES["밀랍날개"] if parse_skill(line)["name"] == "타오르는 일격")
         skill = parse_skill(ego_line)
@@ -5507,6 +5501,15 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             before_mentality = int(ch.get("mentality", 0))
             ch["mentality"] = clamp_mentality(before_mentality + 7)
             lines.append(f"원죄 [참회]: 합 패배 — 정신력 +{ch['mentality'] - before_mentality}")
+
+    if ch.get("weapon") == "원죄" and weapon_effects_enabled(ch) and int(found.get("coins", 0)) > 0:
+        mentality = int(ch.get("mentality", 0))
+        coin_bonus = max(0, mentality) // 15
+        power_bonus = max(0, -mentality) // 10
+        found["value"] = int(found.get("value", 0)) + coin_bonus
+        special["flat_power"] += power_bonus
+        if coin_bonus or power_bonus:
+            lines.append(f"원죄 [믿음]: 정신력 {mentality} — 코인 위력 +{coin_bonus}, 최종 위력 +{power_bonus}")
 
     골단 = False
     if not clash_won and not no_clash_action and special["base_name"] == "육참":
