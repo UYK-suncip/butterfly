@@ -3598,7 +3598,11 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
         add_keyword(defender, "출혈", 2)
         add_keyword(attacker, "호흡", 3)
         lines.append("삼생연분: 대상 화상 2·출혈 2, 자신 호흡 3")
-    lines.append(f"{label}: {defender['name']}에게 피해 {actual} (체력 {defender['hp']})")
+    if label == "가중치 추가 공격":
+        # 가중치 공격은 호출부에서 대상별 피해를 한 줄로 묶어 표시합니다.
+        pass
+    else:
+        lines.append(f"{label}: {defender['name']}에게 피해 {actual} (체력 {defender['hp']})")
     trigger_sinking_on_hit(defender, lines, label)
     apply_flower_skill_effects(attacker, defender, skill, lines, label)
     if skill.get("base_name", skill.get("name")) == "장검고용세" and is_dead(defender):
@@ -5080,11 +5084,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     add_keyword(extra_target, "유죄", lines=lines)
                 touched.add(extra_uid)
         if skill_activates and is_opponent and extra_target_uids:
-            lines.append(f"가중치: 추가 대상 {len(extra_target_uids)}명 — 합 없이 공격")
+            weight_results = []
             for extra_uid in extra_target_uids:
                 extra_target = CHARACTERS[extra_uid]
-                apply_unopposed_hit(ch, extra_target, found, final_total, lines, "가중치 추가 공격")
+                dealt = apply_unopposed_hit(ch, extra_target, found, final_total, lines, "가중치 추가 공격")
+                weight_results.append(f"{extra_target['name']} 피해 {dealt}")
                 touched.add(extra_uid)
+            lines.append("가중치: " + ", ".join(weight_results))
 
         if (weapon == "유운잔영검" and skill_activates and is_opponent and found.get("coins")
                 and target_ch is not None and not is_dead(target_ch)):
@@ -5246,6 +5252,19 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
 
 @bot.tree.command(name="턴진행", description="양 팀의 예약 스킬을 순서대로 합쳐 처리합니다.")
 @app_commands.default_permissions(administrator=True)
+def battle_team_health_text(team: list[str]) -> str:
+    entries = []
+    for uid in team:
+        ch = CHARACTERS.get(uid)
+        if not ch:
+            continue
+        hp = max(0, int(ch.get("hp", 0)))
+        max_hp = max(1, int(ch.get("max_hp", 100)))
+        state = " (전투불능)" if is_dead(ch) else ""
+        entries.append(f"• {ch.get('name', uid)}: {hp}/{max_hp}{state}")
+    return "\n".join(entries) if entries else "참가자 없음"
+
+
 async def progress_turn(interaction: discord.Interaction):
     if not is_server_admin(interaction):
         await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
@@ -5736,9 +5755,11 @@ async def progress_turn(interaction: discord.Interaction):
         progress_lines.append("모든 참가자의 상태이상을 초기화했습니다.")
         final_embed = discord.Embed(
             title="전투 종료",
-            description="\n".join(progress_lines)[-3900:],
+            description="\n".join(progress_lines)[-3000:],
             color=discord.Color.gold(),
         )
+        final_embed.add_field(name="아군 체력", value=clip(battle_team_health_text(players), 1000), inline=True)
+        final_embed.add_field(name="적 체력", value=clip(battle_team_health_text(enemies), 1000), inline=True)
         await interaction.edit_original_response(embed=final_embed)
         return
 
@@ -5798,9 +5819,11 @@ async def progress_turn(interaction: discord.Interaction):
         progress_lines.append("턴 경계 키워드 효과: " + " / ".join(boundary_lines))
     final_embed = discord.Embed(
         title=summary.title,
-        description="\n".join(progress_lines)[-3900:],
+        description="\n".join(progress_lines)[-3000:],
         color=discord.Color.dark_green(),
     )
+    final_embed.add_field(name="아군 체력", value=clip(battle_team_health_text(players), 1000), inline=True)
+    final_embed.add_field(name="적 체력", value=clip(battle_team_health_text(enemies), 1000), inline=True)
     await interaction.edit_original_response(embed=final_embed)
 
 
