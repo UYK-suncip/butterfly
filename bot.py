@@ -1090,10 +1090,11 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             else:
                 statuses.pop("호흡", None)
             lines.append(f"호흡: {stacks} → {remaining} (턴 종료 감소)")
-        elif keyword == "갈망" and ch.get("weapon") == "혈겁마도-업(業)" and ch["hp"] <= int(ch.get("max_hp", 100)) * 0.5:
-            loss = max(1, int(ch.get("max_hp", 100) * 0.02))
-            actual = apply_damage(ch, loss)
-            lines.append(f"갈망: 체력 -{actual}")
+
+    if ch.get("weapon") == "혈겁마도-업(業)" and weapon_effects_enabled(ch):
+        if int(ch.get("hp", 0)) <= int(ch.get("max_hp", 100)) * 0.40:
+            actual = apply_damage(ch, 2)
+            lines.append(f"갈망: 체력 40% 이하, 턴 종료 체력 -{actual}")
     if int(statuses.get("천살성도", 0)) >= 50:
         statuses["천살성도"] = int(statuses.get("천살성도", 0)) - 50
         if statuses["천살성도"] <= 0:
@@ -3613,6 +3614,7 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
             healed = apply_healing(attacker, 3)
             lines.append(f"장검고용세: 정신력 회복 불가, 체력 +{healed}")
     apply_weapon_hit_passives(attacker, defender, skill, int(skill.get("coins", 1)), lines)
+    apply_blood_calamity(attacker, defender, lines, label)
     for effect in skill.get("effects", []):
         if effect.get("target") == "본인":
             continue
@@ -3639,8 +3641,8 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
     apply_mirror_passive(attacker, defender, lines, "공격자")
     apply_mirror_passive(defender, attacker, lines, "피격자")
     if defender["hp"] <= 0 and attacker.get("weapon") == "혈겁마도-업(業)":
-        healed = apply_healing(attacker, 10)
-        lines.append(f"혈겁: 적 처치, 체력 +{healed}")
+        healed = apply_healing(attacker, max(1, int(attacker.get("max_hp", 100) * 0.20)))
+        lines.append(f"피를 마시는 검: 적 처치, 체력 +{healed}")
     if not is_dead(defender):
         counter = sum(int(e.get("amount", 0)) for e in defender.setdefault("turn_defenses", [])
                       if e.get("kind") == "counter_damage")
@@ -3893,6 +3895,22 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
     return bonus
 
 
+def apply_blood_calamity(attacker: dict, defender: dict, lines: list[str], label: str) -> None:
+    """혈겁마도: 체력 40% 이하에서 출혈 추가 발동과 출혈 비례 회복."""
+    if attacker.get("weapon") != "혈겁마도-업(業)" or not weapon_effects_enabled(attacker):
+        return
+    max_hp = max(1, int(attacker.get("max_hp", 100)))
+    if int(attacker.get("hp", 0)) > max_hp * 0.40:
+        return
+    bleed = max(0, int(defender.setdefault("statuses", {}).get("출혈", 0)))
+    if chance_hit(40) and bleed:
+        actual = apply_damage(defender, bleed)
+        lines.append(f"{label} 혈겁: 출혈 {bleed} 1회 발동, 피해 {actual}")
+    healed = apply_healing(attacker, bleed // 4)
+    if healed:
+        lines.append(f"{label} 혈겁: 대상 출혈 {bleed} 기준 체력 +{healed}")
+
+
 def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_count: int, lines: list[str]) -> None:
     if attacker.get("artifact") == "어둠의 초롱" and chance_hit(15):
         add_keyword(defender, "실명", lines=lines)
@@ -3940,9 +3958,10 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         keyword = "울림" if weapon == "후회-오함마" else "골절"
         add_keyword(defender, keyword, 1)
         lines.append(f"{weapon}: {keyword} 부여 ({fracture_chance}%)")
-    if weapon == "혈겁마도-업(業)" and chance_hit(15):
-        add_keyword(defender, "출혈", 1)
-        lines.append("고정된 가능성: 출혈 부여")
+    if weapon == "혈겁마도-업(業)":
+        bleed_gain = random.randint(1, 2)
+        add_keyword(defender, "출혈", bleed_gain)
+        lines.append(f"고정된 가능성: 출혈 {bleed_gain} 부여")
     if weapon == "갈고리" and chance_hit(10):
         add_keyword(defender, "둔화")
         lines.append("갈고리 걸기: 둔화 부여 (10%)")
@@ -4444,6 +4463,16 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     other_team = enemy_team if uid in player_team else player_team
     living_enemy_uids_before = [enemy_uid for enemy_uid in other_team if not is_dead(CHARACTERS[enemy_uid])]
     found, special = prepare_effective_skill(base, ch, uid, own_team)
+    if ch.get("weapon") == "혈겁마도-업(業)" and weapon_effects_enabled(ch) and found.get("coins", 0) > 0:
+        if chance_hit(44):
+            found["weight"] = int(found.get("weight", 0)) + 1
+            special["madness_weight"] = True
+        if chance_hit(10):
+            special["indiscriminate"] = True
+            special["madness_indiscriminate"] = True
+        if special.get("indiscriminate") or int(found.get("weight", 0)) >= 2:
+            special["flat_power"] = int(special.get("flat_power", 0)) + 5
+            special["madness_dance"] = True
     pending_damage_multiplier = ch.setdefault("weapon_state", {}).pop("pandolligi_next_damage_multiplier", None)
     if pending_damage_multiplier is not None:
         found["damage_multiplier"] = float(pending_damage_multiplier)
@@ -4550,6 +4579,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         lines.append(f"잃은 체력 25%당 코인 위력 +1: 코인 위력 +{special['lost_hp_power']}")
     if special.get("sanyeon_mark_bonus"):
         lines.append("삼연: 대상의 검흔 보유 — 최종 위력 +2")
+    if special.get("madness_dance"):
+        lines.append("광란의 춤: 조건 충족 — 최종 위력 +5")
     if special.get("sanzan_extra_coins"):
         lines.append(f"삼연-잔: 천살성도 {int(ch.setdefault('statuses', {}).get('천살성도', 0))} — 추가 코인 {special['sanzan_extra_coins']}개")
     if special.get("directive_success"):
@@ -4731,11 +4762,14 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             weapon_bonus += 3
             lines.append("오혈: 오혈/출혈 1, 최종 위력 +3")
         if weapon == "혈겁마도-업(業)":
-            if ch["hp"] <= int(ch.get("max_hp", 100)) * 0.5:
-                found["value"] += 2
-                lines.append("갈망: 코인값 +2")
+            if ch["hp"] <= int(ch.get("max_hp", 100)) * 0.40:
+                hp_cost = int(found.get("coins", 0))
+                actual_cost = apply_damage(ch, hp_cost)
+                lines.append(f"갈망: 공격 코인 {hp_cost}개만큼 체력 -{actual_cost}")
         if special.get("madness_weight"):
-            lines.append("광기: 공격 대상 +1 (가중치)")
+            lines.append("광기: 가중치 +1")
+        if special.get("madness_indiscriminate"):
+            lines.append("광기: 피아식별불가 발동")
         if skill_activates:
             weapon_bonus += weapon_attack_bonus(ch, found, lines)
     if skill_activates:
@@ -4980,6 +5014,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         add_keyword(ch, "호흡", 3)
                         lines.append("삼생연분: 합 위력 +1, 대상 화상 2·출혈 2, 자신 호흡 3")
                     apply_weapon_hit_passives(ch, target_ch, found, found["coins"], lines)
+                    apply_blood_calamity(ch, target_ch, lines, "공격")
+                    if is_dead(target_ch) and ch.get("weapon") == "혈겁마도-업(業)":
+                        healed = apply_healing(ch, max(1, int(ch.get("max_hp", 100) * 0.20)))
+                        lines.append(f"피를 마시는 검: 적 처치, 체력 +{healed}")
                     if special["base_name"] == "연계:타겟 지정" and ch.get("weapon") == "로직 아틀리에제 소총" and not is_dead(target_ch):
                         headshot = copy.deepcopy(load_skills()["헤드샷"])
                         headshot_rolls, _, _ = roll_skill(headshot, ch["mentality"], ch["statuses"], artifact=ch.get("artifact"))
