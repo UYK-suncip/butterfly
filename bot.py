@@ -6094,8 +6094,6 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
         cost += 2
     if ch.get("artifact") == "따뜻한 바다 사진":
         cost -= 1
-    if weapon_effects_enabled(ch) and weapon == "무리의 주먹(Replica)":
-        cost += 7
     if weapon_effects_enabled(ch) and weapon == "심검(心劍)":
         cost = max(1, cost)
     if skill.get("test_keyword") and equipped_weapon_has_keyword(ch, "테스트"):
