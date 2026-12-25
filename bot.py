@@ -3546,11 +3546,16 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
         lines.append(f"{label}: {defender['name']}은(는) 이미 사망해 공격을 건너뜀")
         return 0
     damage = calculate_attack_damage(power, attacker, defender, skill, lines, label, unopposed=True)
-    if attacker.get("weapon") == "천살성도-아라야시키" and int(defender.setdefault("statuses", {}).get("검흔", 0)) > 0:
-        add_keyword(attacker, "천살성도", 10)
+    if attacker.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(attacker) and int(defender.setdefault("statuses", {}).get("검흔", 0)) > 0:
+        add_keyword(attacker, "천살성도", 10, cap=50)
         lines.append("검흔 발동: 천살성도 +10")
     actual = apply_damage(defender, damage)
     apply_received_hit_passive(defender, lines, label)
+    if attacker.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(attacker):
+        add_keyword(defender, "화상", 2)
+        add_keyword(defender, "출혈", 2)
+        add_keyword(attacker, "호흡", 3)
+        lines.append("삼생연분: 대상 화상 2·출혈 2, 자신 호흡 3")
     lines.append(f"{label}: {defender['name']}에게 피해 {actual} (체력 {defender['hp']})")
     trigger_sinking_on_hit(defender, lines, label)
     apply_flower_skill_effects(attacker, defender, skill, lines, label)
@@ -4095,7 +4100,7 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
 def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     statuses = ch.setdefault("statuses", {})
     modifier = 0
-    if is_attacker and ch.get("weapon") == "천살성도-아라야시키":
+    if is_attacker and ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
         modifier += 1
     if is_attacker:
         modifier += 2 * int(statuses.get("예지안", 0))
@@ -4388,8 +4393,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         for kind in found.get("defense", {}):
             found["defense"][kind] = -int(found["defense"][kind])
         special["curse_reversed"] = True
-    if int(ch.setdefault("statuses", {}).get("카두세우스 절연", 0)) > 0 and found.get("coins"):
-        found["unbreakable_coin"] = True
     if int(ch.setdefault("statuses", {}).get("카두세우스 절연", 0)) > 0 and found.get("coins"):
         found["unbreakable_coin"] = True
     if has_equipped_gear(ch, "카두세우스") and found.get("coins"):
@@ -4893,10 +4896,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     extra_actual = apply_damage(target_ch, extra_damage)
                     lines.append(f"물로 추정?되는 액체: 현재 체력의 10% 추가 피해 {extra_actual}")
                 if skill_activates:
-                    if ch.get("weapon") == "천살성도-아라야시키" and int(target_ch.setdefault("statuses", {}).get("검흔", 0)) > 0:
-                        add_keyword(ch, "천살성도", 10)
+                    if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch) and int(target_ch.setdefault("statuses", {}).get("검흔", 0)) > 0:
+                        add_keyword(ch, "천살성도", 10, cap=50)
                         lines.append("검흔 발동: 천살성도 +10")
-                    if ch.get("weapon") == "천살성도-아라야시키":
+                    if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
                         add_keyword(target_ch, "화상", 2)
                         add_keyword(target_ch, "출혈", 2)
                         add_keyword(ch, "호흡", 3)
@@ -5154,14 +5157,14 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     embed.add_field(name="코스트", value=f"-{found['cost']} → 남은 코스트 {ch['cost']}", inline=True)
     if target_ch:
         embed.add_field(name="지정 대상", value=target_ch["name"], inline=True)
-    if lines:
-        embed.add_field(name="처리 결과", value=clip("\n".join(lines)), inline=False)
-    if skill_activates and found.get("coins", 0) > 0 and target_uid in other_team and ch.get("weapon") == "천살성도-아라야시키" and not has_named_gear(ch, "렌케츠엔"):
+    if skill_activates and found.get("coins", 0) > 0 and target_uid in other_team and ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch) and not has_named_gear(ch, "렌케츠엔"):
         before_hp = int(ch.get("hp", 0))
         if before_hp > 0:
             ch["hp"] = 0
             lines.append(f"천살: 공격 후 자신의 체력 {before_hp} 전부 소모")
             lines.extend(trigger_ring_on_ally_death(ch))
+    if lines:
+        embed.add_field(name="처리 결과", value=clip("\n".join(lines)), inline=False)
     if found["keyword_defs"]:
         embed.add_field(name="키워드 설명", value=clip("\n".join(f"**{k}**: {v}" for k, v in found["keyword_defs"].items())), inline=False)
     if found["notes"]:
