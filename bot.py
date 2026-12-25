@@ -3640,7 +3640,10 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
         lines.append(f"{label} 괴괴(怪壞) 피해: {actual_ruin}")
     apply_mirror_passive(attacker, defender, lines, "공격자")
     apply_mirror_passive(defender, attacker, lines, "피격자")
-    if defender["hp"] <= 0 and attacker.get("weapon") == "혈겁마도-업(業)":
+    _, attacker_uid, _, enemy_uids = fate_team(attacker)
+    defender_uid = next((x for x in enemy_uids if CHARACTERS.get(x) is defender), None)
+    if (defender["hp"] <= 0 and defender_uid is not None
+            and attacker.get("weapon") == "혈겁마도-업(業)"):
         healed = apply_healing(attacker, max(1, int(attacker.get("max_hp", 100) * 0.20)))
         lines.append(f"피를 마시는 검: 적 처치, 체력 +{healed}")
     if not is_dead(defender):
@@ -4464,7 +4467,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if chance_hit(10):
             special["indiscriminate"] = True
             special["madness_indiscriminate"] = True
-        if special.get("indiscriminate") or int(found.get("weight", 0)) >= 2:
+        if (special.get("indiscriminate") or "피아식별불가" in found.get("raw", "")
+                or int(found.get("weight", 0)) >= 2):
             special["flat_power"] = int(special.get("flat_power", 0)) + 5
             special["madness_dance"] = True
     pending_damage_multiplier = ch.setdefault("weapon_state", {}).pop("pandolligi_next_damage_multiplier", None)
@@ -5069,7 +5073,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 extra = (int(found["coins"]) // 2) * ruin
                 actual = apply_damage(target_ch, extra)
                 lines.append(f"괴괴(怪壞) 피해: {actual}")
-            if target_ch["hp"] <= 0 and ch.get("weapon") == "혈겁마도-업(業)":
+            if target_ch["hp"] <= 0 and target_uid in other_team and ch.get("weapon") == "혈겁마도-업(業)":
                 healed = apply_healing(ch, max(1, int(ch.get("max_hp", 100) * 0.20)))
                 lines.append(f"피를 마시는 검: 적 처치, 체력 +{healed}")
             touched.add(target_uid)
