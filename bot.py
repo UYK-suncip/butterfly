@@ -332,6 +332,8 @@ def load_status_keywords() -> list:
         "천살성도": "최대 50. 50에 도달하면 턴 종료 시 공간참-연 발동.",
         "잔": "효과 없음.",
         "극": "효과 없음.",
+        "새어나가는 달빛": "받는 피해량 +4. 육참 합 패배 시 받는 피해량 -2, 육참 합 위력 -2, 육참 코스트 +1.",
+        "푸른 달빛": "받는 피해량 -2. 육참 합 패배 시 받는 피해량 -3, 육참 합 위력 -4, 육참 코스트 +3.",
         "절연": "수치 1당 주는 위력 +5."
     }
     known = {str(entry.get("name", "")) for entry in entries}
@@ -1099,6 +1101,10 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     reduction += 2 * int(defender.setdefault("statuses", {}).get("레바테인 절연", 0))
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
     damage = max(0, int(final_power) - reduction - outgoing)
+    if int(defender.setdefault("statuses", {}).get("새어나가는 달빛", 0)) > 0:
+        damage += 4
+    if int(defender.setdefault("statuses", {}).get("푸른 달빛", 0)) > 0:
+        damage = max(0, damage - 2)
     if defender.get("artifact") == "저주의 부적":
         damage += 1
     damage += int(defender.setdefault("statuses", {}).get("예지안 과열", 0)) * 3
@@ -4491,6 +4497,12 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
     if weapon == "창포검":
         gained = add_keyword(attacker, "호흡", 1)
         lines.append(f"창포검: 적중, 호흡 +{gained}")
+    elif weapon == "월륜검":
+        gained = add_keyword(attacker, "호흡", 1)
+        lines.append(f"월륜검: 적중, 호흡 +{gained}")
+    elif weapon == "청월검":
+        gained = add_keyword(attacker, "호흡", 2)
+        lines.append(f"청월검: 적중, 호흡 +{gained}")
     if weapon == "무리의 주먹(Replica)" and "타격" in skill.get("props", []) and chance_hit(40):
         add_keyword(defender, "마비", 1)
         lines.append("무리의 주먹 [강력]: 타격 스킬 적중, 마비 1 부여 (40%)")
@@ -4825,6 +4837,11 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
             if not is_dead(CHARACTERS[ally_uid]) and int(CHARACTERS[ally_uid].get("hp", 0)) < int(CHARACTERS[ally_uid].get("max_hp", 100)) * 0.5
         )
     base_name = skill.get("base_name", skill.get("name", ""))
+    if base_name == "육참":
+        if int(statuses.get("새어나가는 달빛", 0)) > 0:
+            modifier -= 2
+        if int(statuses.get("푸른 달빛", 0)) > 0:
+            modifier -= 4
     modifier += int(skill.get("clash_modifier_bonus", 0))
     if weapon_effects_enabled(ch):
         if ch.get("weapon") == "무리의 주먹(Replica)":
@@ -5408,6 +5425,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if special["base_name"] == "테스트:오버클럭":
         ch.setdefault("weapon_state", {})["test_overload_next_turn"] = True
     skill_activates = (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
+    if skill_activates and 골단 and weapon_effects_enabled(ch):
+        if ch.get("weapon") == "월륜검":
+            gained = add_keyword(ch, "새어나가는 달빛", 1, cap=1)
+            lines.append("월륜검: 골단 사용 — 새어나가는 달빛 획득")
+        elif ch.get("weapon") == "청월검":
+            gained = add_keyword(ch, "푸른 달빛", 1, cap=1)
+            lines.append("청월검: 골단 사용 — 푸른 달빛 획득")
     if skill_activates and special.get("wax_mental_to_passion"):
         mental_cost = min(int(special["wax_mental_to_passion"]), max(0, int(ch.get("mentality", 0))))
         if mental_cost:
@@ -5725,6 +5749,20 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         f"이대도강: 합을 친 스킬의 피해량 -{reduction_percent}% "
                         f"(호흡 {breath}, {before_reduction} → {damage})"
                     )
+                if (clash_context is not None and clash_won and not no_clash_action
+                        and clash_context.get("opponent_skill_name") == "육참"):
+                    lunar_reduction = 0
+                    if int(target_ch.setdefault("statuses", {}).get("새어나가는 달빛", 0)) > 0:
+                        lunar_reduction += 2
+                    if int(target_ch.setdefault("statuses", {}).get("푸른 달빛", 0)) > 0:
+                        lunar_reduction += 3
+                    if lunar_reduction:
+                        before_reduction = damage
+                        damage = max(0, damage - lunar_reduction)
+                        lines.append(
+                            f"달빛 효과: 육참 합 패배로 받는 피해 -{lunar_reduction} "
+                            f"({before_reduction} → {damage})"
+                        )
                 actual = apply_damage(target_ch, damage)
                 if not is_dead(target_ch):
                     trigger_rupture_on_hit(target_ch, lines, "공격")
@@ -6709,6 +6747,11 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
     cost = int(skill.get("cost", 0))
     weapon = ch.get("weapon")
     name = skill.get("name", "")
+    if name == "육참":
+        if int(ch.setdefault("statuses", {}).get("새어나가는 달빛", 0)) > 0:
+            cost += 1
+        if int(ch.setdefault("statuses", {}).get("푸른 달빛", 0)) > 0:
+            cost += 3
     dawn_swordsmanship_skills = {
         "아지랑이", "태양의 섬광", "태양빛 검", "양력일참",
     }
