@@ -7042,6 +7042,155 @@ def build_skill_info_embed(ch: dict, skill: dict, cost_before: int, cost_paid: i
     return embed
 
 
+def catalog_gimmick_lines(entry: dict) -> list[str]:
+    """장비·아이템 카탈로그에서 설명과 고유 효과를 추립니다."""
+    lines = []
+    description = entry.get("desc") or entry.get("description") or entry.get("effect")
+    if description:
+        lines.append(str(description))
+    for passive in entry.get("passives", []):
+        if isinstance(passive, dict):
+            name = str(passive.get("name", "고유 효과"))
+            detail = str(passive.get("description", "")).strip()
+            lines.append(f"**{name}**: {detail}" if detail else f"**{name}**")
+        elif passive:
+            lines.append(str(passive))
+    activation = entry.get("activation", {})
+    if activation:
+        condition = activation.get("condition", {})
+        cost = activation.get("cost", {})
+        grant = activation.get("grant", {})
+        if condition:
+            stat = {"hp": "체력", "mentality": "정신력", "cost": "코스트"}.get(condition.get("stat"), condition.get("stat", "조건"))
+            lines.append(f"사용 조건: {stat} {condition.get('operator', '>=')} {condition.get('value', 0)}")
+        if cost.get("stat"):
+            stat = {"hp": "체력", "mentality": "정신력", "cost": "코스트"}.get(cost["stat"], cost["stat"])
+            lines.append(f"사용 비용: {stat} {int(cost.get('amount', 0))}")
+        if grant.get("status"):
+            lines.append(f"사용 효과: {grant['status']} {int(grant.get('amount', 1))} 부여")
+    for variant in entry.get("skill_variants", []):
+        if isinstance(variant, dict):
+            lines.append(f"스킬 변형: {variant.get('skill', '?')} → {variant.get('variant', '?')}" + (f" ({variant['condition']})" if variant.get("condition") else ""))
+    return lines
+
+
+def build_gimmick_embed(uid: str) -> discord.Embed:
+    ch = CHARACTERS[uid]
+    embed = discord.Embed(title=f"기믹 도감 — {ch['name']}", description="현재 보유한 스킬·아이템과 장착 장비의 설명 및 고유 효과입니다.", color=discord.Color.blurple())
+    skills = load_skills()
+    skill_names = list(dict.fromkeys(available_character_skills(ch) + list(ch.get("temporary_skills", []))))
+    skill_lines = []
+    tier_catalog = load_skill_tiers()
+    for name in skill_names:
+        skill = skills.get(name)
+        if skill:
+            tier = ch.get("skill_tiers", {}).get(name, tier_catalog.get(name))
+            prefix = f"**{name}**" + (f" ({tier})" if tier else "")
+            skill_lines.append(prefix + "\n" + str(skill.get("raw", skill.get("line", "설명 없음"))))
+        else:
+            skill_lines.append(f"**{name}** — skills.json에 등록되지 않음")
+    embed.add_field(name="보유 스킬 및 임시 스킬", value=clip("\n\n".join(skill_lines) or "없음"), inline=False)
+
+    equipment = load_equipment()
+    gear_lines = []
+    for slot, group, label in (("weapon", "weapons", "무기"), ("armor", "armors", "방어구"), ("artifact", "artifacts", "아티팩트")):
+        name = ch.get(slot)
+        if not name:
+            gear_lines.append(f"**{label}**: 없음")
+            continue
+        entry = next((item for item in equipment.get(group, []) if item.get("name") == name), {})
+        details = catalog_gimmick_lines(entry)
+        if slot == "weapon":
+            bonus = weapon_property_power_bonus(entry, ["베기", "타격", "마법"])
+            if bonus:
+                details.append(f"무기 위력 보정(성질 기준): {bonus:+d}")
+            if name in WEAPON_DURABILITY_MAX:
+                durability = get_weapon_durability(ch, name)
+                details.append(f"내구도: {durability['hp']} / {durability['max_hp']}")
+        gear_lines.append(f"**{label}: {name}**" + ("\n" + "\n".join(details) if details else "\n고유 효과 설명 없음"))
+    embed.add_field(name="장착 장비 기믹", value=clip("\n\n".join(gear_lines)), inline=False)
+
+    item_catalog = {str(item.get("name", "")): item for item in load_items()}
+    item_lines = []
+    for name, count in ch.setdefault("items", {}).items():
+        if int(count) <= 0:
+            continue
+        details = catalog_gimmick_lines(item_catalog.get(name, {}))
+        item_lines.append(f"**{name}**" + ("" if item_is_non_stackable(name) else f" ×{int(count)}") + ("\n" + "\n".join(details) if details else "\n설명 없음"))
+    embed.add_field(name="보유 아이템 기믹", value=clip("\n\n".join(item_lines) or "없음"), inline=False)
+
+    status_lines = [f"• {name}: {int(value)}" for name, value in ch.setdefault("statuses", {}).items() if int(value) != 0]
+    embed.add_field(name="현재 보유 기믹 키워드", value=clip("\n".join(status_lines) or "없음"), inline=False)
+    embed.set_footer(text="재화와 제작 재료는 전투 기믹 설명이 없어 이 목록에서 제외됩니다.")
+    return embed
+
+
+async def enemy_status_autocomplete(interaction: discord.Interaction, current: str):
+    uid = str(interaction.user.id)
+    battle = ACTIVE_BATTLES.get(str(interaction.guild_id or interaction.channel_id))
+    if not battle or uid not in battle.get("players", []) + battle.get("enemies", []):
+        return []
+    opposing = battle["enemies"] if uid in battle["players"] else battle["players"]
+    return [
+        app_commands.Choice(name=f"{CHARACTERS[target_uid]['name']} ({'적' if target_uid in battle['enemies'] else '플레이어'})"[:100], value=str(target_uid))
+        for target_uid in opposing
+        if target_uid in CHARACTERS and (
+            current.casefold() in str(CHARACTERS[target_uid].get("name", "")).casefold()
+            or current.casefold() in str(target_uid).casefold()
+        )
+    ][:25]
+
+
+@bot.tree.command(name="기믹보기", description="내 스킬·아이템·장착 장비의 기믹과 설명을 확인합니다.")
+async def view_gimmicks(interaction: discord.Interaction):
+    uid = str(interaction.user.id)
+    if uid not in CHARACTERS:
+        await reply_error(interaction, "등록된 캐릭터가 없습니다. 먼저 /등록을 해주세요.")
+        return
+    await interaction.response.send_message(embed=build_gimmick_embed(uid), ephemeral=True)
+
+
+@bot.tree.command(name="적정보", description="현재 전투에서 상대 팀 캐릭터의 체력과 상태이상을 확인합니다.")
+@app_commands.describe(target="상태를 확인할 상대 팀 캐릭터")
+@app_commands.autocomplete(target=enemy_status_autocomplete)
+async def view_enemy_status(interaction: discord.Interaction, target: str):
+    uid = str(interaction.user.id)
+    battle_key = str(interaction.guild_id or interaction.channel_id)
+    battle = ACTIVE_BATTLES.get(battle_key)
+    if not battle or uid not in battle.get("players", []) + battle.get("enemies", []):
+        await reply_error(interaction, "현재 전투에 참여 중인 캐릭터만 사용할 수 있습니다.")
+        return
+    opposing = battle["enemies"] if uid in battle["players"] else battle["players"]
+    target_uid = str(target)
+    if target_uid not in opposing or target_uid not in CHARACTERS:
+        await reply_error(interaction, "대상은 현재 전투의 상대 팀 캐릭터여야 합니다.")
+        return
+
+    enemy = CHARACTERS[target_uid]
+    embed = discord.Embed(title=f"상대 정보 — {enemy['name']}", color=discord.Color.dark_red() if is_dead(enemy) else discord.Color.orange())
+    embed.add_field(name="체력", value=f"{max(0, int(enemy.get('hp', 0)))} / {max(1, int(enemy.get('max_hp', 100)))}" + (" · 사망" if is_dead(enemy) else ""), inline=True)
+    embed.add_field(name="정신력", value=f"{clamp_mentality(enemy.get('mentality', 0)):+d} / 30", inline=True)
+    embed.add_field(name="코스트", value=f"{int(enemy.get('cost', 0))} / {int(enemy.get('max_cost', 10))}", inline=True)
+
+    statuses = enemy.setdefault("statuses", {})
+    status_lines = [f"• **{name}**: {int(value)}" for name, value in statuses.items() if int(value) != 0]
+    embed.add_field(name="상태이상 및 키워드", value=clip("\n".join(status_lines) or "현재 적용 중인 상태이상 없음"), inline=False)
+
+    defense_lines = [f"• {entry.get('kind', '방어')}: {int(entry.get('amount', 0)):+d}" for entry in enemy.get("turn_defenses", [])]
+    embed.add_field(name="이번 턴 방어 효과", value=clip("\n".join(defense_lines) or "없음"), inline=False)
+
+    queue = battle.get("queues", {}).get(target_uid, [])
+    queued_lines = [
+        f"• {entry.get('skill', '알 수 없는 스킬')}" + (f" → {CHARACTERS.get(str(entry.get('target_uid')), {}).get('name', '대상 미지정')}" if entry.get("target_uid") else "")
+        for entry in queue
+    ]
+    embed.add_field(name="예약한 행동", value=clip("\n".join(queued_lines) or "예약된 행동 없음"), inline=False)
+    gear = [f"{label}: {enemy.get(slot) or '없음'}" for slot, label in (("weapon", "무기"), ("armor", "방어구"), ("artifact", "아티팩트"))]
+    embed.add_field(name="장착 장비", value=clip("\n".join(gear)), inline=False)
+    embed.set_footer(text=f"전투 {int(battle.get('round', 1))}턴")
+    await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
 async def skill_autocomplete(interaction: discord.Interaction, current: str):
     selected_user = getattr(interaction.namespace, "user", None)
     uid = str(getattr(selected_user, "id", selected_user) or interaction.user.id)
