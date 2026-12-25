@@ -202,7 +202,8 @@ def classify_equipment_entry(entry: dict, fallback_group: str) -> str:
         return explicit_group
     if "incoming_power_reduction" in entry or "받는 위력" in str(entry.get("effect", "")):
         return "armors"
-    if any(int(entry.get(key, 0)) != 0 for key in ("slashing_power", "other_power", "magic_power")):
+    if any(str(key).endswith("_power") and int(value or 0) != 0
+           for key, value in entry.items()):
         return "weapons"
     if int(entry.get("cost_modifier", 0)) != 0 or "코스트" in str(entry.get("effect", "")):
         return "artifacts"
@@ -544,7 +545,14 @@ def parse_skill(text: str) -> dict:
             defense["outgoing_power_reduction"] = -int(dealt_match.group(1).replace(" ", ""))
         pm = PROP_RE.match(tok)
         if pm:
-            props += [x.strip() for x in pm.group(1).split("/") if x.strip() and x.strip() != "없음"]
+            prop_text = pm.group(1).strip()
+            # 마법/속성은 하나의 복합 성질로 보존하고, 상위 분류인 마법만 함께 기록합니다.
+            # 그 외 복수 성질(예: 베기/타격)은 각각 독립 성질로 취급합니다.
+            if prop_text.startswith("마법/"):
+                compound = prop_text.replace(" ", "")
+                props.extend([compound, "마법"])
+            else:
+                props += [x.strip() for x in prop_text.split("/") if x.strip() and x.strip() != "없음"]
             continue
         # [베기], [타격], [마법], [불]처럼 성질 이름만 단독으로 적은 표기도 인식합니다.
         # 기존 [성질:...] 형식과 동일한 props 데이터로 통합하되, 참격은 별도 성질로 보존합니다.
@@ -4216,14 +4224,43 @@ def resolve_maehwa_followup(uid: str, preferred_target_uid: Optional[str], battl
     return embed, {uid, preferred_target_uid}
 
 
+def weapon_property_power_bonus(entry: dict, props: list[str]) -> int:
+    """성질에 대응하는 무기 위력 보정. 복수 기본 성질은 최댓값, 마법 세부 성질은 상위 마법과 합산."""
+    props = list(dict.fromkeys(str(prop).replace(" ", "") for prop in props))
+    candidates = []
+    if "베기" in props or "참격" in props:
+        candidates.append(int(entry.get("slashing_power", 0)))
+    if "타격" in props:
+        candidates.append(int(entry.get("other_power", 0)))
+    magic_properties = [prop for prop in props if prop.startswith("마법/")]
+    if "마법" in props or magic_properties:
+        magic_bonus = int(entry.get("magic_power", 0))
+        for prop in magic_properties:
+            element = prop.split("/", 1)[1]
+            aliases = {
+                "불": ("magic_fire_power", "magic_불_power"),
+                "전기": ("magic_electric_power", "magic_전기_power"),
+                "물": ("magic_water_power", "magic_물_power"),
+                "얼음": ("magic_ice_power", "magic_얼음_power"),
+                "빙결": ("magic_frost_power", "magic_빙결_power"),
+            }
+            keys = aliases.get(element, (f"magic_{element}_power",))
+            specific = next((key for key in keys if key in entry), None)
+            if specific:
+                magic_bonus += int(entry.get(specific, 0))
+        candidates.append(magic_bonus)
+    if not candidates:
+        candidates.append(int(entry.get("other_power", 0)))
+    return max(candidates)
+
+
 def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
     if not weapon_effects_enabled(ch):
         return 0
     weapon = ch.get("weapon") or ch.get("enemy_weapon")
     props = skill.get("props", [])
     if ch.get("enemy_preset"):
-        bonus_key = "slashing_power" if ("베기" in props or "참격" in props) else "magic_power" if "마법" in props else "other_power"
-        bonus = int(ch.get("enemy_weapon_bonus", {}).get(bonus_key, 0))
+        bonus = weapon_property_power_bonus(ch.get("enemy_weapon_bonus", {}), props)
         if bonus:
             lines.append(f"{weapon}: 무기 위력 {bonus:+d}")
         return bonus
@@ -4234,14 +4271,8 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
     ):
         bonus = 6
         lines.append("주먹도끼의 신: 주먹도끼 강화, 위력 +6")
-    elif weapon == "진리의 마법 지팡이 (a.k.a 화력)" and "타격" in props:
-        bonus = int(entry.get("other_power", 0))
-    elif "베기" in props or "참격" in props:
-        bonus = int(entry.get("slashing_power", 0))
-    elif "마법" in props:
-        bonus = int(entry.get("magic_power", 0))
     else:
-        bonus = int(entry.get("other_power", 0))
+        bonus = weapon_property_power_bonus(entry, props)
     # 검왕은 장착 무기의 기본 위력 증가량에 +2를 더합니다.
     if weapon and int(ch.setdefault("statuses", {}).get("검왕", 0)) > 0:
         bonus += 2
@@ -4360,7 +4391,7 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
             f"스티그마 공방제 무기: 화상 {burn_amount} 부여 "
             f"(기본 1 + 밀랍 날개 {wax_stacks}스택에 따른 추가 발동 {extra_burn_triggers}회)"
         )
-    if weapon == "진리의 마법 지팡이 (a.k.a 화력)" and "마법" in skill.get("props", []) and "불" in skill.get("props", []):
+    if weapon == "진리의 마법 지팡이 (a.k.a 화력)" and "마법/불" in skill.get("props", []):
         add_keyword(defender, "화상", 2)
         lines.append("화력: 마법/불 성질 적중 — 화상 2 부여")
     if weapon == "흐드러진 동백꽃":
@@ -4460,13 +4491,13 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     conditional_status = skill.get("conditional_no_clash_status")
     if conditional_status and int(ch.setdefault("statuses", {}).get(conditional_status, 0)) > 0:
         skill["no_clash"] = True
-    if ch.get("weapon") in ("로직 아틀리에제 소총", "로직 아틀리에제 저격총") and "베기" in skill.get("props", []):
-        skill["props"] = [prop for prop in skill["props"] if prop != "베기"]
-        skill["props"] = list(dict.fromkeys(skill["props"] + ["마법", "불"]))
+    if ch.get("weapon") in ("로직 아틀리에제 소총", "로직 아틀리에제 저격총") and ("베기" in skill.get("props", []) or "참격" in skill.get("props", [])):
+        skill["props"] = [prop for prop in skill["props"] if prop not in ("베기", "참격")]
+        skill["props"] = list(dict.fromkeys(skill["props"] + ["마법/불", "마법"]))
         special["rifle_conversion"] = True
-    if ch.get("weapon") == "진리의 마법 지팡이 (a.k.a 화력)" and "베기" in skill.get("props", []):
-        skill["props"] = [prop for prop in skill["props"] if prop != "베기"]
-        skill["props"] = list(dict.fromkeys(skill["props"] + ["마법", "불"]))
+    if ch.get("weapon") == "진리의 마법 지팡이 (a.k.a 화력)" and ("베기" in skill.get("props", []) or "참격" in skill.get("props", [])):
+        skill["props"] = [prop for prop in skill["props"] if prop not in ("베기", "참격")]
+        skill["props"] = list(dict.fromkeys(skill["props"] + ["마법/불", "마법"]))
         special["fire_conversion"] = True
     if name == "찰나의 꽃바람":
         blossom = int(ch.setdefault("statuses", {}).get("개화", 0))
@@ -6547,14 +6578,9 @@ def build_skill_info_embed(ch: dict, skill: dict, cost_before: int, cost_paid: i
     weapon = ch.get("weapon")
     weapon_entry = equipped_weapon_entry(ch)
     if weapon_entry:
-        if "베기" in skill.get("props", []):
-            base_weapon_bonus = int(weapon_entry.get("slashing_power", 0))
-        elif "마법" in skill.get("props", []):
-            base_weapon_bonus = 0
-        else:
-            base_weapon_bonus = int(weapon_entry.get("other_power", 0))
+        base_weapon_bonus = weapon_property_power_bonus(weapon_entry, skill.get("props", []))
         if base_weapon_bonus:
-            power_lines.append(f"{weapon}: 무기 기본 최종 위력 {base_weapon_bonus:+d}")
+            power_lines.append(f"{weapon}: 성질별 무기 위력 보정 {base_weapon_bonus:+d}")
         if int(statuses.get("검왕", 0)) > 0:
             power_lines.append("검왕: 무기 위력 보정 +2")
     if weapon in ("티비아", "파시아"):
