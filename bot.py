@@ -893,6 +893,29 @@ def activate_burning_field(battle: dict, uid: str) -> None:
         field["owners"].append(uid)
 
 
+def activate_dog_wolf_field(battle: dict, owner_uid: str, lines: list[str]) -> None:
+    """개와 늑대의 시간 필드: 참가자에게 무작위 역할을 배정하되 발동자는 늑대가 된다."""
+    field = battle.setdefault("field_effects", {})
+    field["개와 늑대의 시간"] = {
+        "active": True,
+        "owner_uid": owner_uid,
+        "round_activated": int(battle.get("round", 1)),
+    }
+    assigned = {"개": 0, "늑대": 0}
+    for member_uid in battle.get("players", []) + battle.get("enemies", []):
+        member = CHARACTERS.get(member_uid)
+        if not member or is_dead(member):
+            continue
+        role = "늑대" if member_uid == owner_uid else random.choice(("개", "늑대"))
+        statuses = member.setdefault("statuses", {})
+        statuses.pop("개", None)
+        statuses.pop("늑대", None)
+        statuses[role] = 1
+        assigned[role] += 1
+        lines.append(f"개와 늑대의 시간: {member['name']} — {role}")
+    lines.append(f"개와 늑대의 시간 필드 활성화 (개 {assigned['개']} / 늑대 {assigned['늑대']})")
+
+
 def record_field_burn(ch: dict, amount: int) -> None:
     if amount <= 0:
         return
@@ -1088,6 +1111,18 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         lines.append(f"{label}: 흐려지는 정체성 발동 — 피해 무효 (5%)")
         return 0
     damage = calculate_damage(final_power, attacker, defender, skill)
+    attacker_statuses = attacker.setdefault("statuses", {})
+    defender_statuses = defender.setdefault("statuses", {})
+    if int(attacker_statuses.get("늑대", 0)) > 0 and int(defender_statuses.get("개", 0)) > 0:
+        before_role = damage
+        damage = int(damage * 1.15)
+        if damage != before_role:
+            lines.append(f"{label}: 늑대 — 개 대상 피해량 +15% ({before_role} → {damage})")
+    elif int(attacker_statuses.get("개", 0)) > 0 and int(defender_statuses.get("늑대", 0)) > 0:
+        before_role = damage
+        damage = max(0, int(damage * 0.90))
+        if damage != before_role:
+            lines.append(f"{label}: 개 — 늑대 대상 피해량 -10% ({before_role} → {damage})")
     if damage > 0 and skill.get("test_keyword") and int(defender.setdefault("statuses", {}).get("마이크로칩", 0)) > 0:
         chip_bonus = 2 if equipped_weapon_has_keyword(attacker, "테스트") and weapon_effects_enabled(attacker) else 1
         damage += chip_bonus
@@ -1362,6 +1397,13 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         before = int(ch.get("mentality", 0))
         ch["mentality"] = clamp_mentality(before + 2)
         lines.append("따뜻한 바다 사진 [늦여름]: 정신력 +{}".format(ch["mentality"] - before))
+    if ch.get("artifact") == "작은 소망":
+        if chance_hit(40):
+            weapon_state["small_wish_bonus_next_cost"] = True
+            lines.append("작은 소망 [소망]: 40% 발동 — 이번 턴 코스트 +1")
+        else:
+            weapon_state.pop("small_wish_bonus_next_cost", None)
+            lines.append("작은 소망 [소망]: 발동하지 않음 (40%)")
     if weapon_effects_enabled(ch) and ch.get("weapon") == "무리의 주먹(Replica)":
         max_hp = max(1, int(ch.get("max_hp", 100)))
         drain = max(1, (max_hp * 2) // 100)
@@ -1928,7 +1970,8 @@ def randomize_combat_cost(uid: str) -> int:
         maximum = max(5, int(ch.get("max_cost", 10)))
         base_cost = random.randint(5, maximum)
     modifier = combat_cost_modifier(ch)
-    ch["cost"] = max(0, base_cost + modifier)
+    wish_bonus = 1 if ch.setdefault("weapon_state", {}).pop("small_wish_bonus_next_cost", False) else 0
+    ch["cost"] = max(0, base_cost + modifier + wish_bonus)
     return ch["cost"]
 
 
@@ -3927,6 +3970,11 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
         add_keyword(attacker, "천살성도", 10, cap=50)
         lines.append("검흔 발동: 천살성도 +10")
     actual = apply_damage(defender, damage)
+    if (is_dead(defender) and int(attacker.setdefault("statuses", {}).get("늑대", 0)) > 0
+            and int(defender.setdefault("statuses", {}).get("개", 0)) > 0):
+        defender["statuses"].pop("개", None)
+        defender["statuses"]["늑대"] = 1
+        lines.append(f"개와 늑대의 시간: {defender['name']} — 늑대에게 처치되어 늑대로 변경")
     apply_received_hit_passive(defender, lines, label, attacker)
     apply_fate_sword_target_effects(attacker, defender, skill, lines, label)
     apply_wax_skill_hit_effects(attacker, defender, skill, int(skill.get("coins", 1)), lines, label)
@@ -4611,6 +4659,14 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     if ch.get("artifact") == "혈서" and int(ch.get("hp", 0)) < int(ch.get("max_hp", 100)) * 0.5:
         modifier += 1
     team = battle_team_for(ch)
+    if int(statuses.get("늑대", 0)) > 0:
+        opposing_team = next((battle.get("enemies", []) if uid in battle.get("players", []) else battle.get("players", [])
+                              for battle in ACTIVE_BATTLES.values()
+                              for uid in battle.get("players", []) + battle.get("enemies", [])
+                              if CHARACTERS.get(uid) is ch), [])
+        if any(not is_dead(CHARACTERS[x]) and int(CHARACTERS[x].setdefault("statuses", {}).get("개", 0)) > 0
+               for x in opposing_team):
+            modifier += 1
     if team and any(CHARACTERS[uid].get("weapon") == "레볼루시옹(Révolution)" and not is_dead(CHARACTERS[uid]) for uid in team):
         modifier += sum(
             1 for ally_uid in team
@@ -4904,6 +4960,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     other_team = enemy_team if uid in player_team else player_team
     living_enemy_uids_before = [enemy_uid for enemy_uid in other_team if not is_dead(CHARACTERS[enemy_uid])]
     found, special = prepare_effective_skill(base, ch, uid, own_team)
+    if found.get("name") == "앙트르 시앙 에 루(entre chien et loup)":
+        special["dog_wolf_field"] = True
     if ch.get("weapon") == "혈겁마도-업(業)" and weapon_effects_enabled(ch) and found.get("coins", 0) > 0:
         if chance_hit(44):
             found["weight"] = int(found.get("weight", 0)) + 1
@@ -5018,6 +5076,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     is_opponent = bool(target_uid and target_ch is not None and (target_uid in other_team or ch.get("weapon") == "혈겁마도-업(業)"))
     is_ally = bool(target_uid and target_uid in own_team and target_ch is not None)
     lines, touched = [], {uid}
+    if special.get("dog_wolf_field"):
+        field_lines = []
+        activate_dog_wolf_field(battle, uid, field_lines)
+        lines.extend(field_lines)
+        touched.update(battle.get("players", []) + battle.get("enemies", []))
     if taunt_redirected_from:
         lines.append(f"도발 발동: 공격 대상이 {CHARACTERS[taunt_redirected_from]['name']}에서 {target_ch['name']}으로 변경")
     if found.get("test_keyword") and ch.get("weapon") == "테스트::추상" and test_weapon_active:
@@ -5082,6 +5145,14 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         force_zero = special["base_name"] == "육참" and int(ch.setdefault("statuses", {}).get("원한", 0)) > 0
         attack_coin_reduction = 1 if target_ch.get("weapon") == "베제 드 비파르장" else 0
         defend_coin_reduction = 1 if ch.get("weapon") == "발레느 아시드" else 0
+        if (int(ch.setdefault("statuses", {}).get("개", 0)) > 0
+                and int(target_ch.setdefault("statuses", {}).get("늑대", 0)) > 0):
+            mental_loss = apply_mental_damage(ch, 2, lines, "개와 늑대의 시간")
+            lines.append(f"개와 늑대의 시간 [개]: 늑대와 합 시작 — 정신력 -{mental_loss}")
+        if (int(target_ch.setdefault("statuses", {}).get("개", 0)) > 0
+                and int(ch.setdefault("statuses", {}).get("늑대", 0)) > 0):
+            mental_loss = apply_mental_damage(target_ch, 2, lines, "개와 늑대의 시간")
+            lines.append(f"개와 늑대의 시간 [개]: 늑대와 합 시작 — 정신력 -{mental_loss}")
         clash_rounds, clash_won = roll_decisive_clash(
             ch["mentality"], target_ch["mentality"],
             clash_modifier(ch, True, found), clash_modifier(target_ch, False, found), force_zero,
@@ -6627,6 +6698,21 @@ async def use_skill(
     if not found:
         await reply_error(interaction, f"`{skill}` 스킬이 skills.json 에 없습니다.")
         return
+    random_source = None
+    random_source_cost = None
+    if skill == "도박수":
+        random_source = "도박수"
+        random_source_cost = effective_skill_cost(ch, found)
+        skill_pool = [
+            name for name in available_character_skills(ch)
+            if name != "도박수" and name in load_skills()
+            and load_skills()[name].get("coins", 0) > 0
+        ]
+        if not skill_pool:
+            await reply_error(interaction, "도박수로 무작위 발동할 공격 스킬이 없습니다.")
+            return
+        skill = random.choice(skill_pool)
+        found = load_skills()[skill]
     requires_enemy_target = (
         found["coins"] > 0
         or "합값으로 계산" in found["raw"]
@@ -6677,19 +6763,20 @@ async def use_skill(
             if req in keyword_names and ch["statuses"].get(req, 0) <= 0:
                 await reply_error(interaction, f"`{req}` 키워드가 필요합니다.")
                 return
-        skill_cost = effective_skill_cost(ch, found)
+        skill_cost = random_source_cost if random_source else effective_skill_cost(ch, found)
         cost_before = int(ch["cost"])
         if ch["cost"] < skill_cost:
             await reply_error(interaction, f"코스트가 부족합니다. (필요 {skill_cost} / 보유 {ch['cost']})")
             return
         ch["cost"] -= skill_cost
-        battle["queues"][uid].append({"skill": skill, "target_uid": target_uid})
+        battle["queues"][uid].append({"skill": skill, "target_uid": target_uid,
+                                      "random_source": random_source})
         save_characters()
         await refresh_sheet(uid)
         target_name = CHARACTERS[target_uid]["name"] if target_uid else "미지정"
         info_embed = build_skill_info_embed(ch, found, cost_before, skill_cost)
         await interaction.response.send_message(
-            content=f"**{ch['name']}** — **{skill}** 예약 완료. (대상: {target_name})",
+            content=f"**{ch['name']}** — **{random_source + ' → ' if random_source else ''}{skill}** 예약 완료. (대상: {target_name})",
             embed=info_embed,
             ephemeral=True,
         )
