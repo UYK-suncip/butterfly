@@ -6380,11 +6380,13 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
     cost = int(skill.get("cost", 0))
     weapon = ch.get("weapon")
     name = skill.get("name", "")
-    if weapon in ("라미에르[여명]", "라미에르[황혼]") and name in ("새벽식 검술", "노을식 검술"):
+    dawn_swordsmanship_skills = {
+        "아지랑이", "태양의 섬광", "태양빛 검", "양력일참",
+    }
+    # 모르겐포이어의 새벽 검술과 라미에르 시리즈의 새벽식 검술은 같은 기술군을 가리킨다.
+    if weapon in ("라미에르[여명]", "라미에르[황혼]", "모르겐포이어[섬광]") and name in dawn_swordsmanship_skills:
         cost -= 2
     if weapon == "벤티쿠네오스" and name in WEDGE_SPEAR_SKILLS:
-        cost -= 2
-    if weapon == "모르겐포이어[섬광]" and "새벽" in name and "검술" in name:
         cost -= 2
     if name in SWORDSMANSHIP_SKILLS and int(ch.setdefault("statuses", {}).get("결심응진", 0)) > 0:
         cost -= 2
@@ -6396,12 +6398,6 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
         "로직 아틀리에제 고속분쇄탄", "응사", "리로드",
     }:
         cost -= 2
-    if ch.get("artifact") == "실 반지":
-        cost += 5
-    if ch.get("artifact") == "시계태엽 오렌지":
-        cost += 2
-    if ch.get("artifact") == "따뜻한 바다 사진":
-        cost -= 1
     if ego_is_active(ch) and ch.get("ego_state", {}).get("name") == "밀랍날개":
         ego_line = next((line for line in EGO_SKILL_LINES["밀랍날개"]
                          if parse_skill(line)["name"] == name), None)
