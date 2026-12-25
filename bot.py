@@ -6192,8 +6192,8 @@ async def progress_turn(interaction: discord.Interaction):
                 p_uid = clash_holder["player_uid"]
                 e_uid = clash_holder["enemy_uid"]
                 contexts = {}
-                if clash_holder["can_clash"] and not is_dead(CHARACTERS[p_uid]) and not is_dead(CHARACTERS[e_uid]):
-                    # 필연쇄는 합 주사위를 굴리기 전에 잔상보 대상에게 선제 발동합니다.
+                if not is_dead(CHARACTERS[p_uid]) and not is_dead(CHARACTERS[e_uid]):
+                    # 필연쇄는 합 여부와 관계없이 각 행동의 본 처리 전에 선제 발동합니다.
                     trigger_fate_chain(p_uid, e_uid, progress_lines)
                     if not is_dead(CHARACTERS[e_uid]):
                         trigger_fate_chain(e_uid, p_uid, progress_lines)
@@ -6359,6 +6359,9 @@ async def progress_turn(interaction: discord.Interaction):
             clash_context = clash_holder
 
         target_uid = (clash_context.get("opponent_uid") or action.get("target_uid")) if clash_context else action.get("target_uid")
+        # 짝이 없는 일방 행동도 본 스킬 처리 전에 필연쇄를 발동합니다.
+        if not (clash_holder and clash_holder.get("_pair_state")) and target_uid and not is_dead(CHARACTERS[uid]) and not is_dead(CHARACTERS[target_uid]):
+            trigger_fate_chain(uid, target_uid, progress_lines)
         if target_uid and is_dead(CHARACTERS[target_uid]):
             canceled = discord.Embed(
                 title=f"{CHARACTERS[uid]['name']} — 행동 취소",
