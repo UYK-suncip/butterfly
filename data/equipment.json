@@ -1921,6 +1921,32 @@
           "description": "받는 피해량 -2, 합 위력 -1."
         }
       ]
+    },
+    {
+      "name": "따뜻한 바다 사진",
+      "tier": "2급",
+      "slot": "artifact",
+      "cost_modifier": -1,
+      "materials": [
+        {
+          "name": "수정",
+          "amount": 10
+        },
+        {
+          "name": "한 아이의 기억 파편",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "늦여름",
+          "description": "매 턴 시작 시 정신력 2 회복."
+        },
+        {
+          "name": "져버린 계절",
+          "description": "상대 스킬의 최종 위력 -1."
+        }
+      ]
     }
   ],
   "power_rules": {
