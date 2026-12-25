@@ -1282,6 +1282,33 @@
           "description": "공격 시 상대에게 출혈 4 부여. 사용자가 체력을 잃을 시 잃은 만큼 티비아의 체력 회복."
         }
       ]
+    },
+    {
+      "name": "창포검",
+      "tier": "3급",
+      "slot": "weapon",
+      "slashing_power": 2,
+      "other_power": -2,
+      "materials": [
+        {
+          "name": "나무",
+          "amount": 3
+        },
+        {
+          "name": "철",
+          "amount": 3
+        },
+        {
+          "name": "흙",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "창포의 호흡",
+          "description": "적중 시 호흡 1 획득."
+        }
+      ]
     }
   ],
   "armors": [
@@ -1866,6 +1893,32 @@
         {
           "name": "티비아 공명",
           "description": "티비아를 보유한 아군 사망 시 잃은 체력 2%당 위력 +1."
+        }
+      ]
+    },
+    {
+      "name": "시계태엽 오렌지",
+      "tier": "3급",
+      "slot": "artifact",
+      "cost_modifier": 2,
+      "materials": [
+        {
+          "name": "철",
+          "amount": 3
+        },
+        {
+          "name": "구리",
+          "amount": 1
+        },
+        {
+          "name": "오렌지",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "막혀버린 자유",
+          "description": "받는 피해량 -2, 합 위력 -1."
         }
       ]
     }
