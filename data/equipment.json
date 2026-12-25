@@ -1309,6 +1309,179 @@
           "description": "적중 시 호흡 1 획득."
         }
       ]
+    },
+    {
+      "name": "무리의 주먹(Replica)",
+      "tier": "특급",
+      "slot": "weapon",
+      "slashing_power": 0,
+      "other_power": 44,
+      "materials": [
+        {
+          "name": "돌",
+          "amount": 99
+        },
+        {
+          "name": "뼈",
+          "amount": 99
+        },
+        {
+          "name": "고무",
+          "amount": 99
+        },
+        {
+          "name": "화약",
+          "amount": 99
+        },
+        {
+          "name": "루비",
+          "amount": 99
+        },
+        {
+          "name": "마나석",
+          "amount": 99
+        },
+        {
+          "name": "강화석",
+          "amount": 99
+        },
+        {
+          "name": "도깨비석",
+          "amount": 99
+        },
+        {
+          "name": "용의 정수",
+          "amount": 99
+        },
+        {
+          "name": "무리의 인정",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "최강(Replica)",
+          "description": "코스트 +7, 받는 피해 -10, 합 위력 +4."
+        },
+        {
+          "name": "극력(極力)",
+          "description": "베기/참격 스킬의 성질을 타격으로 변경한다."
+        },
+        {
+          "name": "불가수타(不可受打)",
+          "description": "모든 타격 스킬을 파괴불가 코인으로 변경한다."
+        },
+        {
+          "name": "강력(强力)",
+          "description": "타격 스킬 적중 시 40% 확률로 마비 부여."
+        },
+        {
+          "name": "일섬(一殲)",
+          "description": "단일 코인 스킬의 코인을 1회 재사용한다."
+        },
+        {
+          "name": "파천(破天)",
+          "description": "단일 코인 스킬의 코인 위력 +25."
+        },
+        {
+          "name": "끓어오르는 힘",
+          "description": "잃은 체력 20%당 코인 위력 +1, 30%당 코인 수 +1."
+        },
+        {
+          "name": "허락되지 않은 힘",
+          "description": "매 턴 체력 2% 감소."
+        }
+      ]
+    },
+    {
+      "name": "모글레이",
+      "tier": "1급",
+      "slot": "weapon",
+      "slashing_power": 2,
+      "other_power": 11,
+      "materials": [
+        {
+          "name": "운석",
+          "amount": 1
+        },
+        {
+          "name": "마나석",
+          "amount": 2
+        },
+        {
+          "name": "합금",
+          "amount": 5
+        },
+        {
+          "name": "철",
+          "amount": 3
+        }
+      ],
+      "passives": [
+        {
+          "name": "초대형 대검",
+          "description": "스킬 코인 수 -2(최소 1), 코인 위력 +1."
+        },
+        {
+          "name": "거인",
+          "description": "받는 피해 -2."
+        },
+        {
+          "name": "그것은 검이라기엔 너무도 컸다",
+          "description": "타격 스킬 사용 시 합 위력 +1."
+        }
+      ]
+    },
+    {
+      "name": "심검(心劍)",
+      "tier": "특급",
+      "slot": "weapon",
+      "slashing_power": 10,
+      "other_power": 0,
+      "materials": [
+        {
+          "name": "어느 가능성",
+          "amount": 1
+        },
+        {
+          "name": "붉은 매듭",
+          "amount": 1
+        },
+        {
+          "name": "흰 매듭",
+          "amount": 1
+        },
+        {
+          "name": "주홍 매듭",
+          "amount": 1
+        },
+        {
+          "name": "목검",
+          "amount": 99
+        }
+      ],
+      "passives": [
+        {
+          "name": "고정된 가능성(心)",
+          "description": "베기/참격 스킬을 파괴불가 코인으로 변경한다."
+        },
+        {
+          "name": "무형(無形)",
+          "description": "베기/참격 스킬을 광역 난사로 변경한다."
+        },
+        {
+          "name": "전념(全念)",
+          "description": "스킬의 최소 코스트를 1로 한다."
+        },
+        {
+          "name": "일청정념(溢淸正念)",
+          "description": "턴 시작 시 정신력 +3. 정신력이 25 이상이면 코인 위력 +1."
+        },
+        {
+          "name": "봉(鋒)",
+          "description": "3코인 미만의 베기/참격 스킬 코인 위력 +2."
+        }
+      ]
     }
   ],
   "armors": [
