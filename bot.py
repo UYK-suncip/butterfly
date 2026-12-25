@@ -5459,10 +5459,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             else:
                 lines.append("예지안 회피 실패")
         if clash_won:
-            previous_mentality = int(ch.get("mentality", 0))
-            ch["mentality"] = clamp_mentality(previous_mentality + 7)
-            recovered = ch["mentality"] - previous_mentality
-            lines.append(f"합 승리: 정신력 +{recovered} → {ch['mentality']}")
             if clash_rounds and ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)":
                 gained_breath = add_keyword(ch, "호흡", 2)
                 lines.append(f"생체 호흡: 합 승리로 호흡 +{gained_breath}")
@@ -5473,10 +5469,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 ch["hp"] = min(int(ch.get("max_hp", 100)), int(ch.get("hp", 0)) + 3)
                 lines.append("낫과 망치: 체력 +3")
         if not clash_won and target_ch is not None:
-            previous_mentality = int(target_ch.get("mentality", 0))
-            target_ch["mentality"] = clamp_mentality(previous_mentality + 7)
-            recovered = target_ch["mentality"] - previous_mentality
-            lines.append(f"방어 합 승리: {target_ch['name']} 정신력 +{recovered} → {target_ch['mentality']}")
             if clash_rounds and target_ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)":
                 gained_breath = add_keyword(target_ch, "호흡", 2)
                 lines.append(f"생체 호흡: 방어 합 승리로 호흡 +{gained_breath}")
@@ -6564,6 +6556,15 @@ async def progress_turn(interaction: discord.Interaction):
                         await update_progress()
 
                     p_won = p_total > e_total
+                    winner_uid = p_uid if p_won else e_uid
+                    winner = CHARACTERS[winner_uid]
+                    before_mentality = int(winner.get("mentality", 0))
+                    winner["mentality"] = clamp_mentality(before_mentality + 7)
+                    recovered_mentality = int(winner["mentality"]) - before_mentality
+                    progress_lines.append(
+                        f"합 승리: {winner['name']} 정신력 +{recovered_mentality} → {winner['mentality']}"
+                    )
+                    touched.add(winner_uid)
                     result_line_index = next(
                         (i for i in range(len(progress_lines) - 1, -1, -1)
                          if progress_lines[i].startswith(f"합 {len(clash_rounds)} 결과 — ")),
