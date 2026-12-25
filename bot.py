@@ -1523,7 +1523,11 @@ def build_sheet_embed(uid: str) -> discord.Embed:
     embed.add_field(name="정신력", value=f"`{clamp_mentality(ch['mentality']):+d} / 30`", inline=True)
     embed.add_field(name="코스트", value=f"`{ch['cost']} / {ch.get('max_cost', 10)}`", inline=True)
 
-    weapon_label = ch["weapon"] or "없음"
+    weapon_label = (
+        f"**{ch['weapon']}**"
+        if ch.get("weapon") == "무리의 주먹(Replica)"
+        else ch["weapon"] or "없음"
+    )
     if ch.get("weapon") in WEAPON_DURABILITY_MAX:
         durability = get_weapon_durability(ch, ch["weapon"])
         weapon_label += f"\n내구도: {durability['hp']} / {durability['max_hp']}"
