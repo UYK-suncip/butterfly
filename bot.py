@@ -3851,12 +3851,12 @@ def apply_fate_sword_target_effects(attacker: dict, defender: dict, skill: dict,
 def apply_fate_sword_self_effects(attacker: dict, skill: dict, lines: list[str]) -> None:
     skill_name = skill.get("base_name", skill.get("name"))
     statuses = attacker.setdefault("statuses", {})
-    if skill_name == "공간참":
+    if skill_name in ("공간참", "공간참-잔", "극공간참-절연"):
         before = int(statuses.get("천살성도", 0))
         add_keyword(attacker, "천살성도", 5, cap=50)
         gained = int(statuses.get("천살성도", 0)) - before
         lines.append(f"공간참: 천살성도 +{gained} (현재 {statuses.get('천살성도', 0)}/50)")
-    elif skill_name == "공간참-잔":
+    if skill_name == "공간참-잔":
         statuses.pop("잔", None)
         add_keyword(attacker, "극", 1)
         lines.append("공간참-잔: 잔 제거, 극 +1")
@@ -4375,7 +4375,7 @@ def find_ally_with_gear(team: set[str], uid: str, *tokens: str) -> Optional[str]
 def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) -> tuple[dict, dict]:
     skill = copy.deepcopy(base)
     name = base["name"]
-    if name == "공간참" and ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
+    if name == "공간참":
         statuses = ch.setdefault("statuses", {})
         variant_name = (
             "극공간참-절연" if int(statuses.get("극", 0)) == 3
@@ -4383,7 +4383,7 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
             else "공간참"
         )
         variant = load_skills().get(variant_name)
-        if variant:
+        if variant and variant_name != "공간참":
             skill = copy.deepcopy(variant)
             name = variant_name
     skill["base_name"] = name
@@ -4448,10 +4448,6 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         if has_named_gear(ch, token):
             skill["coins"], skill["value"] = coins, value
             special["variant"] = token
-    if name == "공간참":
-        if has_named_gear(ch, "아라야시키"):
-            skill["name"], skill["coins"], skill["value"] = "공간참-잔", 6, 5
-            special["variant"] = "공간참-잔"
     if name == "비섬보" and has_named_gear(ch, "유운잔영검"):
         skill["coins"], skill["value"], special["variant"] = 4, 2, "유운잔영검"
     if name == "화룡점정" and int(ch.setdefault("statuses", {}).get("용의 기운", 0)) > 0:
