@@ -29,7 +29,7 @@
       },
       "skill_variants": [
         {
-          "skill": "낙인",
+          "skill": "특정스킬",
           "variant": "타오르는 일격",
           "condition": "밀랍 날개를 보유하고 있을 때"
         }
