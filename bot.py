@@ -4262,18 +4262,19 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         add_keyword(defender, "실명", lines=lines)
         add_keyword(attacker, "도발", lines=lines)
         lines.append("어둠의 초롱 [초롱]: 상대 실명 및 자신에게 도발 부여 (15%)")
-    passion = max(0, int(attacker.setdefault("statuses", {}).get("격정의 마음", 0)))
-    if passion:
-        trigger_burn_once(attacker, defender, lines, "격정의 마음")
-    if not weapon_effects_enabled(attacker):
-        return
+    weapon_enabled = weapon_effects_enabled(attacker)
     weapon = attacker.get("weapon")
-    statuses = defender.setdefault("statuses", {})
-    if weapon == "e.g.o::밀랍날개 - 이글거리는 검":
+    if weapon_enabled and weapon == "e.g.o::밀랍날개 - 이글거리는 검":
         add_keyword(defender, "화상", 2)
         before = int(attacker.get("mentality", 0))
         attacker["mentality"] = clamp_mentality(before + 5)
         lines.append(f"이글거리는 검 [격정]: 대상 화상 2, 정신력 +{attacker['mentality'] - before}")
+    passion = max(0, int(attacker.setdefault("statuses", {}).get("격정의 마음", 0)))
+    if passion:
+        trigger_burn_once(attacker, defender, lines, "격정의 마음")
+    if not weapon_enabled:
+        return
+    statuses = defender.setdefault("statuses", {})
     if weapon == "창포검":
         gained = add_keyword(attacker, "호흡", 1)
         lines.append(f"창포검: 적중, 호흡 +{gained}")
@@ -4706,7 +4707,7 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
         lines.append(f"서글픈 노을: 정신력 +{ch['mentality'] - before}")
         target_kw("화상", 8)
     if name == "깃털 방패":
-        protection = 2 + (2 if target_ch is not None and int(target_ch.setdefault("statuses", {}).get("화상", 0)) > 0 else 0)
+        protection = 2 + (2 if special.get("feather_target_had_burn") else 0)
         self_kw("보호", protection)
         target_kw("화상", 6)
     if name == "활공":
@@ -4946,6 +4947,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if clash_context and clash_context.get("opponent_uid"):
         target_uid = clash_context["opponent_uid"]
     target_ch = CHARACTERS.get(target_uid) if target_uid else None
+    if special["base_name"] == "깃털 방패" and target_ch is not None:
+        special["feather_target_had_burn"] = int(target_ch.setdefault("statuses", {}).get("화상", 0)) > 0
     if (special["base_name"] == "삼연" and target_ch is not None
             and int(target_ch.setdefault("statuses", {}).get("검흔", 0)) > 0):
         special["flat_power"] = int(special.get("flat_power", 0)) + 2
