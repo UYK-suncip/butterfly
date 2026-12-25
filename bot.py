@@ -4483,8 +4483,7 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
             gained = grant_burn(attacker, defender, burn, lines, "레바테인 공격 효과")
             lines.append(f"레바테인: 공격 적중, 화상 {gained} 부여 (50%)")
         elif stage >= 2:
-            gained = add_keyword(defender, "화상", burn)
-            record_lebatain_burn(attacker, gained, lines, "공격 효과")
+            gained = grant_burn(attacker, defender, burn, lines, "레바테인 공격 효과")
             lines.append(f"레바테인: 공격 적중, 화상 {gained} 부여")
         if stage == 3:
             self_burn = grant_burn(attacker, attacker, 1, lines, "레바테인 해방 반동")
