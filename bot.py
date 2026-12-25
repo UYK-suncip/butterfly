@@ -5187,6 +5187,22 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     target_uid = action.get("target_uid")
     if clash_context and clash_context.get("opponent_uid"):
         target_uid = clash_context["opponent_uid"]
+
+    # 광역 난사는 지정 대상과 관계없이 적 팀에서 정해진 가중치 이내의 수만큼 무작위로 선택합니다.
+    area_attack_weight = 0
+    if found.get("name") == "Furioso-Replica":
+        area_attack_weight = 9
+    elif special["base_name"] == "광란의 유열(流悅)":
+        area_attack_weight = 3
+    elif "광역 난사" in found.get("notes", []):
+        area_attack_weight = 2
+    area_attack_target_uids = []
+    if area_attack_weight > 0 and int(found.get("coins", 0)) > 0:
+        area_candidates = [x for x in other_team if not is_dead(CHARACTERS[x])]
+        if area_candidates:
+            target_count = random.randint(1, min(area_attack_weight, len(area_candidates)))
+            area_attack_target_uids = random.sample(area_candidates, target_count)
+            target_uid = area_attack_target_uids[0]
     target_ch = CHARACTERS.get(target_uid) if target_uid else None
     if special["base_name"] == "깃털 방패" and target_ch is not None:
         special["feather_target_had_burn"] = int(target_ch.setdefault("statuses", {}).get("화상", 0)) > 0
@@ -5238,7 +5254,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             target_uid = random.choice(possible_targets)
             target_ch = CHARACTERS[target_uid]
     taunt_redirected_from = None
-    if target_uid in other_team:
+    if target_uid in other_team and not area_attack_weight:
         taunt_targets = [
             candidate_uid for candidate_uid in other_team
             if not is_dead(CHARACTERS[candidate_uid])
@@ -5249,12 +5265,15 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             target_uid = random.choice(taunt_targets)
             target_ch = CHARACTERS[target_uid]
     weight = max(0, int(found.get("weight", 0)))
-    extra_target_pool = player_team | enemy_team if special.get("indiscriminate") else other_team
-    extra_target_candidates = [
-        x for x in extra_target_pool
-        if x not in (uid, target_uid) and not is_dead(CHARACTERS[x])
-    ]
-    extra_target_uids = random.sample(extra_target_candidates, min(weight, len(extra_target_candidates)))
+    if area_attack_weight:
+        extra_target_uids = [x for x in area_attack_target_uids if x != target_uid]
+    else:
+        extra_target_pool = player_team | enemy_team if special.get("indiscriminate") else other_team
+        extra_target_candidates = [
+            x for x in extra_target_pool
+            if x not in (uid, target_uid) and not is_dead(CHARACTERS[x])
+        ]
+        extra_target_uids = random.sample(extra_target_candidates, min(weight, len(extra_target_candidates)))
     is_opponent = bool(target_uid and target_ch is not None and (target_uid in other_team or ch.get("weapon") == "혈겁마도-업(業)"))
     is_ally = bool(target_uid and target_uid in own_team and target_ch is not None)
     lines, touched = [], {uid}
@@ -5263,6 +5282,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         activate_dog_wolf_field(battle, uid, field_lines)
         lines.extend(field_lines)
         touched.update(battle.get("players", []) + battle.get("enemies", []))
+    if area_attack_weight:
+        selected_names = ", ".join(CHARACTERS[x]["name"] for x in area_attack_target_uids) or "없음"
+        lines.append(f"광역 난사: 가중치 {area_attack_weight} — {len(area_attack_target_uids)}명 선택 ({selected_names})")
     if taunt_redirected_from:
         lines.append(f"도발 발동: 공격 대상이 {CHARACTERS[taunt_redirected_from]['name']}에서 {target_ch['name']}으로 변경")
     if found.get("test_keyword") and ch.get("weapon") == "테스트::추상" and test_weapon_active:
@@ -5840,9 +5862,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         grant_burn(ch, target_ch, wax * 2, lines, "밀랍 날개")
                         ch["mentality"] = clamp_mentality(ch["mentality"] + 5)
                         lines.append(f"밀랍 날개: 화상 {wax * 2} 부여, 정신력 +5")
-                    if found["name"] == "Furioso-Replica" or "광역 난사" in found.get("notes", []):
-                        for extra_uid in other_team:
-                            if extra_uid == target_uid or is_dead(CHARACTERS[extra_uid]):
+                    if area_attack_weight:
+                        for extra_uid in extra_target_uids:
+                            if is_dead(CHARACTERS[extra_uid]):
                                 continue
                             extra_target = CHARACTERS[extra_uid]
                             apply_unopposed_hit(ch, extra_target, found, final_total, lines, "광역 난사")
@@ -5850,7 +5872,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     if special["base_name"] == "광란의 유열(流悅)":
                         add_keyword(ch, "출혈", 1)
                         lines.append("자신에게 출혈 1 부여")
-                        for bleed_uid in other_team:
+                        for bleed_uid in (area_attack_target_uids or other_team):
                             bleed_target = CHARACTERS[bleed_uid]
                             if not is_dead(bleed_target):
                                 add_keyword(bleed_target, "출혈", 2)
@@ -5861,7 +5883,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                             for reuse_index in range(3):
                                 add_keyword(ch, "출혈", 1)
                                 lines.append("재사용 효과: 자신에게 출혈 1 부여")
-                                for bleed_uid in other_team:
+                                for bleed_uid in (area_attack_target_uids or other_team):
                                     bleed_target = CHARACTERS[bleed_uid]
                                     if not is_dead(bleed_target):
                                         add_keyword(bleed_target, "출혈", 2)
@@ -5870,7 +5892,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                                 reuse_results, _, _ = roll_skill(found, ch["mentality"], ch["statuses"], artifact=ch.get("artifact"))
                                 reuse_power = sum(reuse_results) + weapon_attack_bonus(ch, found, lines) + 2
                                 lines.append(f"광란의 유열 재사용 {reuse_index + 1}/3: {' + '.join(map(str, reuse_results))} / 위력 {reuse_power}")
-                                for reuse_uid in other_team:
+                                for reuse_uid in (area_attack_target_uids or other_team):
                                     reuse_target = CHARACTERS[reuse_uid]
                                     if is_dead(reuse_target):
                                         continue
