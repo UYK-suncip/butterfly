@@ -6005,8 +6005,13 @@ def battle_team_health_text(team: list[str]) -> str:
             continue
         hp = max(0, int(ch.get("hp", 0)))
         max_hp = max(1, int(ch.get("max_hp", 100)))
+        mentality = int(ch.get("mentality", 0))
+        cost = int(ch.get("cost", 0))
         state = " (전투불능)" if is_dead(ch) else ""
-        entries.append(f"• {ch.get('name', uid)}: {hp}/{max_hp}{state}")
+        entries.append(
+            f"• {ch.get('name', uid)}: 체력 {hp}/{max_hp} · "
+            f"정신력 {mentality:+d} · 코스트 {cost}{state}"
+        )
     return "\n".join(entries) if entries else "참가자 없음"
 
 
