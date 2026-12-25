@@ -2221,6 +2221,32 @@
         }
       ],
       "desc": "제작불가"
+    },
+    {
+      "name": "작은 소망",
+      "tier": "4급",
+      "slot": "artifact",
+      "cost_modifier": 1,
+      "materials": [
+        {
+          "name": "유리 조각",
+          "amount": 3
+        },
+        {
+          "name": "뼈",
+          "amount": 3
+        },
+        {
+          "name": "마나석",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "소망",
+          "description": "턴 시작 시 40% 확률로 이번 턴 코스트 +1."
+        }
+      ]
     }
   ],
   "power_rules": {
