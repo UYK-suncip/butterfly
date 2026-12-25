@@ -1712,8 +1712,18 @@ def load_skills() -> dict:
         "저주폭주: 3코인/코인값 +9 [성질:타격] [자신의 체력 -5, 정신력 -5, 받는 피해량 +2] [저주] [8] {1급}",
     ]
     for curse_skill in curse_skills:
-        curse_name = curse_skill.split(":", 1)[0]
-        if not any(str(line).startswith(curse_name + ":") for line in lines):
+        try:
+            curse_name = parse_skill(curse_skill)["name"]
+        except ValueError:
+            continue
+        # 테스트::처럼 이름 자체에 콜론이 들어가는 스킬도 전체 이름으로 중복 여부를 확인합니다.
+        existing_names = set()
+        for existing_line in lines:
+            try:
+                existing_names.add(parse_skill(str(existing_line))["name"])
+            except ValueError:
+                continue
+        if curse_name not in existing_names:
             lines.append(curse_skill)
     for ego_name, ego_lines in EGO_SKILL_LINES.items():
         for ego_line in ego_lines:
