@@ -292,6 +292,16 @@
       "name": "주홍 실",
       "tier": null,
       "category": "재화"
+    },
+    {
+      "name": "시간 정수",
+      "tier": null,
+      "category": "재료"
+    },
+    {
+      "name": "붉게 얽힌 거미줄",
+      "tier": null,
+      "category": "재료"
     }
   ]
 }
