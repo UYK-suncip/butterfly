@@ -5549,6 +5549,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     lines.append("판돌리기 14~15: 코스트가 부족하여 추가 효과 발동 실패")
     total = sum(results)
     final_total = 0 if pandolligi_power_fixed_zero else total + int(special.get("flat_power", 0)) + weapon_bonus
+    if (skill_activates and clash_context is not None and not clash_won
+            and not no_clash_action and special["base_name"] == "이대도강(李代桃僵)"):
+        final_total *= 3
+        lines.append(f"이대도강: 합 패배 — 최종 위력 3배 ({final_total})")
     if progress_callback:
         dice_text = " + ".join(map(str, results)) if results else "주사위 없음"
         await progress_callback(
@@ -5616,10 +5620,29 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             if guarded or not skill_activates:
                 lines.append(f"{target_ch['name']} 피격 없음")
             else:
+                if special["base_name"] == "이대도강(李代桃僵)":
+                    max_hp = max(1, int(ch.get("max_hp", 100)))
+                    lost_hp = max(0, max_hp - int(ch.get("hp", 0)))
+                    lost_hp_bonus = (lost_hp * 100 // max_hp) // 2
+                    found["damage_bonus_percent"] = int(found.get("damage_bonus_percent", 0)) + lost_hp_bonus
+                    found["critical_damage_bonus_percent"] = int(found.get("critical_damage_bonus_percent", 0)) + 25
+                    if lost_hp_bonus:
+                        lines.append(f"이대도강: 잃은 체력 비례 피해량 +{lost_hp_bonus}%")
                 damage = calculate_attack_damage(
                     final_total, ch, target_ch, found, lines, "공격",
                     unopposed=(no_clash_action or bool(found.get("no_clash", False))),
                 )
+                if (clash_context is not None
+                        and clash_context.get("opponent_skill_name") == "이대도강(李代桃僵)"
+                        and not no_clash_action):
+                    breath = max(0, int(target_ch.setdefault("statuses", {}).get("호흡", 0)))
+                    reduction_percent = min(60, 30 + breath)
+                    before_reduction = damage
+                    damage = max(0, int(damage * (100 - reduction_percent) / 100))
+                    lines.append(
+                        f"이대도강: 합을 친 스킬의 피해량 -{reduction_percent}% "
+                        f"(호흡 {breath}, {before_reduction} → {damage})"
+                    )
                 actual = apply_damage(target_ch, damage)
                 if not is_dead(target_ch):
                     trigger_rupture_on_hit(target_ch, lines, "공격")
@@ -6304,6 +6327,7 @@ async def progress_turn(interaction: discord.Interaction):
                         await update_progress()
                     contexts[p_uid] = {
                         "rounds": clash_rounds, "won": p_won, "opponent_uid": e_uid,
+                        "opponent_skill_name": e_action.get("skill"),
                     }
                     contexts[e_uid] = {
                         "rounds": [{
@@ -6314,10 +6338,17 @@ async def progress_turn(interaction: discord.Interaction):
                             "tiebreak": {"attack": "defend", "defend": "attack"}.get(rd.get("tiebreak")),
                         } for rd in clash_rounds],
                         "won": not p_won, "opponent_uid": p_uid,
+                        "opponent_skill_name": p_action.get("skill"),
                     }
                 else:
-                    contexts[p_uid] = {"rounds": [], "won": True, "no_clash": True, "opponent_uid": e_uid}
-                    contexts[e_uid] = {"rounds": [], "won": True, "no_clash": True, "opponent_uid": p_uid}
+                    contexts[p_uid] = {
+                        "rounds": [], "won": True, "no_clash": True, "opponent_uid": e_uid,
+                        "opponent_skill_name": e_action.get("skill"),
+                    }
+                    contexts[e_uid] = {
+                        "rounds": [], "won": True, "no_clash": True, "opponent_uid": p_uid,
+                        "opponent_skill_name": p_action.get("skill"),
+                    }
                 clash_holder["contexts"] = contexts
                 clash_holder["resolved"] = True
             clash_context = clash_holder["contexts"].get(uid, {"rounds": [], "won": True})
