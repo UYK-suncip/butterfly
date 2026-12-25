@@ -4391,7 +4391,7 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         lines.append("어둠의 초롱 [초롱]: 상대 실명 및 자신에게 도발 부여 (15%)")
     weapon_enabled = weapon_effects_enabled(attacker)
     weapon = attacker.get("weapon")
-    if weapon_enabled and weapon == "인튀티오스(intuítĭos)":
+    if weapon_enabled and weapon == "인튀티오스(intuítĭos)" and not is_dead(defender):
         rupture_gain = max(0, int(coin_count) // 2)
         if rupture_gain:
             add_keyword(defender, "파열", rupture_gain, lines=lines)
