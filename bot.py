@@ -4102,8 +4102,7 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     modifier = 0
     if is_attacker and ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
         modifier += 1
-    if is_attacker:
-        modifier += 2 * int(statuses.get("예지안", 0))
+    modifier += 2 * int(statuses.get("예지안", 0))
     modifier += 2 * int(statuses.get("용의 기운", 0))
     if ch.get("artifact") == "혈서" and int(ch.get("hp", 0)) < int(ch.get("max_hp", 100)) * 0.5:
         modifier += 1
@@ -5160,9 +5159,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if skill_activates and found.get("coins", 0) > 0 and target_uid in other_team and ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch) and not has_named_gear(ch, "렌케츠엔"):
         before_hp = int(ch.get("hp", 0))
         if before_hp > 0:
-            ch["hp"] = 0
-            lines.append(f"천살: 공격 후 자신의 체력 {before_hp} 전부 소모")
-            lines.extend(trigger_ring_on_ally_death(ch))
+            actual_cost = apply_damage(ch, before_hp)
+            lines.append(f"천살: 공격 후 자신의 체력 -{actual_cost} (현재 {ch['hp']})")
+            if actual_cost == 0 and int(ch.get("hp", 0)) > 0:
+                lines.append("인연 발동: 천살의 사망 대가를 아군에게 전가")
     if lines:
         embed.add_field(name="처리 결과", value=clip("\n".join(lines)), inline=False)
     if found["keyword_defs"]:
