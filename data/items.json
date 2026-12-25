@@ -40,6 +40,12 @@
       "desc": "어느 가능성 제작에 사용되는 재료 아이템.",
       "type": "crafting_material",
       "crafting_material": true
+    },
+    {
+      "name": "렌케츠엔",
+      "type": "special",
+      "special_acquisition": true,
+      "desc": "[제어] 천살성도-아라야시키의 천살을 제거한다."
     }
   ]
 }
