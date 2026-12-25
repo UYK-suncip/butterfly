@@ -5972,12 +5972,22 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if target_ch:
         embed.add_field(name="지정 대상", value=target_ch["name"], inline=True)
     if skill_activates and found.get("coins", 0) > 0 and target_uid in other_team and ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch) and not has_named_gear(ch, "렌케츠엔"):
-        before_hp = int(ch.get("hp", 0))
-        if before_hp > 0:
-            actual_cost = apply_damage(ch, before_hp)
-            lines.append(f"천살: 공격 후 자신의 체력 -{actual_cost} (현재 {ch['hp']})")
-            if actual_cost == 0 and int(ch.get("hp", 0)) > 0:
-                lines.append("인연 발동: 천살의 사망 대가를 아군에게 전가")
+        _, wielder_uid, own_team, _ = fate_team(ch)
+        allies = [
+            (ally_uid, CHARACTERS[ally_uid])
+            for ally_uid in own_team
+            if ally_uid != wielder_uid and ally_uid in CHARACTERS and not is_dead(CHARACTERS[ally_uid])
+        ]
+        if allies:
+            for ally_uid, ally in allies:
+                if is_dead(ally):
+                    continue
+                before_hp = int(ally.get("hp", 0))
+                actual_cost = apply_damage(ally, before_hp)
+                touched.add(ally_uid)
+                lines.append(f"천살: 아군 {ally['name']} 체력 -{actual_cost} (현재 {ally['hp']})")
+        else:
+            lines.append("천살: 피해를 받을 아군이 없어 발동 대상 없음")
     if lines:
         embed.add_field(name="처리 결과", value=clip("\n".join(lines)), inline=False)
     if found["keyword_defs"]:
