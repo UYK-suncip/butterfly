@@ -572,6 +572,18 @@ def parse_skill(text: str) -> dict:
             who = gm.group(2) or "상대"
             effects.append({"chance": float(gm.group(1)), "target": "본인" if who in ("본인", "자신") else "상대", "keyword": gm.group(3).strip()})
             continue
+        # 확률 표기 없이 [상대에게 검흔 부여] 또는 [상대에게 검흔 2 부여]로 적힌 효과도 인식합니다.
+        target_grant_amount_match = re.match(r"^(?:상대에게|적에게)\s*(.+?)\s+(\d+)\s*부여$", tok)
+        target_grant_match = re.match(r"^(?:상대에게|적에게)\s*(.+?)\s*부여$", tok)
+        if target_grant_amount_match or target_grant_match:
+            match = target_grant_amount_match or target_grant_match
+            effects.append({
+                "chance": 100.0,
+                "target": "상대",
+                "keyword": match.group(1).strip(),
+                "amount": int(match.group(2)) if target_grant_amount_match else 1,
+            })
+            continue
         self_grant_match = re.match(r"^(?:자신에게|본인에게)\s*(.+?)\s*(\d+)\s*부여$", tok)
         if self_grant_match:
             effects.append({
