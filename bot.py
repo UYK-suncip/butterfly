@@ -398,11 +398,20 @@ def weapon_effects_enabled(ch: dict) -> bool:
     return int(ch.setdefault("statuses", {}).get("방전", 0)) <= 0
 
 
+def ego_is_active(ch: dict) -> bool:
+    state = ch.get("ego_state", {})
+    return bool(state.get("permanent")) or int(state.get("turns", 0)) > 0
+
+
 TENSHOUSEI_SKILL_SET = ["삼연", "삼연-잔", "절명", "공간참"]
 
 
 def available_character_skills(ch: dict) -> list[str]:
-    """천살성도-아라야시키의 천생연분이 활성화되면 보유 스킬 4칸을 전용기로 대체합니다."""
+    """E.G.O 활성 시 전용 스킬, 천생연분 활성 시 전용 스킬 4종을 표시합니다."""
+    if ego_is_active(ch):
+        names = ego_skill_names(ch)
+        if names:
+            return names
     if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
         catalog = load_skills()
         if all(name in catalog for name in TENSHOUSEI_SKILL_SET):
@@ -869,6 +878,80 @@ def adjust_weapon_durability(ch: dict, delta: int, lines: Optional[list[str]] = 
     return changed
 
 
+def find_battle_for_character(ch: dict) -> tuple[Optional[str], Optional[dict]]:
+    for battle_key, battle in ACTIVE_BATTLES.items():
+        if any(CHARACTERS.get(uid) is ch for uid in battle.get("players", []) + battle.get("enemies", [])):
+            return battle_key, battle
+    return None, None
+
+
+def activate_burning_field(battle: dict, uid: str) -> None:
+    field = battle.setdefault("field_effects", {}).setdefault(
+        "작열 지대", {"burn_total": 0, "tiers": 0, "applied_tiers": 0, "owners": []}
+    )
+    if uid not in field["owners"]:
+        field["owners"].append(uid)
+
+
+def record_field_burn(ch: dict, amount: int) -> None:
+    if amount <= 0:
+        return
+    _, battle = find_battle_for_character(ch)
+    if battle:
+        field = battle.get("field_effects", {}).get("작열 지대")
+        if field:
+            field["burn_total"] = max(0, int(field.get("burn_total", 0))) + int(amount)
+
+
+def field_damage_bonus(attacker: dict) -> int:
+    _, battle = find_battle_for_character(attacker)
+    if not battle:
+        return 0
+    return max(0, int(battle.get("field_effects", {}).get("작열 지대", {}).get("tiers", 0)))
+
+
+def process_field_effects(battle: dict) -> tuple[list[str], set[str]]:
+    field = battle.get("field_effects", {}).get("작열 지대")
+    if not field:
+        return [], set()
+    total = max(0, int(field.get("burn_total", 0)))
+    tiers = total // 30
+    previous = max(0, int(field.get("applied_tiers", 0)))
+    field["tiers"] = tiers
+    gained = max(0, tiers - previous)
+    if not gained:
+        return [f"작열 지대: 누적 화상 발동량 {total}/30 — 피해량 증가 +{tiers}%"], set()
+    touched = set()
+    lines = [f"작열 지대: 누적 화상 발동량 {total} → 단계 {tiers} (+{gained})"]
+    for uid in battle.get("players", []) + battle.get("enemies", []):
+        ch = CHARACTERS.get(uid)
+        if not ch or is_dead(ch):
+            continue
+        before = int(ch.get("mentality", 0))
+        ch["mentality"] = clamp_mentality(before + gained)
+        restored = int(ch["mentality"]) - before
+        if restored:
+            lines.append(f"{ch['name']}: 작열 지대 정신력 +{restored}")
+        touched.add(uid)
+    field["applied_tiers"] = tiers
+    lines.append(f"작열 지대: 전장 전체 피해량 +{tiers}%")
+    return lines, touched
+
+
+def deactivate_wax_ego(ch: dict, lines: Optional[list[str]] = None) -> bool:
+    if ch.get("ego_state", {}).get("name") != "밀랍날개":
+        return False
+    previous = ch.setdefault("weapon_state", {}).pop("wax_ego_previous_equipment", None)
+    ch.pop("ego_state", None)
+    ch.pop("ego_awakened_name", None)
+    if previous:
+        for slot in ("weapon", "armor", "artifact"):
+            ch[slot] = previous.get(slot)
+    if lines is not None:
+        lines.append("추락: 정신력 0 미만 — 개화 E.G.O 밀랍날개 해제")
+    return True
+
+
 def apply_damage(ch: dict, amount: int, can_stagger: bool = True) -> int:
     """피해 적용. 화상 외 피해가 흐트러짐선을 넘으면 행동 불가를 발생시킵니다."""
     current_hp = max(0, int(ch.get("hp", 0)))
@@ -919,6 +1002,8 @@ def apply_mental_damage(ch: dict, amount: int, lines: list[str], source: str) ->
         return 0
     ch["mentality"] = clamp_mentality(before - requested)
     actual = before - ch["mentality"]
+    if ch.get("artifact") == "e.g.o::밀랍날개 - 추락" and int(ch.get("mentality", 0)) < 0:
+        deactivate_wax_ego(ch, lines)
     if actual > 0 and ch.get("armor") == "리우 제식 도복":
         ch.setdefault("weapon_state", {})["mental_decreased_this_turn"] = True
     return actual
@@ -950,6 +1035,7 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     )
     outgoing = sum(int(effect.get("amount", 0)) for effect in attacker.setdefault("turn_defenses", []) if effect.get("kind") == "outgoing_power_reduction")
     reduction += int(defender.setdefault("statuses", {}).get("금강", 0))
+    reduction += int(defender.setdefault("statuses", {}).get("보호", 0))
     reduction += int(defender.setdefault("statuses", {}).get("獨", 0)) // 4
     armor_entry = equipped_armor_entry(defender)
     reduction += int(armor_entry.get("incoming_power_reduction", 0))
@@ -1014,6 +1100,10 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
     if damage > 0 and bonus_percent:
         damage = max(0, int(damage * (1 + bonus_percent / 100)))
         lines.append(f"{label}: 피해량 {bonus_percent:+d}%")
+    field_bonus = field_damage_bonus(attacker)
+    if damage > 0 and field_bonus:
+        damage = max(0, int(damage * (1 + field_bonus / 100)))
+        lines.append(f"작열 지대: 전장 공통 피해량 +{field_bonus}%")
     damage_multiplier = float(skill.get("damage_multiplier", 1.0))
     if damage > 0 and damage_multiplier != 1.0:
         damage = max(0, int(damage * damage_multiplier))
@@ -1123,9 +1213,14 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             statuses.pop(keyword, None)
             continue
         if keyword == "화상":
+            record_field_burn(ch, stacks)
             damage = max(0, stacks - burn_reduction)
+            sadness = max(0, int(statuses.get("불확실한 슬픔의 감정", 0)))
+            if damage and sadness:
+                damage = int(damage * (1 + sadness / 100))
             actual = apply_damage(ch, damage, can_stagger=False)
-            lines.append(f"화상 {stacks}스택: 체력 -{actual}")
+            lines.append(f"화상 {stacks}스택: 체력 -{actual}" +
+                         (f" (불확실한 슬픔의 감정 +{sadness}%)" if sadness else ""))
         elif keyword == "공포":
             actual = apply_mental_damage(ch, 3 * stacks, lines, f"공포 {stacks}스택")
             lines.append(f"공포 {stacks}스택: 정신력 -{actual}")
@@ -1161,6 +1256,16 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             cost = stacks * 3
             actual = apply_mental_damage(ch, cost, lines, f"밀랍 날개 {stacks}스택")
             lines.append(f"밀랍 날개 {stacks}스택: 정신력 -{actual}")
+        elif keyword == "격정의 마음":
+            healed = apply_healing(ch, stacks)
+            lines.append(f"격정의 마음 {stacks}: 턴 종료 체력 +{healed}")
+        elif keyword == "보호":
+            remaining = max(0, stacks - 1)
+            if remaining:
+                statuses["보호"] = remaining
+            else:
+                statuses.pop("보호", None)
+            lines.append(f"보호: {stacks} → {remaining} (턴 종료 감소)")
         elif keyword == "호흡":
             remaining = max(0, stacks - 1)
             if remaining:
@@ -1169,6 +1274,8 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
                 statuses.pop("호흡", None)
             lines.append(f"호흡: {stacks} → {remaining} (턴 종료 감소)")
 
+    if ch.get("artifact") == "e.g.o::밀랍날개 - 추락" and int(ch.get("mentality", 0)) < 0:
+        deactivate_wax_ego(ch, lines)
     if ch.get("weapon") == "혈겁마도-업(業)" and weapon_effects_enabled(ch):
         if int(ch.get("hp", 0)) <= int(ch.get("max_hp", 100)) * 0.40:
             actual = apply_damage(ch, 2)
@@ -1229,6 +1336,28 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     weapon_state = ch.setdefault("weapon_state", {})
     weapon_state["mental_at_turn_start"] = int(ch.get("mentality", 0))
     weapon_state["mental_decreased_this_turn"] = False
+    if ch.get("artifact") in ("이카루스", "e.g.o::밀랍날개 - 추락"):
+        _, active_battle = find_battle_for_character(ch)
+        if active_battle:
+            uid = next((member_uid for member_uid in active_battle.get("players", []) + active_battle.get("enemies", [])
+                        if CHARACTERS.get(member_uid) is ch), None)
+            if uid:
+                activate_burning_field(active_battle, uid)
+    if ch.get("artifact") == "이카루스" and int(ch.get("mentality", 0)) >= 20 and not ego_is_active(ch):
+        weapon_state["wax_ego_previous_equipment"] = {
+            "weapon": ch.get("weapon"), "armor": ch.get("armor"), "artifact": ch.get("artifact")
+        }
+        ch["weapon"] = "e.g.o::밀랍날개 - 이글거리는 검"
+        ch["armor"] = "e.g.o::밀랍날개 - 깃털방패"
+        ch["artifact"] = "e.g.o::밀랍날개 - 추락"
+        ch["ego_state"] = {"name": "밀랍날개", "permanent": True, "clash_bonus": 0, "mental_drain": 0}
+        ch["ego_awakened_name"] = "밀랍날개"
+        _, active_battle = find_battle_for_character(ch)
+        if active_battle:
+            uid = next(member_uid for member_uid in active_battle.get("players", []) + active_battle.get("enemies", [])
+                       if CHARACTERS.get(member_uid) is ch)
+            activate_burning_field(active_battle, uid)
+        lines.append("이카루스 [밀랍날개]: 정신력 20 이상 — E.G.O 개화, 전용 장비 장착")
     if ch.get("artifact") == "따뜻한 바다 사진":
         before = int(ch.get("mentality", 0))
         ch["mentality"] = clamp_mentality(before + 2)
@@ -1276,7 +1405,7 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         gained_bait = add_keyword(ch, "미끼")
         lines.append(f"미끼 초롱 [낚시]: 미끼 {gained_bait} 획득")
     ego_state = ch.get("ego_state", {})
-    if int(ego_state.get("turns", 0)) > 0:
+    if ego_is_active(ch) and int(ego_state.get("turns", 0)) > 0:
         drain = int(ego_state.get("mental_drain", 0))
         before = int(ch.get("mentality", 0))
         actual_drain = apply_mental_damage(ch, drain, lines, "E.G.O 유지")
@@ -1334,6 +1463,8 @@ def apply_turn_start_effects(uid: str) -> list[str]:
             lines.append(f"카두세우스 [지령]: {selected}")
     else:
         weapon_state.pop("directive_marked_skill", None)
+    if ch.get("artifact") == "e.g.o::밀랍날개 - 추락" and int(ch.get("mentality", 0)) < 0:
+        deactivate_wax_ego(ch, lines)
     wax = int(statuses.get("밀랍 날개", 0))
     if wax > 0 and int(ch.get("mentality", 0)) < 0:
         gain = wax * 3
@@ -1398,6 +1529,15 @@ def load_enemy_presets() -> dict:
 
 
 EGO_SKILL_LINES = {
+    "밀랍날개": [
+        "서글픈 노을: 2코인/코인값 +5 [성질:베기] [5]",
+        "깃털 방패: 2코인/코인값 +5 [성질:베기] [5]",
+        "이글거리는 검: 3코인/코인값 +4 [성질:베기] [파괴불가코인] [5]",
+        "맹렬한 돌진: 1코인/코인값 +7 [성질:타격] [5]",
+        "타오르는 일격: 1코인/코인값 +30 [성질:베기] [파괴불가코인] [5]",
+        "작열하는 열망: 2코인/코인값 +16 [성질:베기] [파괴불가코인] [5]",
+        "활공: 비공격스킬 [자신의 정신력을 최대 20 소모하여 체력 회복] [0]",
+    ],
     "만년빙괴": [
         "서리쇄도: 4코인 / 코인값 +4 [성질:마법/빙결] [상대에게 서리 2 부여] [5]",
         "만년설: 3코인 / 코인값 +6 [성질:마법/빙결] [5]",
@@ -1425,6 +1565,17 @@ EGO_CORROSION_LINES = {
 }
 
 
+def ego_skill_lines_for(ch: dict) -> list[str]:
+    lines = list(EGO_SKILL_LINES.get(ch.get("ego_state", {}).get("name"), []))
+    if ch.get("artifact") != "e.g.o::밀랍날개 - 추락":
+        lines = [line for line in lines if parse_skill(line)["name"] != "활공"]
+    return lines
+
+
+def ego_skill_names(ch: dict) -> list[str]:
+    return [parse_skill(line)["name"] for line in ego_skill_lines_for(ch)]
+
+
 def load_skills() -> dict:
     """skills.json -> {스킬 이름: 파싱된 스킬}. 호출할 때마다 읽으므로 봇을 끄지 않고 수정 가능."""
     if not SKILL_FILE.exists():
@@ -1447,8 +1598,11 @@ def load_skills() -> dict:
         curse_name = curse_skill.split(":", 1)[0]
         if not any(str(line).startswith(curse_name + ":") for line in lines):
             lines.append(curse_skill)
-    for ego_lines in EGO_SKILL_LINES.values():
-        lines.extend(ego_lines)
+    for ego_name, ego_lines in EGO_SKILL_LINES.items():
+        for ego_line in ego_lines:
+            if ego_name == "밀랍날개" and parse_skill(ego_line)["name"] == "타오르는 일격":
+                continue
+            lines.append(ego_line)
     lines.extend(EGO_CORROSION_LINES.values())
 
     skills = {}
@@ -3509,6 +3663,7 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
         },
         "queues": {uid: [] for uid in players + enemies},
         "round": 1,
+        "field_effects": {},
     }
     for team in (players, enemies):
         dead_count = sum(1 for ally_uid in team if is_dead(CHARACTERS[ally_uid]))
@@ -3661,7 +3816,20 @@ def apply_mirror_passive(owner: dict, other: dict, lines: list[str], owner_label
     return True
 
 
-def apply_received_hit_passive(defender: dict, lines: list[str], label: str) -> None:
+def apply_received_hit_passive(defender: dict, lines: list[str], label: str,
+                               attacker: Optional[dict] = None) -> None:
+    passion = max(0, int(defender.setdefault("statuses", {}).get("격정의 마음", 0)))
+    if passion:
+        remaining = max(0, passion - 5)
+        if remaining:
+            defender["statuses"]["격정의 마음"] = remaining
+        else:
+            defender["statuses"].pop("격정의 마음", None)
+        lines.append(f"격정의 마음: 피격, {passion} → {remaining}")
+    if (attacker is not None and defender.get("armor") == "e.g.o::밀랍날개 - 깃털방패"
+            and not is_dead(attacker)):
+        add_keyword(attacker, "화상", 2)
+        lines.append(f"깃털방패 [껍질]: {attacker['name']}에게 화상 2 부여")
     if defender.get("weapon") == "금강초롱" and weapon_effects_enabled(defender):
         state = defender.setdefault("weapon_state", {})
         state["금강초롱 이번턴 피격"] = int(state.get("금강초롱 이번턴 피격", 0)) + 1
@@ -3697,6 +3865,52 @@ def apply_fate_sword_self_effects(attacker: dict, skill: dict, lines: list[str])
         lines.append("극공간참-절연: 극 제거")
 
 
+def trigger_burn_once(attacker: dict, defender: dict, lines: list[str], label: str) -> int:
+    burn = max(0, int(defender.setdefault("statuses", {}).get("화상", 0)))
+    if burn <= 0 or is_dead(defender):
+        return 0
+    record_field_burn(defender, burn)
+    sadness = max(0, int(defender.setdefault("statuses", {}).get("불확실한 슬픔의 감정", 0)))
+    damage = int(burn * (1 + sadness / 100))
+    actual = apply_damage(defender, damage, can_stagger=False)
+    passion = max(0, int(attacker.setdefault("statuses", {}).get("격정의 마음", 0)))
+    mental_gain = burn // 5 if passion else 0
+    if mental_gain:
+        before = int(attacker.get("mentality", 0))
+        attacker["mentality"] = clamp_mentality(before + mental_gain)
+        mental_gain = int(attacker["mentality"]) - before
+    lines.append(f"{label}: 화상 1회 발동 — {defender['name']} 피해 {actual}" +
+                 (f", 격정의 마음 정신력 +{mental_gain}" if mental_gain else ""))
+    return actual
+
+
+def apply_wax_skill_hit_effects(attacker: dict, defender: dict, skill: dict,
+                                coin_count: int, lines: list[str], label: str) -> None:
+    name = skill.get("base_name", skill.get("name", ""))
+    if name == "이글거리는 검" and not skill.get("_unbreakable_coin_destroyed"):
+        add_keyword(defender, "화상", 10)
+        add_keyword(defender, "불확실한 슬픔의 감정", 3)
+        lines.append(f"{label} 이글거리는 검: 화상 10, 불확실한 슬픔의 감정 3")
+    elif name == "맹렬한 돌진":
+        burn = max(0, int(coin_count)) * 4
+        emotion = max(0, int(coin_count)) * 2
+        add_keyword(defender, "화상", burn)
+        add_keyword(defender, "불확실한 슬픔의 감정", emotion)
+        lines.append(f"{label} 맹렬한 돌진: 화상 {burn}, 불확실한 슬픔의 감정 {emotion}")
+    elif name == "타오르는 일격" and not skill.get("_unbreakable_coin_destroyed"):
+        passion = max(0, int(attacker.setdefault("statuses", {}).get("격정의 마음", 0)))
+        burn = 5 + passion // 2
+        add_keyword(defender, "화상", burn)
+        lines.append(f"{label} 타오르는 일격: 화상 {burn}")
+        for _ in range(2):
+            trigger_burn_once(attacker, defender, lines, "타오르는 일격")
+    elif name == "작열하는 열망" and not skill.get("_unbreakable_coin_destroyed"):
+        add_keyword(defender, "화상", 10)
+        lines.append(f"{label} 작열하는 열망: 화상 10")
+        for _ in range(3):
+            trigger_burn_once(attacker, defender, lines, "작열하는 열망")
+
+
 def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
                         lines: list[str], label: str) -> int:
     """합 없이 처리되는 추가 대상/지원 공격의 단일 타격을 적용합니다."""
@@ -3708,8 +3922,9 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
         add_keyword(attacker, "천살성도", 10, cap=50)
         lines.append("검흔 발동: 천살성도 +10")
     actual = apply_damage(defender, damage)
-    apply_received_hit_passive(defender, lines, label)
+    apply_received_hit_passive(defender, lines, label, attacker)
     apply_fate_sword_target_effects(attacker, defender, skill, lines, label)
+    apply_wax_skill_hit_effects(attacker, defender, skill, int(skill.get("coins", 1)), lines, label)
     if attacker.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(attacker):
         add_keyword(defender, "화상", 2)
         add_keyword(defender, "출혈", 2)
@@ -3993,6 +4208,9 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
                 )
     if ch.get("armor") == "도깨비팔":
         bonus += int(ch.setdefault("weapon_state", {}).get("turn_power_bonus", 1))
+    if weapon == "모르겐포이어[섬광]" and chance_hit(30):
+        bonus += 4
+        lines.append("모르겐포이어[섬광]: 최종 위력 +4 (30%)")
     if weapon == "라미에르[황혼]":
         bonus += 4
     if weapon == "벤티쿠네오스" and chance_hit(30):
@@ -4048,6 +4266,22 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         return
     weapon = attacker.get("weapon")
     statuses = defender.setdefault("statuses", {})
+    if weapon == "e.g.o::밀랍날개 - 이글거리는 검":
+        add_keyword(defender, "화상", 2)
+        before = int(attacker.get("mentality", 0))
+        attacker["mentality"] = clamp_mentality(before + 5)
+        lines.append(f"이글거리는 검 [격정]: 대상 화상 2, 정신력 +{attacker['mentality'] - before}")
+    passion = max(0, int(attacker.setdefault("statuses", {}).get("격정의 마음", 0)))
+    if passion:
+        trigger_burn_once(attacker, defender, lines, "격정의 마음")
+    if weapon == "e.g.o::밀랍날개 - 이글거리는 검":
+        add_keyword(defender, "화상", 2)
+        before = int(attacker.get("mentality", 0))
+        attacker["mentality"] = clamp_mentality(before + 5)
+        lines.append(f"이글거리는 검 [격정]: 대상 화상 2, 정신력 +{attacker['mentality'] - before}")
+    passion = max(0, int(attacker.setdefault("statuses", {}).get("격정의 마음", 0)))
+    if passion:
+        trigger_burn_once(attacker, defender, lines, "격정의 마음")
     if weapon == "창포검":
         gained = add_keyword(attacker, "호흡", 1)
         lines.append(f"창포검: 적중, 호흡 +{gained}")
@@ -4157,6 +4391,20 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     skill["base_name"] = name
     special = {"base_name": name, "flat_power": 0, "linked_uid": None,
                "heal_burn": False, "remove_sun": False, "mental_gain": 0}
+    if name == "타오르는 일격" and ego_is_active(ch) and ch.get("ego_state", {}).get("name") == "밀랍날개":
+        ego_line = next(line for line in EGO_SKILL_LINES["밀랍날개"] if parse_skill(line)["name"] == "타오르는 일격")
+        skill = parse_skill(ego_line)
+        skill["base_name"] = name
+        special["wax_mental_to_passion"] = 5
+    if name == "작열하는 열망":
+        special["wax_mental_to_passion"] = 10
+        special["wax_passion_spend"] = 20
+    if name in ("타오르는 일격", "작열하는 열망"):
+        mentality = int(ch.get("mentality", 0))
+        skill["damage_bonus_percent"] = 100 if mentality >= 25 else 50 if mentality >= 15 else 0
+        skill["unbreakable_coin"] = True
+    if name == "서글픈 노을" and int(ch.get("mentality", 0)) >= 25:
+        skill["clash_modifier_bonus"] = int(skill.get("clash_modifier_bonus", 0)) + 1
     if name == "삼연-잔":
         stacks = max(0, int(ch.setdefault("statuses", {}).get("천살성도", 0)))
         extra_coins = stacks // 10
@@ -4384,7 +4632,7 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     if base_name in {parse_skill(line)["name"] for line in EGO_CORROSION_LINES.values()}:
         modifier += 50
     ego_state = ch.get("ego_state", {})
-    if int(ego_state.get("turns", 0)) > 0:
+    if ego_is_active(ch):
         modifier += int(ego_state.get("clash_bonus", 0))
     if ch.get("weapon") == "진리의 마법 지팡이 (a.k.a 화력)" and "마법" in skill.get("props", []):
         modifier += 2
@@ -4460,6 +4708,21 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
         self_kw("낭랑검법")
     if name == "만검귀종" and special.get("variant") == "유운잔영검":
         self_kw("결심응진")
+    if name == "서글픈 노을":
+        before = int(ch.get("mentality", 0))
+        ch["mentality"] = clamp_mentality(before + 10)
+        lines.append(f"서글픈 노을: 정신력 +{ch['mentality'] - before}")
+        target_kw("화상", 8)
+    if name == "깃털 방패":
+        protection = 2 + (2 if target_ch is not None and int(target_ch.setdefault("statuses", {}).get("화상", 0)) > 0 else 0)
+        self_kw("보호", protection)
+        target_kw("화상", 6)
+    if name == "활공":
+        spent = min(20, max(0, int(ch.get("mentality", 0))))
+        if spent:
+            actual = apply_mental_damage(ch, spent, lines, "활공")
+            healed = apply_healing(ch, actual)
+            lines.append(f"활공: 정신력 -{actual}, 체력 +{healed}")
     if name == "광격":
         self_kw("마비")
     if name == "착영휘도":
@@ -4915,6 +5178,27 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if special["base_name"] == "테스트:오버클럭":
         ch.setdefault("weapon_state", {})["test_overload_next_turn"] = True
     skill_activates = (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
+    if skill_activates and special.get("wax_mental_to_passion"):
+        mental_cost = min(int(special["wax_mental_to_passion"]), max(0, int(ch.get("mentality", 0))))
+        if mental_cost:
+            actual_cost = apply_mental_damage(ch, mental_cost, lines, special["base_name"])
+            gained_passion = add_keyword(ch, "격정의 마음", actual_cost)
+            lines.append(f"{special['base_name']}: 정신력 -{actual_cost}, 격정의 마음 +{gained_passion}")
+        if special.get("wax_passion_spend"):
+            current_passion = max(0, int(ch.setdefault("statuses", {}).get("격정의 마음", 0)))
+            spent_passion = min(int(special["wax_passion_spend"]), current_passion)
+            if spent_passion:
+                remaining_passion = current_passion - spent_passion
+                if remaining_passion:
+                    ch["statuses"]["격정의 마음"] = remaining_passion
+                else:
+                    ch["statuses"].pop("격정의 마음", None)
+                special["flat_power"] += spent_passion // 4
+                lines.append(f"작열하는 열망: 격정의 마음 {spent_passion} 소모, 최종 위력 +{spent_passion // 4}")
+    if (clash_context is not None and not clash_won and not no_clash_action
+            and ch.get("artifact") == "e.g.o::밀랍날개 - 추락" and ego_is_active(ch)):
+        mental_loss = apply_mental_damage(ch, 5, lines, "추락")
+        lines.append(f"추락: 합 패배, 정신력 -{mental_loss}")
     if skill_activates and clash_won and not 골단 and not no_clash_action and special["base_name"] == "육참":
         gained_breath = add_keyword(ch, "호흡", 10)
         lines.append(f"육참 합 승리: 호흡 +{gained_breath}")
@@ -5043,6 +5327,20 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             results, rate, omitted = roll_skill(found, ch["mentality"], ch["statuses"], artifact=ch.get("artifact"))
     else:
         rate, results, omitted = max(0, min(100, 50 + ch["mentality"])), [], 0
+    if skill_activates and special["base_name"] == "맹렬한 돌진" and results and len(results) < 2:
+        maximum_rolls, _, _ = roll_skill(
+            {**found, "always_max": True}, ch["mentality"], ch["statuses"], artifact=ch.get("artifact")
+        )
+        if results[0] == (maximum_rolls[0] if maximum_rolls else -1):
+            extra_coin_skill = copy.deepcopy(found)
+            extra_coin_skill["coins"] = 1
+            extra_rolls, _, extra_omitted = roll_skill(
+                extra_coin_skill, ch["mentality"], ch["statuses"], artifact=ch.get("artifact")
+            )
+            results.extend(extra_rolls[:1])
+            omitted += extra_omitted
+            found["coins"] = 2
+            lines.append(f"맹렬한 돌진: 앞면 적중 — 코인 수 +1 ({' + '.join(map(str, extra_rolls[:1]))})")
     if omitted:
         lines.append(f"상태 효과로 위력 코인 {omitted}개 누락")
     if skill_activates and ch.get("weapon") == "어느 가능성" and results and chance_hit(30):
@@ -5170,8 +5468,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     unopposed=(no_clash_action or bool(found.get("no_clash", False))),
                 )
                 actual = apply_damage(target_ch, damage)
-                apply_received_hit_passive(target_ch, lines, "공격")
+                apply_received_hit_passive(target_ch, lines, "공격", ch)
                 apply_fate_sword_target_effects(ch, target_ch, found, lines, "공격")
+                apply_wax_skill_hit_effects(ch, target_ch, found, int(found.get("coins", 1)), lines, "공격")
                 if not is_dead(target_ch):
                     counter_damage = sum(int(e.get("amount", 0)) for e in target_ch.setdefault("turn_defenses", [])
                                           if e.get("kind") == "counter_damage")
@@ -5954,6 +6253,9 @@ async def progress_turn(interaction: discord.Interaction):
             if effects:
                 touched.add(participant_uid)
                 boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: " + " / ".join(effects))
+        field_lines, field_touched = process_field_effects(battle)
+        touched.update(field_touched)
+        boundary_lines.extend(field_lines)
         if battle_outcome(battle) is not None:
             battle_ended = True
 
@@ -6082,6 +6384,8 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
         cost -= 2
     if weapon == "벤티쿠네오스" and name in WEDGE_SPEAR_SKILLS:
         cost -= 2
+    if weapon == "모르겐포이어[섬광]" and "새벽" in name and "검술" in name:
+        cost -= 2
     if name in SWORDSMANSHIP_SKILLS and int(ch.setdefault("statuses", {}).get("결심응진", 0)) > 0:
         cost -= 2
     if name == "식검사적세":
@@ -6098,6 +6402,11 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
         cost += 2
     if ch.get("artifact") == "따뜻한 바다 사진":
         cost -= 1
+    if ego_is_active(ch) and ch.get("ego_state", {}).get("name") == "밀랍날개":
+        ego_line = next((line for line in EGO_SKILL_LINES["밀랍날개"]
+                         if parse_skill(line)["name"] == name), None)
+        if ego_line:
+            cost = parse_skill(ego_line)["cost"]
     if weapon_effects_enabled(ch) and weapon == "심검(心劍)":
         cost = max(1, cost)
     if skill.get("test_keyword") and equipped_weapon_has_keyword(ch, "테스트"):
@@ -6273,9 +6582,8 @@ async def skill_autocomplete(interaction: discord.Interaction, current: str):
     battle = ACTIVE_BATTLES.get(str(interaction.guild_id or interaction.channel_id))
     if not battle or uid not in battle["players"] + battle["enemies"]:
         return []
-    ego_state = ch.get("ego_state", {})
-    if int(ego_state.get("turns", 0)) > 0:
-        available = [parse_skill(line)["name"] for line in EGO_SKILL_LINES.get(ego_state.get("name"), [])]
+    if ego_is_active(ch):
+        available = ego_skill_names(ch)
     else:
         available = available_character_skills(ch)
         available.extend(n for n in ch.get("temporary_skills", []) if n not in available)
@@ -6318,12 +6626,8 @@ async def use_skill(
     if uid not in participants:
         await reply_error(interaction, "현재 전투에 참여 중인 캐릭터만 /스킬사용을 사용할 수 있습니다.")
         return
-    ego_state = ch.get("ego_state", {})
     temporary_available = bool(battle and uid in battle["players"] + battle["enemies"] and skill in ch.get("temporary_skills", []))
-    ego_available = (
-        int(ego_state.get("turns", 0)) > 0
-        and skill in [parse_skill(line)["name"] for line in EGO_SKILL_LINES.get(ego_state.get("name"), [])]
-    )
+    ego_available = ego_is_active(ch) and skill in ego_skill_names(ch)
     if skill not in available_character_skills(ch) and not temporary_available and not ego_available:
         await reply_error(interaction, f"`{skill}` 스킬을 보유하고 있지 않거나 현재 사용할 수 있는 임시 스킬이 아닙니다.")
         return
