@@ -6947,8 +6947,8 @@ def build_skill_info_embed(ch: dict, skill: dict, cost_before: int, cost_paid: i
 
 
 async def skill_autocomplete(interaction: discord.Interaction, current: str):
-    target = getattr(interaction.namespace, "user", None)
-    uid = str(getattr(target, "id", target) or interaction.user.id)
+    selected_user = getattr(interaction.namespace, "user", None)
+    uid = str(getattr(selected_user, "id", selected_user) or interaction.user.id)
     ch = CHARACTERS.get(uid)
     if not ch:
         return []
@@ -6967,19 +6967,46 @@ async def skill_autocomplete(interaction: discord.Interaction, current: str):
     ][:25]
 
 
+async def skill_target_autocomplete(interaction: discord.Interaction, current: str):
+    selected_user = getattr(interaction.namespace, "user", None)
+    uid = str(getattr(selected_user, "id", selected_user) or interaction.user.id)
+    battle = ACTIVE_BATTLES.get(str(interaction.guild_id or interaction.channel_id))
+    if battle and uid in battle["players"] + battle["enemies"]:
+        opposing = battle["enemies"] if uid in battle["players"] else battle["players"]
+        candidates = [
+            target_uid for target_uid in opposing
+            if target_uid in CHARACTERS and not is_dead(CHARACTERS[target_uid])
+        ]
+        return [
+            app_commands.Choice(
+                name=f"{CHARACTERS[target_uid]['name']} ({'플레이어' if target_uid in battle['players'] else '적 프리셋'})"[:100],
+                value=str(target_uid)[:100],
+            )
+            for target_uid in candidates
+            if current.lower() in CHARACTERS[target_uid]["name"].lower()
+            or current.lower() in str(target_uid).lower()
+        ][:25]
+
+    return [
+        app_commands.Choice(name=str(ch.get("name", target_uid))[:100], value=str(target_uid)[:100])
+        for target_uid, ch in CHARACTERS.items()
+        if current.lower() in str(ch.get("name", target_uid)).lower()
+        or current.lower() in str(target_uid).lower()
+    ][:25]
+
 
 @bot.tree.command(name="스킬사용", description="보유한 스킬을 사용합니다. (코스트 차감)")
 @app_commands.describe(
     skill="사용할 스킬",
     user="사용자 (생략 시 본인)",
-    target="스킬 대상 (등록된 캐릭터면 '상대'에게 부여되는 상태이상이 자동 적용됨)",
+    target="대상 캐릭터 (현재 전투의 상대 플레이어 및 적 프리셋)",
 )
-@app_commands.autocomplete(skill=skill_autocomplete)
+@app_commands.autocomplete(skill=skill_autocomplete, target=skill_target_autocomplete)
 async def use_skill(
     interaction: discord.Interaction,
     skill: str,
     user: Optional[discord.User] = None,
-    target: Optional[discord.User] = None,
+    target: Optional[str] = None,
 ):
     uid = str((user or interaction.user).id)
     ch = CHARACTERS.get(uid)
@@ -7046,7 +7073,7 @@ async def use_skill(
 
     # 대상이 필요하지 않은 지원/수비 기술은 대상 미지정 시 자신에게 적용합니다.
     if not requires_enemy_target and found["coins"] == 0 and target is None:
-        target = user or interaction.user
+        target = str((user or interaction.user).id)
 
     # 전투 중에는 스킬을 즉시 발동하지 않고 예약한다.
     if battle:
@@ -7054,7 +7081,7 @@ async def use_skill(
         if uid not in participants:
             await reply_error(interaction, "현재 전투의 참가자가 아닙니다.")
             return
-        target_uid = str(target.id) if target else None
+        target_uid = str(target) if target else None
         opposing_team_ids = battle["enemies"] if uid in battle["players"] else battle["players"]
         if target_uid and (target_uid not in participants or is_dead(CHARACTERS[target_uid])):
             await reply_error(interaction, "대상은 현재 전투에 참가 중인 생존 캐릭터만 지정할 수 있습니다.")
@@ -7152,7 +7179,7 @@ async def use_skill(
             lines.append(f"❌ 딜 {mult['mult']:g}배 ({mult['chance']:g}%) 실패")
 
     # --- 상태이상 부여 ---
-    tuid = str(target.id) if target else None
+    tuid = str(target) if target else None
     touched = set()
     for eff in found["effects"]:
         kw, pct = eff["keyword"], eff["chance"]
