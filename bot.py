@@ -825,6 +825,50 @@ def trigger_fate_chain(attacker_uid: str, target_uid: str, lines: list[str]) -> 
     apply_unopposed_hit(attacker, target, skill, power, lines, "필연쇄")
 
 
+WEAPON_DURABILITY_MAX = {"티비아": 206, "파시아": 90}
+
+
+def get_weapon_durability(ch: dict, weapon: Optional[str] = None) -> Optional[dict]:
+    """티비아·파시아의 개별 내구도를 캐릭터 데이터에 보존합니다."""
+    name = weapon or ch.get("weapon")
+    maximum = WEAPON_DURABILITY_MAX.get(name)
+    if maximum is None:
+        return None
+    durability = ch.setdefault("weapon_state", {}).setdefault("weapon_durability", {})
+    entry = durability.setdefault(name, {"hp": maximum, "max_hp": maximum})
+    entry["max_hp"] = maximum
+    entry["hp"] = min(max(0, int(entry.get("hp", maximum))), maximum)
+    return entry
+
+
+def adjust_weapon_durability(ch: dict, delta: int, lines: Optional[list[str]] = None,
+                             reason: str = "") -> int:
+    """장비 내구도를 조정합니다. 0이 되면 해당 장비를 파괴하고 인벤토리에서도 제거합니다."""
+    weapon = ch.get("weapon")
+    entry = get_weapon_durability(ch, weapon)
+    if entry is None or int(entry["hp"]) <= 0 or delta == 0:
+        return 0
+    before = int(entry["hp"])
+    entry["hp"] = min(int(entry["max_hp"]), max(0, before + int(delta)))
+    changed = abs(int(entry["hp"]) - before)
+    if changed <= 0:
+        return 0
+    messages = lines if lines is not None else ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", [])
+    if delta < 0:
+        messages.append(f"{weapon}: {reason or '내구도 감소'} — 체력 {before} → {entry['hp']} / {entry['max_hp']}")
+    else:
+        messages.append(f"{weapon}: {reason or '내구도 회복'} — 체력 {before} → {entry['hp']} / {entry['max_hp']}")
+    if int(entry["hp"]) <= 0:
+        ch["weapon"] = None
+        inventory = ch.setdefault("equipment_inventory", {})
+        if int(inventory.get(weapon, 0)) > 0:
+            inventory[weapon] = int(inventory[weapon]) - 1
+            if inventory[weapon] <= 0:
+                inventory.pop(weapon, None)
+        messages.append(f"{weapon}: 내구도 소진 — 장비가 파괴되었습니다.")
+    return changed
+
+
 def apply_damage(ch: dict, amount: int, can_stagger: bool = True) -> int:
     """피해 적용. 화상 외 피해가 흐트러짐선을 넘으면 행동 불가를 발생시킵니다."""
     current_hp = max(0, int(ch.get("hp", 0)))
@@ -845,6 +889,8 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True) -> int:
                 )
                 return 0
     ch["hp"] = current_hp - damage
+    if damage > 0 and ch.get("weapon") in ("티비아", "파시아"):
+        adjust_weapon_durability(ch, damage, reason="사용자 체력 손실에 따른 공명 회복")
     if can_stagger and damage > 0 and ch["hp"] <= flow_line_threshold(ch):
         mark_flow_line_stagger(ch)
     if current_hp > 0 and ch["hp"] <= 0:
@@ -1455,7 +1501,11 @@ def build_sheet_embed(uid: str) -> discord.Embed:
     embed.add_field(name="정신력", value=f"`{clamp_mentality(ch['mentality']):+d} / 30`", inline=True)
     embed.add_field(name="코스트", value=f"`{ch['cost']} / {ch.get('max_cost', 10)}`", inline=True)
 
-    embed.add_field(name="무기", value=ch["weapon"] or "없음", inline=True)
+    weapon_label = ch["weapon"] or "없음"
+    if ch.get("weapon") in WEAPON_DURABILITY_MAX:
+        durability = get_weapon_durability(ch, ch["weapon"])
+        weapon_label += f"\n내구도: {durability['hp']} / {durability['max_hp']}"
+    embed.add_field(name="무기", value=weapon_label, inline=True)
     embed.add_field(name="방어구", value=ch["armor"] or "없음", inline=True)
     embed.add_field(name="아티팩트", value=ch["artifact"] or "없음", inline=True)
     clash = ch.get("clash_settings", {})
@@ -2182,6 +2232,8 @@ def equip_character_item(ch: dict, slot: str, selected: Optional[str]) -> None:
             ch.setdefault("statuses", {})["예지안"] = 20
         elif previous == "예지안" and selected != "예지안":
             ch.setdefault("statuses", {}).pop("예지안", None)
+    if slot == "weapon" and selected in WEAPON_DURABILITY_MAX:
+        get_weapon_durability(ch, selected)
     if slot == "weapon" and selected == "천퇴성도" and previous != "천퇴성도":
         ch.setdefault("weapon_state", {}).setdefault("천퇴성도_uses", 0)
 
@@ -3900,10 +3952,19 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
     if weapon and int(ch.setdefault("statuses", {}).get("검왕", 0)) > 0:
         bonus += 2
         lines.append("검왕: 무기 위력 증가 효과 +2")
-    if weapon == "파시아":
-        max_hp = max(1, int(ch.get("max_hp", 100)))
-        lost = max(0, max_hp - int(ch.get("hp", 0)))
-        bonus += (lost // max(1, int(max_hp * 0.20))) * 2
+    if weapon in ("티비아", "파시아"):
+        durability = get_weapon_durability(ch, weapon)
+        if durability:
+            lost = int(durability["max_hp"]) - int(durability["hp"])
+            ten_percent_steps = (lost * 10) // int(durability["max_hp"])
+            per_step = 5 if weapon == "티비아" else 3
+            durability_bonus = ten_percent_steps * per_step
+            bonus += durability_bonus
+            if durability_bonus:
+                lines.append(
+                    f"{weapon}: 잃은 내구도 10%당 최종 위력 +{per_step} "
+                    f"(현재 +{durability_bonus})"
+                )
     if ch.get("armor") == "도깨비팔":
         bonus += int(ch.setdefault("weapon_state", {}).get("turn_power_bonus", 1))
     if weapon == "라미에르[황혼]":
@@ -3961,6 +4022,14 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         return
     weapon = attacker.get("weapon")
     statuses = defender.setdefault("statuses", {})
+    if weapon == "티비아":
+        add_keyword(defender, "출혈", 4)
+        lines.append("티비아 [신체가 울리는 선율]: 상대에게 출혈 4 부여")
+        adjust_weapon_durability(attacker, -3, lines, "공격 시 소모")
+    elif weapon == "파시아":
+        add_keyword(defender, "출혈", 1)
+        lines.append("파시아 [재료가 된 육체의 맥동]: 상대에게 출혈 1 부여")
+        adjust_weapon_durability(attacker, -3, lines, "공격 시 소모")
     if weapon == "전기톱":
         extra_hits = random.randint(0, 3)
         extra_damage = [random.randint(0, 3) for _ in range(extra_hits)]
@@ -6004,12 +6073,17 @@ def build_skill_info_embed(ch: dict, skill: dict, cost_before: int, cost_paid: i
             power_lines.append(f"{weapon}: 무기 기본 최종 위력 {base_weapon_bonus:+d}")
         if int(statuses.get("검왕", 0)) > 0:
             power_lines.append("검왕: 무기 위력 보정 +2")
-    if weapon == "파시아":
-        max_hp = max(1, int(ch.get("max_hp", 100)))
-        lost_hp = max(0, max_hp - int(ch.get("hp", 0)))
-        bonus = (lost_hp // max(1, int(max_hp * 0.20))) * 2
-        if bonus:
-            power_lines.append(f"파시아: 잃은 체력 20%당 최종 위력 +2 (현재 +{bonus})")
+    if weapon in ("티비아", "파시아"):
+        durability = get_weapon_durability(ch, weapon)
+        if durability:
+            lost = int(durability["max_hp"]) - int(durability["hp"])
+            ten_percent_steps = (lost * 10) // int(durability["max_hp"])
+            per_step = 5 if weapon == "티비아" else 3
+            bonus = ten_percent_steps * per_step
+            if bonus:
+                power_lines.append(
+                    f"{weapon}: 잃은 내구도 10%당 최종 위력 +{per_step} (현재 +{bonus})"
+                )
     if ch.get("armor") == "도깨비팔":
         bonus = int(ch.setdefault("weapon_state", {}).get("turn_power_bonus", 0))
         if bonus:
