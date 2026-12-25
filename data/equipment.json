@@ -1220,6 +1220,33 @@
           "description": "자신에게 도발이 있으면 위력 +1."
         }
       ]
+    },
+    {
+      "name": "전기톱",
+      "tier": "3급",
+      "slot": "weapon",
+      "slashing_power": 3,
+      "other_power": 3,
+      "materials": [
+        {
+          "name": "철",
+          "amount": 7
+        },
+        {
+          "name": "구리",
+          "amount": 2
+        },
+        {
+          "name": "청동",
+          "amount": 4
+        }
+      ],
+      "passives": [
+        {
+          "name": "갈갈갈",
+          "description": "공격 시 0~3의 추가 피해를 0~3회 입힌다."
+        }
+      ]
     }
   ],
   "armors": [
