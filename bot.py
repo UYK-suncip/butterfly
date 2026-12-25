@@ -6094,6 +6094,7 @@ async def progress_turn(interaction: discord.Interaction):
         if state.pop("staggered_next_turn", False):
             state["staggered_this_turn"] = True
     forced_corrosion = []
+    ego_corrosion_turn_uids = set()
     for participant_uid in players + enemies:
         participant = CHARACTERS[participant_uid]
         if participant.get("ego_corrosion_pending"):
@@ -6101,8 +6102,14 @@ async def progress_turn(interaction: discord.Interaction):
             corrosion_skill = EGO_CORROSION_LINES.get(ego_name)
             if corrosion_skill:
                 corrosion_name = parse_skill(corrosion_skill)["name"]
-                queues.setdefault(participant_uid, []).insert(0, {"skill": corrosion_name, "target_uid": None, "forced_ego_corrosion": True})
+                # 침식 턴에는 기존 예약 행동을 모두 버리고 침식 스킬 하나만 실행합니다.
+                queues[participant_uid] = [{
+                    "skill": corrosion_name,
+                    "target_uid": None,
+                    "forced_ego_corrosion": True,
+                }]
                 participant["ego_corrosion_pending"] = False
+                ego_corrosion_turn_uids.add(participant_uid)
                 forced_corrosion.append(participant["name"])
     if not any(queues.values()):
         await reply_error(interaction, "예약된 스킬이 없습니다. `/스킬사용`으로 먼저 예약하세요.")
@@ -6501,6 +6508,13 @@ async def progress_turn(interaction: discord.Interaction):
         boundary_lines.extend(field_lines)
         if battle_outcome(battle) is not None:
             battle_ended = True
+
+    # 침식 행동이 끝난 시점(턴 경계 효과 처리 후)에 정신력을 0으로 초기화합니다.
+    for participant_uid in ego_corrosion_turn_uids:
+        if participant_uid in CHARACTERS:
+            CHARACTERS[participant_uid]["mentality"] = 0
+            touched.add(participant_uid)
+            boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: E.G.O 침식 종료 — 정신력 0으로 초기화")
 
     for participant_uid in players + enemies:
         ch = CHARACTERS[participant_uid]
