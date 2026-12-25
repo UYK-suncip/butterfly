@@ -1175,8 +1175,6 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     if ch.get("artifact") == "저주의 부적":
         ch["mentality"] = clamp_mentality(int(ch.get("mentality", 0)) - 2)
         lines.append(f"저주의 부적: 매 턴 정신력 -2 → {ch['mentality']}")
-    if ch.get("artifact") == "실 반지":
-        statuses.setdefault("실 반지", 1)
     if ch.get("artifact") == "당신의 이름은?":
         before = int(ch.get("mentality", 0))
         ch["mentality"] = clamp_mentality(before - 2)
