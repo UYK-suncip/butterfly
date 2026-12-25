@@ -696,7 +696,7 @@
       "name": "혈겁마도-업(業)",
       "tier": "특급",
       "slot": "weapon",
-      "slashing_power": 14,
+      "slashing_power": 16,
       "other_power": -44,
       "materials": [
         {
@@ -717,30 +717,34 @@
         },
         {
           "name": "체력",
-          "amount": 120,
+          "amount": 44,
           "unit": "총합"
         }
       ],
       "passives": [
         {
           "name": "고정된 가능성",
-          "description": "15% 확률로 출혈 부여."
-        },
-        {
-          "name": "출혈",
-          "description": "코인당 피해 1."
+          "description": "공격 시 대상에게 출혈 1~2 부여."
         },
         {
           "name": "광기",
-          "description": "40% 확률로 모든 스킬의 가중치 +1, 10% 확률로 아군/적군 구분 없이 적용."
+          "description": "공격 시 44% 확률로 스킬의 가중치 1 증가, 10% 확률로 피아식별불가."
         },
         {
-          "name": "혈겁",
-          "description": "적 처치 시 체력 10 회복."
+          "name": "피를 마시는 검",
+          "description": "적 처치 시 최대 체력의 20% 회복."
         },
         {
           "name": "갈망",
-          "description": "자신의 체력이 50% 이하일 때 매 턴 체력 2%를 잃고 코인값 +2."
+          "description": "체력이 40% 이하일 때 매 턴 체력 2 감소, 공격 시 스킬의 코인 수만큼 체력 감소."
+        },
+        {
+          "name": "혈겁",
+          "description": "체력이 40% 이하일 때 공격 시 40% 확률로 대상의 출혈을 1회 발동시키고, 대상의 출혈 수치 4당 체력 1 회복."
+        },
+        {
+          "name": "광란의 춤",
+          "description": "피아식별불가 스킬과 가중치 2 이상인 스킬의 위력 +5."
         }
       ]
     },
