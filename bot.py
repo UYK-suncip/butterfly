@@ -1227,6 +1227,15 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         if effect["turns"] <= 0:
             defenses.remove(effect)
     lines = []
+    if ch.get("weapon") == "레바테인" and weapon_effects_enabled(ch):
+        removed = min(2, max(0, int(statuses.get("출혈", 0))))
+        if removed:
+            remaining = int(statuses.get("출혈", 0)) - removed
+            if remaining:
+                statuses["출혈"] = remaining
+            else:
+                statuses.pop("출혈", None)
+            lines.append(f"레바테인 해방: 턴 종료 출혈 {removed} 제거")
     if statuses.pop("행동불가", 0):
         lines.append("판돌리기: 행동불가 효과 종료")
     weapon_state = ch.setdefault("weapon_state", {})
@@ -1384,6 +1393,32 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
     return lines
 
 
+def record_lebatain_burn(ch: dict, amount: int, lines: list[str], source: str) -> None:
+    """레바테인이 전투 중 직접 부여한 화상 누적량을 기록하고 봉인을 갱신합니다."""
+    if amount <= 0 or ch.get("weapon") != "레바테인" or not weapon_effects_enabled(ch):
+        return
+    state = ch.setdefault("weapon_state", {})
+    total = max(0, int(state.get("레바테인 누적 화상", 0))) + int(amount)
+    state["레바테인 누적 화상"] = total
+    statuses = ch.setdefault("statuses", {})
+    old_stage = 3 if int(statuses.get("레바테인 해방", 0)) else 2 if int(statuses.get("2단계 봉인 해제", 0)) else 1 if int(statuses.get("1단계 봉인 해제", 0)) else 0
+    new_stage = 3 if total >= 45 else 2 if total >= 30 else 1 if total >= 15 else 0
+    if new_stage > old_stage:
+        for key in ("1단계 봉인 해제", "2단계 봉인 해제", "레바테인 해방"):
+            statuses.pop(key, None)
+        if new_stage == 1:
+            add_keyword(ch, "1단계 봉인 해제", 1)
+            lines.append(f"레바테인 [봉인 해제]: 누적 화상 {total} — 1단계 봉인 해제")
+        elif new_stage == 2:
+            add_keyword(ch, "2단계 봉인 해제", 1)
+            lines.append(f"레바테인 [봉인 해제]: 누적 화상 {total} — 1단계 제거, 2단계 봉인 해제")
+        else:
+            add_keyword(ch, "레바테인 해방", 1)
+            lines.append(f"레바테인 [해방]: 누적 화상 {total} — 2단계 제거, 레바테인 해방")
+    else:
+        lines.append(f"레바테인 [봉인]: {source} 화상 +{amount} (누적 {total}/45)")
+
+
 def apply_turn_start_effects(uid: str) -> list[str]:
     ch = CHARACTERS[uid]
     if is_dead(ch):
@@ -1426,6 +1461,12 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         else:
             weapon_state.pop("small_wish_bonus_next_cost", None)
             lines.append("작은 소망 [소망]: 발동하지 않음 (40%)")
+    if ch.get("weapon") == "레바테인" and weapon_effects_enabled(ch):
+        stage = 3 if int(statuses.get("레바테인 해방", 0)) else 2 if int(statuses.get("2단계 봉인 해제", 0)) else 1 if int(statuses.get("1단계 봉인 해제", 0)) else 0
+        burn = 1 + (1 if stage in (1, 2) else 2 if stage == 3 else 0)
+        gained = add_keyword(ch, "화상", burn)
+        record_lebatain_burn(ch, gained, lines, "뜨겁게 타오르는 검")
+        lines.append(f"레바테인 [뜨겁게 타오르는 검]: 자신에게 화상 {gained} 부여")
     if weapon_effects_enabled(ch) and ch.get("weapon") == "무리의 주먹(Replica)":
         max_hp = max(1, int(ch.get("max_hp", 100)))
         drain = max(1, (max_hp * 2) // 100)
@@ -4289,6 +4330,16 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
         lines.append("주먹도끼의 신: 주먹도끼 강화, 위력 +6")
     else:
         bonus = weapon_property_power_bonus(entry, props)
+    if weapon == "레바테인":
+        stage_status = ch.setdefault("statuses", {})
+        stage = 3 if int(stage_status.get("레바테인 해방", 0)) else 2 if int(stage_status.get("2단계 봉인 해제", 0)) else 1 if int(stage_status.get("1단계 봉인 해제", 0)) else 0
+        slash_bonus, strike_bonus = {0: (0, 0), 1: (1, -1), 2: (3, -2), 3: (6, -6)}[stage]
+        if "베기" in props:
+            bonus += slash_bonus
+        elif "타격" in props:
+            bonus += strike_bonus
+        if stage:
+            lines.append(f"레바테인: 봉인 단계 {stage if stage < 3 else '해방'}, 무기 위력 {slash_bonus if '베기' in props else strike_bonus:+d}")
     # 검왕은 장착 무기의 기본 위력 증가량에 +2를 더합니다.
     if weapon and int(ch.setdefault("statuses", {}).get("검왕", 0)) > 0:
         bonus += 2
@@ -4419,6 +4470,21 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
     if not weapon_enabled:
         return
     statuses = defender.setdefault("statuses", {})
+    if weapon == "레바테인":
+        stage = 3 if int(attacker.setdefault("statuses", {}).get("레바테인 해방", 0)) else 2 if int(attacker.setdefault("statuses", {}).get("2단계 봉인 해제", 0)) else 1 if int(attacker.setdefault("statuses", {}).get("1단계 봉인 해제", 0)) else 0
+        burn = 2 if stage == 3 else 1
+        if stage == 1 and chance_hit(50):
+            gained = add_keyword(defender, "화상", burn)
+            record_lebatain_burn(attacker, gained, lines, "공격 효과")
+            lines.append(f"레바테인: 공격 적중, 화상 {gained} 부여 (50%)")
+        elif stage >= 2:
+            gained = add_keyword(defender, "화상", burn)
+            record_lebatain_burn(attacker, gained, lines, "공격 효과")
+            lines.append(f"레바테인: 공격 적중, 화상 {gained} 부여")
+        if stage == 3:
+            self_burn = add_keyword(attacker, "화상", 1)
+            record_lebatain_burn(attacker, self_burn, lines, "레바테인 해방 반동")
+            lines.append(f"레바테인 해방: 자신에게 화상 {self_burn} 부여")
     if weapon == "창포검":
         gained = add_keyword(attacker, "호흡", 1)
         lines.append(f"창포검: 적중, 호흡 +{gained}")
