@@ -642,6 +642,7 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
     rate = max(0, min(100, 50 + mentality))
     statuses = statuses or {}
     value = int(skill["value"]) + int(statuses.get("신속", 0)) + 2 * int(statuses.get("질풍", 0)) + 6 * int(statuses.get("낭랑검법", 0)) - int(statuses.get("둔화", 0)) + skill_group_power_bonus(skill, statuses)
+    value += int(statuses.get("금강초롱 아귀 위력", 0))
     value -= (max(0, int(statuses.get("서리", 0))) // 3) * 2
     value -= int(statuses.get("주는 위력 감소", 0))
     value += 5 * int(statuses.get("절연", 0))
@@ -1027,6 +1028,19 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
     if statuses.pop("행동불가", 0):
         lines.append("판돌리기: 행동불가 효과 종료")
     weapon_state = ch.setdefault("weapon_state", {})
+    if ch.get("weapon") == "금강초롱" and weapon_effects_enabled(ch):
+        hit_count = max(0, int(weapon_state.pop("금강초롱 이번턴 피격", 0)))
+        if hit_count:
+            statuses["금강초롱 아귀 위력"] = hit_count
+            lines.append(f"금강초롱 [아귀]: 이번 턴 피격 {hit_count}회 → 다음 턴 위력 +{hit_count}")
+        else:
+            statuses.pop("금강초롱 아귀 위력", None)
+    else:
+        weapon_state.pop("금강초롱 이번턴 피격", None)
+        statuses.pop("금강초롱 아귀 위력", None)
+    charmed_sources = weapon_state.pop("금강초롱 매혹 출처", [])
+    if charmed_sources:
+        lines.append("금강초롱 [매혹]: 턴 종료, 매혹 소멸")
     pending_result_lines = weapon_state.pop("pending_turn_result_lines", [])
     if pending_result_lines:
         lines.extend(str(message) for message in pending_result_lines)
@@ -1160,6 +1174,18 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     weapon_state = ch.setdefault("weapon_state", {})
     weapon_state["mental_at_turn_start"] = int(ch.get("mentality", 0))
     weapon_state["mental_decreased_this_turn"] = False
+    if ch.get("weapon") == "금강초롱" and weapon_effects_enabled(ch):
+        _, _, _, opposing = fate_team(ch)
+        candidates = [target_uid for target_uid in opposing if not is_dead(CHARACTERS[target_uid])]
+        if candidates and chance_hit(20):
+            target_uid = random.choice(candidates)
+            target_state = CHARACTERS[target_uid].setdefault("weapon_state", {})
+            sources = target_state.setdefault("금강초롱 매혹 출처", [])
+            if uid not in sources:
+                sources.append(uid)
+            lines.append(f"금강초롱 [매혹]: {CHARACTERS[target_uid]['name']}에게 매혹 부여 (20%)")
+        else:
+            lines.append("금강초롱 [매혹]: 발동하지 않음 (20%)")
     if ch.get("weapon") == "천살성도-아라야시키":
         if int(statuses.get("시간 결손", 0)) > 0:
             removed = int(statuses.pop("시간 결손", 0))
@@ -3558,6 +3584,9 @@ def apply_mirror_passive(owner: dict, other: dict, lines: list[str], owner_label
 
 
 def apply_received_hit_passive(defender: dict, lines: list[str], label: str) -> None:
+    if defender.get("weapon") == "금강초롱" and weapon_effects_enabled(defender):
+        state = defender.setdefault("weapon_state", {})
+        state["금강초롱 이번턴 피격"] = int(state.get("금강초롱 이번턴 피격", 0)) + 1
     if (not is_dead(defender) and defender.get("armor") == "미끼 초롱"
             and int(defender.setdefault("statuses", {}).get("도발", 0)) > 0):
         healed = apply_healing(defender, 3)
@@ -4523,6 +4552,15 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         special["flat_power"] = int(special.get("flat_power", 0)) + frost_bonus
         special["frost_bonus"] = frost_bonus
         special["target_frost"] = frost
+    if ch.get("weapon") == "금강초롱" and weapon_effects_enabled(ch) and int(ch.setdefault("statuses", {}).get("도발", 0)) > 0 and found.get("coins", 0) > 0:
+        special["flat_power"] = int(special.get("flat_power", 0)) + 1
+        special["bait_hunt_bonus"] = True
+    if target_ch is not None and found.get("coins", 0) > 0:
+        charm_sources = target_ch.setdefault("weapon_state", {}).get("금강초롱 매혹 출처", [])
+        if uid in charm_sources:
+            charm_penalty = 3 if int(ch.setdefault("statuses", {}).get("도발", 0)) > 0 else 2
+            special["flat_power"] = int(special.get("flat_power", 0)) - charm_penalty
+            special["charm_penalty"] = charm_penalty
     if special["base_name"] == "강호낭만":
         special["flat_power"] = int(special.get("flat_power", 0)) + max(0, int(ch.setdefault("statuses", {}).get("침잠", 0)))
     if special["base_name"] in ("영겁빙쇄", "과의식증", "무죄부정"):
