@@ -956,6 +956,8 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     reduction += int(armor_entry.get("incoming_damage_reduction", 0))
     if defender.get("artifact") == "당신의 이름은?":
         reduction += 2
+    if defender.get("artifact") == "시계태엽 오렌지":
+        reduction += 2
     reduction += 2 * int(defender.setdefault("statuses", {}).get("레바테인 절연", 0))
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
     damage = max(0, int(final_power) - reduction - outgoing)
@@ -4022,6 +4024,9 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         return
     weapon = attacker.get("weapon")
     statuses = defender.setdefault("statuses", {})
+    if weapon == "창포검":
+        gained = add_keyword(attacker, "호흡", 1)
+        lines.append(f"창포검: 적중, 호흡 +{gained}")
     if weapon == "티비아":
         add_keyword(defender, "출혈", 4)
         lines.append("티비아 [신체가 울리는 선율]: 상대에게 출혈 4 부여")
@@ -4298,6 +4303,8 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier += 1
     modifier += 2 * int(statuses.get("예지안", 0))
     modifier += 2 * int(statuses.get("용의 기운", 0))
+    if ch.get("artifact") == "시계태엽 오렌지":
+        modifier -= 1
     if ch.get("artifact") == "혈서" and int(ch.get("hp", 0)) < int(ch.get("max_hp", 100)) * 0.5:
         modifier += 1
     team = battle_team_for(ch)
@@ -6012,6 +6019,8 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
         cost -= 2
     if ch.get("artifact") == "실 반지":
         cost += 5
+    if ch.get("artifact") == "시계태엽 오렌지":
+        cost += 2
     if skill.get("test_keyword") and equipped_weapon_has_keyword(ch, "테스트"):
         cost += 2
     return max(0, cost)
