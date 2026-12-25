@@ -4174,9 +4174,6 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         if has_named_gear(ch, "아라야시키"):
             skill["name"], skill["coins"], skill["value"] = "공간참-잔", 6, 5
             special["variant"] = "공간참-잔"
-        elif has_named_gear(ch, "저스티시"):
-            skill["coins"], skill["value"] = 1, 10
-            special["variant"] = "저스티시"
     if name == "비섬보" and has_named_gear(ch, "유운잔영검"):
         skill["coins"], skill["value"], special["variant"] = 4, 2, "유운잔영검"
     if name == "화룡점정" and int(ch.setdefault("statuses", {}).get("용의 기운", 0)) > 0:
@@ -4394,6 +4391,7 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
         self_kw("마비")
     if name == "착영휘도":
         self_kw("원한")
+        self_kw("호흡", 5)
     if name == "무영참":
         self_kw("회피값", 3)
     if name == "유혹불":
@@ -4844,6 +4842,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if special["base_name"] == "테스트:오버클럭":
         ch.setdefault("weapon_state", {})["test_overload_next_turn"] = True
     skill_activates = (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
+    if skill_activates and clash_won and not 골단 and not no_clash_action and special["base_name"] == "육참":
+        gained_breath = add_keyword(ch, "호흡", 10)
+        lines.append(f"육참 합 승리: 호흡 +{gained_breath}")
     if (skill_activates and not clash_won and not no_clash_action
             and found.get("unbreakable_coin", False)):
         found["_unbreakable_coin_destroyed"] = True
