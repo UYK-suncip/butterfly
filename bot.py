@@ -397,6 +397,18 @@ def weapon_effects_enabled(ch: dict) -> bool:
     return int(ch.setdefault("statuses", {}).get("방전", 0)) <= 0
 
 
+TENSHOUSEI_SKILL_SET = ["삼연", "삼연-잔", "절명", "공간참"]
+
+
+def available_character_skills(ch: dict) -> list[str]:
+    """천살성도-아라야시키의 천생연분이 활성화되면 보유 스킬 4칸을 전용기로 대체합니다."""
+    if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
+        catalog = load_skills()
+        if all(name in catalog for name in TENSHOUSEI_SKILL_SET):
+            return list(TENSHOUSEI_SKILL_SET)
+    return list(ch.get("skills", []))
+
+
 def new_character(name: str) -> dict:
     # 초기 세팅: 체력 100, 정신력 0
     return {
@@ -645,6 +657,9 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
     value_magnitude = value
     results, omitted = [], 0
     eat_omissions = max(0, int(statuses.get("먹", 0)))
+    if skill.get("always_max"):
+        results = [value_magnitude] * int(skill["coins"])
+        return results, rate, 0
     for _ in range(skill["coins"]):
         if int(statuses.get("마비", 0)) > 0 and chance_hit(20):
             results.append(0)
@@ -1444,9 +1459,10 @@ def build_sheet_embed(uid: str) -> discord.Embed:
     marked_skill = ch.setdefault("weapon_state", {}).get("directive_marked_skill")
     skill_tiers = ch.get("skill_tiers", {})
     tier_catalog = load_skill_tiers()
+    displayed_skills = available_character_skills(ch)
     skill_lines = [
         f"• **{n}** ({skill_tiers.get(n, tier_catalog.get(n, '급수 미등록'))}){' [지령]' if n == marked_skill else ''} — {skill_bits(catalog[n])}" if n in catalog else f"• {n}{' [지령]' if n == marked_skill else ''} (skills.json 에 없음)"
-        for n in ch["skills"]
+        for n in displayed_skills
     ]
     embed.add_field(
         name="보유 스킬 (최대 4개)",
@@ -3537,6 +3553,32 @@ def apply_received_hit_passive(defender: dict, lines: list[str], label: str) -> 
         lines.append(f"미끼 초롱 [루어]: 피격 후 체력 +{healed} ({label})")
 
 
+def apply_fate_sword_target_effects(attacker: dict, defender: dict, skill: dict,
+                                    lines: list[str], label: str) -> None:
+    skill_name = skill.get("base_name", skill.get("name"))
+    if skill_name == "절명":
+        add_keyword(defender, "출혈", 2)
+        add_keyword(defender, "화상", 2)
+        lines.append(f"{label} 절명: {defender['name']}에게 출혈 2, 화상 2 부여")
+
+
+def apply_fate_sword_self_effects(attacker: dict, skill: dict, lines: list[str]) -> None:
+    skill_name = skill.get("base_name", skill.get("name"))
+    statuses = attacker.setdefault("statuses", {})
+    if skill_name == "공간참":
+        before = int(statuses.get("천살성도", 0))
+        add_keyword(attacker, "천살성도", 5, cap=50)
+        gained = int(statuses.get("천살성도", 0)) - before
+        lines.append(f"공간참: 천살성도 +{gained} (현재 {statuses.get('천살성도', 0)}/50)")
+    elif skill_name == "공간참-잔":
+        statuses.pop("잔", None)
+        add_keyword(attacker, "극", 1)
+        lines.append("공간참-잔: 잔 제거, 극 +1")
+    elif skill_name == "극공간참-절연":
+        statuses.pop("극", None)
+        lines.append("극공간참-절연: 극 제거")
+
+
 def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
                         lines: list[str], label: str) -> int:
     """합 없이 처리되는 추가 대상/지원 공격의 단일 타격을 적용합니다."""
@@ -3549,6 +3591,7 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
         lines.append("검흔 발동: 천살성도 +10")
     actual = apply_damage(defender, damage)
     apply_received_hit_passive(defender, lines, label)
+    apply_fate_sword_target_effects(attacker, defender, skill, lines, label)
     if attacker.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(attacker):
         add_keyword(defender, "화상", 2)
         add_keyword(defender, "출혈", 2)
@@ -3924,10 +3967,27 @@ def find_ally_with_gear(team: set[str], uid: str, *tokens: str) -> Optional[str]
 
 def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) -> tuple[dict, dict]:
     skill = copy.deepcopy(base)
-    skill["base_name"] = base["name"]
-    special = {"base_name": base["name"], "flat_power": 0, "linked_uid": None,
-               "heal_burn": False, "remove_sun": False, "mental_gain": 0}
     name = base["name"]
+    if name == "공간참" and ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
+        statuses = ch.setdefault("statuses", {})
+        variant_name = (
+            "극공간참-절연" if int(statuses.get("극", 0)) == 3
+            else "공간참-잔" if int(statuses.get("잔", 0)) > 0
+            else "공간참"
+        )
+        variant = load_skills().get(variant_name)
+        if variant:
+            skill = copy.deepcopy(variant)
+            name = variant_name
+    skill["base_name"] = name
+    special = {"base_name": name, "flat_power": 0, "linked_uid": None,
+               "heal_burn": False, "remove_sun": False, "mental_gain": 0}
+    if name == "삼연-잔":
+        stacks = max(0, int(ch.setdefault("statuses", {}).get("천살성도", 0)))
+        extra_coins = stacks // 10
+        skill["coins"] = min(100, int(skill.get("coins", 0)) + extra_coins)
+        special["sanzan_extra_coins"] = extra_coins
+    
     conditional_status = skill.get("conditional_no_clash_status")
     if conditional_status and int(ch.setdefault("statuses", {}).get(conditional_status, 0)) > 0:
         skill["no_clash"] = True
@@ -3997,6 +4057,8 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         special["wax_strike"] = True
     if name == "기사회생" and int(ch.get("hp", 0)) * 10 <= max(1, int(ch.get("max_hp", 100))):
         skill["coins"], skill["value"], special["mental_gain"], special["variant"] = 5, 5, 30, "기사회생"
+    if name == "극공간참-절연":
+        skill["always_max"] = True
     if name == "세치오나투라 디 체르보" and int(ch.get("hp", 0)) * 2 <= max(1, int(ch.get("max_hp", 100))):
         special["flat_power"], special["variant"] = 5, "체력 50% 이하"
     if name == "노을빛 검" and wax:
@@ -4410,6 +4472,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if clash_context and clash_context.get("opponent_uid"):
         target_uid = clash_context["opponent_uid"]
     target_ch = CHARACTERS.get(target_uid) if target_uid else None
+    if (special["base_name"] == "삼연" and target_ch is not None
+            and int(target_ch.setdefault("statuses", {}).get("검흔", 0)) > 0):
+        special["flat_power"] = int(special.get("flat_power", 0)) + 2
+        special["sanyeon_mark_bonus"] = True
     if special["base_name"] == "만년설" and target_ch is not None:
         frost = max(0, int(target_ch.setdefault("statuses", {}).get("서리", 0)))
         frost_bonus = (frost // 2) * 2
@@ -4477,6 +4543,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         lines.append("잔향: 어검술 위력 +1")
     if special.get("lost_hp_power"):
         lines.append(f"잃은 체력 25%당 코인 위력 +1: 코인 위력 +{special['lost_hp_power']}")
+    if special.get("sanyeon_mark_bonus"):
+        lines.append("삼연: 대상의 검흔 보유 — 최종 위력 +2")
+    if special.get("sanzan_extra_coins"):
+        lines.append(f"삼연-잔: 천살성도 {int(ch.setdefault('statuses', {}).get('천살성도', 0))} — 추가 코인 {special['sanzan_extra_coins']}개")
     if special.get("directive_success"):
         lines.append(f"지령 성공: 코인값 +2 ({special.get('directive_progress', 0)}/9)")
     elif special.get("directive_failed"):
@@ -4861,6 +4931,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 )
                 actual = apply_damage(target_ch, damage)
                 apply_received_hit_passive(target_ch, lines, "공격")
+                apply_fate_sword_target_effects(ch, target_ch, found, lines, "공격")
                 if not is_dead(target_ch):
                     counter_damage = sum(int(e.get("amount", 0)) for e in target_ch.setdefault("turn_defenses", [])
                                           if e.get("kind") == "counter_damage")
@@ -4893,6 +4964,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     extra_actual = apply_damage(target_ch, extra_damage)
                     lines.append(f"물로 추정?되는 액체: 현재 체력의 10% 추가 피해 {extra_actual}")
                 if skill_activates:
+                    if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
+                        apply_fate_sword_self_effects(ch, found, lines)
                     if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch) and int(target_ch.setdefault("statuses", {}).get("검흔", 0)) > 0:
                         add_keyword(ch, "천살성도", 10, cap=50)
                         lines.append("검흔 발동: 천살성도 +10")
@@ -5927,7 +6000,7 @@ async def skill_autocomplete(interaction: discord.Interaction, current: str):
     if int(ego_state.get("turns", 0)) > 0:
         available = [parse_skill(line)["name"] for line in EGO_SKILL_LINES.get(ego_state.get("name"), [])]
     else:
-        available = list(ch["skills"])
+        available = available_character_skills(ch)
         available.extend(n for n in ch.get("temporary_skills", []) if n not in available)
     return [
         app_commands.Choice(name=n[:100], value=n[:100])
@@ -5974,7 +6047,7 @@ async def use_skill(
         int(ego_state.get("turns", 0)) > 0
         and skill in [parse_skill(line)["name"] for line in EGO_SKILL_LINES.get(ego_state.get("name"), [])]
     )
-    if skill not in ch["skills"] and not temporary_available and not ego_available:
+    if skill not in available_character_skills(ch) and not temporary_available and not ego_available:
         await reply_error(interaction, f"`{skill}` 스킬을 보유하고 있지 않거나 현재 사용할 수 있는 임시 스킬이 아닙니다.")
         return
     found = load_skills().get(skill)
