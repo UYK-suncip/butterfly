@@ -555,6 +555,15 @@ def parse_skill(text: str) -> dict:
             who = gm.group(2) or "상대"
             effects.append({"chance": float(gm.group(1)), "target": "본인" if who in ("본인", "자신") else "상대", "keyword": gm.group(3).strip()})
             continue
+        self_grant_match = re.match(r"^(?:자신에게|본인에게)\\s*(.+?)\\s*(\\d+)\\s*부여$", tok)
+        if self_grant_match:
+            effects.append({
+                "chance": 100.0,
+                "target": "본인",
+                "keyword": self_grant_match.group(1).strip(),
+                "amount": int(self_grant_match.group(2)),
+            })
+            continue
         km = KEYWORD_DEF_RE.match(tok)
         if km:
             keyword_defs[km.group(1).strip()] = km.group(2).strip()
@@ -5168,9 +5177,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             else:
                 who_ch, who_uid = (ch, uid) if found.get("support") else (None, None)
             if who_ch is not None:
-                add_keyword(who_ch, kw, lines=lines)
+                add_keyword(who_ch, kw, int(eff.get("amount", 1)), lines=lines)
                 touched.add(who_uid)
-                lines.append(f"{kw} 부여 성공 — {who_ch['name']}")
+                amount_text = f" {int(eff['amount'])}" if int(eff.get("amount", 1)) != 1 else ""
+                lines.append(f"{kw}{amount_text} 부여 성공 — {who_ch['name']}")
 
         for effect in found["stat_effects"]:
             if effect["stat"] == "hp" and "아군 전체 체력 +5" in found["raw"]:
