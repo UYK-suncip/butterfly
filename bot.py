@@ -6726,10 +6726,23 @@ async def use_skill(
     if skill == "도박수":
         random_source = "도박수"
         random_source_cost = effective_skill_cost(ch, found)
-        skill_pool = [
-            name for name in available_character_skills(ch)
-            if name != "도박수" and name in load_skills()
-        ]
+        skill_catalog = load_skills()
+        skill_pool = []
+        for candidate_name in available_character_skills(ch):
+            candidate = skill_catalog.get(candidate_name)
+            if not candidate or candidate_name == "도박수":
+                continue
+            if missing_special_gear(ch, candidate):
+                continue
+            if "베기" in candidate.get("props", []) and not has_weapon(ch):
+                continue
+            if any(req == "무기" and not has_weapon(ch) for req in candidate.get("requires", [])):
+                continue
+            keyword_names = {str(entry["name"]) for entry in load_status_keywords()}
+            if any(req in keyword_names and int(ch.setdefault("statuses", {}).get(req, 0)) <= 0
+                   for req in candidate.get("requires", [])):
+                continue
+            skill_pool.append(candidate_name)
         if not skill_pool:
             await reply_error(interaction, "도박수로 무작위 발동할 보유 스킬이 없습니다.")
             return
