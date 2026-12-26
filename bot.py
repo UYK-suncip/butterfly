@@ -1457,8 +1457,7 @@ def record_lebatain_burn(ch: dict, amount: int, lines: list[str], source: str) -
         else:
             add_keyword(ch, "레바테인 해방", 1)
             lines.append(f"레바테인 [해방]: 누적 화상 {total} — 2단계 제거, 레바테인 해방")
-    else:
-        lines.append(f"레바테인 [봉인]: {source} 화상 +{amount} (누적 {total}/45)")
+    # 누적량은 내부적으로만 추적합니다. 실제 화상 부여는 해당 패시브 호출부에서 한 번만 출력합니다.
 
 
 def grant_burn(source: dict, target: dict, amount: int, lines: list[str], label: str) -> int:
@@ -4542,14 +4541,15 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
     if weapon == "레바테인":
         stage = 3 if int(attacker.setdefault("statuses", {}).get("레바테인 해방", 0)) else 2 if int(attacker.setdefault("statuses", {}).get("2단계 봉인 해제", 0)) else 1 if int(attacker.setdefault("statuses", {}).get("1단계 봉인 해제", 0)) else 0
         burn = 2 if stage == 3 else 1
+        passive_name = "레바테인 해방" if stage == 3 else "2단계 봉인 해제" if stage == 2 else "1단계 봉인 해제"
         if stage == 1 and chance_hit(50):
-            gained = grant_burn(attacker, defender, burn, lines, "레바테인 공격 효과")
-            lines.append(f"레바테인: 공격 적중, 화상 {gained} 부여 (50%)")
+            gained = grant_burn(attacker, defender, burn, lines, passive_name)
+            lines.append(f"{passive_name}: {defender['name']}에게 화상 {gained} 부여 (50%)")
         elif stage >= 2:
-            gained = grant_burn(attacker, defender, burn, lines, "레바테인 공격 효과")
-            lines.append(f"레바테인: 공격 적중, 화상 {gained} 부여")
+            gained = grant_burn(attacker, defender, burn, lines, passive_name)
+            lines.append(f"{passive_name}: {defender['name']}에게 화상 {gained} 부여")
         if stage == 3:
-            self_burn = grant_burn(attacker, attacker, 1, lines, "레바테인 해방 반동")
+            self_burn = grant_burn(attacker, attacker, 1, lines, "레바테인 해방")
             lines.append(f"레바테인 해방: 자신에게 화상 {self_burn} 부여")
     if weapon == "창포검":
         gained = add_keyword(attacker, "호흡", 1)
