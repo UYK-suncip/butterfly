@@ -2257,6 +2257,7 @@ def crafting_recipes() -> list[dict]:
     for group in ("weapons", "armors", "artifacts"):
         recipes.extend(e for e in equipment.get(group, []) if e.get("materials"))
     recipes.extend(e for e in load_items() if e.get("materials"))
+    recipes.extend(e for e in load_currencies() if e.get("materials"))
     return recipes
 
 
@@ -2365,7 +2366,10 @@ async def craft(interaction: discord.Interaction, recipe: Optional[str] = None):
                         ch.setdefault("statuses", {}).pop("예지안", None)
 
     item_names = {e["name"] for e in load_items()}
-    if entry["name"] in item_names:
+    currency_names = {e["name"] for e in load_currencies()}
+    if entry["name"] in currency_names:
+        inventory = ch.setdefault("currencies", {})
+    elif entry["name"] in item_names:
         inventory = ch.setdefault("items", {})
     else:
         inventory = ch.setdefault("equipment_inventory", {})
