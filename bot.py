@@ -4881,6 +4881,9 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     modifier = 0
     if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
         modifier += 1
+    fate_sword_stacks = int(statuses.get("잔", 0)) + int(statuses.get("극", 0))
+    if fate_sword_stacks:
+        modifier += 3 * fate_sword_stacks
     modifier += 2 * int(statuses.get("예지안", 0))
     modifier += 2 * int(statuses.get("용의 기운", 0))
     if ch.get("artifact") == "시계태엽 오렌지":
@@ -6980,6 +6983,10 @@ def build_skill_info_embed(ch: dict, skill: dict, cost_before: int, cost_paid: i
         power_lines.append("오버히트: 합 위력 -2")
     if int(statuses.get("용의 기운", 0)) > 0:
         power_lines.append(f"용의 기운: 합 위력 +{2 * int(statuses['용의 기운'])}")
+    for fate_buff in ("잔", "극"):
+        fate_stacks = int(statuses.get(fate_buff, 0))
+        if fate_stacks > 0:
+            power_lines.append(f"{fate_buff}: 합 위력 +{3 * fate_stacks}")
     if int(statuses.get("빙결", 0)) > 0:
         power_lines.append(f"빙결: 합 위력 -{2 * int(statuses['빙결'])}")
     if int(statuses.get("실명", 0)) > 0:
