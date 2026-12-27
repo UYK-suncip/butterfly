@@ -7270,6 +7270,9 @@ async def progress_turn(interaction: discord.Interaction):
             weapon_state = CHARACTERS[participant_uid].setdefault("weapon_state", {})
             weapon_state.pop("next_turn_evasion_bonus", None)
             weapon_state.pop("turn_evasion_bonus", None)
+            # 티비아의 누적 체력 소모와 폐장 발동 기록은 전투 종료 시 초기화합니다.
+            weapon_state.pop("티비아 잃은 체력 누적", None)
+            weapon_state.pop("티비아 폐장 발동", None)
             touched.add(participant_uid)
         ACTIVE_BATTLES.pop(key, None)
         temporary_ids = battle.get("temporary_participants", [])
