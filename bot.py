@@ -339,6 +339,7 @@ def load_status_keywords() -> list:
         "잔": "효과 없음.",
         "극": "효과 없음.",
         "새어나가는 달빛": "받는 피해량 +4. 육참 합 패배 시 받는 피해량 -2, 육참 합 위력 -2, 육참 코스트 +1.",
+        "월광": "수치 1당 받는 피해량 -4, 합 위력 +1, 가중치 +1.",
         "푸른 달빛": "받는 피해량 -2. 육참 합 패배 시 받는 피해량 -3, 육참 합 위력 -4, 육참 코스트 +3.",
         "절연": "수치 1당 주는 위력 +5.",
         "죄": "원죄의 내 탓이오. 공격 코인마다 수치의 절반만큼 추가 피해를 주며, 이 추가 피해로 체력을 1 미만으로 낮출 수 없다.",
@@ -1223,6 +1224,7 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     outgoing = sum(int(effect.get("amount", 0)) for effect in attacker.setdefault("turn_defenses", []) if effect.get("kind") == "outgoing_power_reduction")
     reduction += int(defender.setdefault("statuses", {}).get("금강", 0))
     reduction += int(defender.setdefault("statuses", {}).get("보호", 0))
+    reduction += 4 * int(defender.setdefault("statuses", {}).get("월광", 0))
     reduction += int(defender.setdefault("statuses", {}).get("獨", 0)) // 4
     armor_entry = equipped_armor_entry(defender)
     reduction += int(armor_entry.get("incoming_power_reduction", 0))
@@ -5298,6 +5300,7 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier += 3
     modifier += 2 * int(statuses.get("예지안", 0))
     modifier += 2 * int(statuses.get("용의 기운", 0))
+    modifier += int(statuses.get("월광", 0))
     if ch.get("artifact") == "시계태엽 오렌지":
         modifier -= 1
     if ch.get("artifact") == "혈서" and int(ch.get("hp", 0)) < int(ch.get("max_hp", 100)) * 0.5:
@@ -5384,6 +5387,8 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
         self_kw("신속")
     if name == "열원차단":
         self_kw("자의식")
+    if name == "월광참격" and ch.get("weapon") == "청월검" and weapon_effects_enabled(ch):
+        self_kw("월광")
     if name == "보물탐색":
         self_kw("보물")
         self_kw("호흡", 3)
@@ -5764,7 +5769,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             taunt_redirected_from = target_uid
             target_uid = random.choice(taunt_targets)
             target_ch = CHARACTERS[target_uid]
-    weight = max(0, int(found.get("weight", 0)))
+    weight = max(0, int(found.get("weight", 0))) + max(0, int(ch.setdefault("statuses", {}).get("월광", 0)))
     if area_attack_weight:
         extra_target_uids = [x for x in area_attack_target_uids if x != target_uid]
     else:
