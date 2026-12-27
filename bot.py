@@ -3598,6 +3598,14 @@ class ManageView(discord.ui.View):
                 disabled=page_count <= 1,
             )
             following.callback = self.next_skill_page
+            previous = discord.ui.Button(
+                label=f"기술 페이지 ◀ ({skill_page + 1}/{page_count})",
+                style=discord.ButtonStyle.secondary,
+                row=4,
+                disabled=skill_page <= 0,
+            )
+            previous.callback = self.previous_skill_page
+            self.add_item(previous)
             self.add_item(following)
             weapon_page_count = max(1, (len(load_equipment().get("weapons", [])) + 23) // 24)
             if weapon_page_count > 1:
