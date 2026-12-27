@@ -342,7 +342,8 @@ def load_status_keywords() -> list:
         "푸른 달빛": "받는 피해량 -2. 육참 합 패배 시 받는 피해량 -3, 육참 합 위력 -4, 육참 코스트 +3.",
         "절연": "수치 1당 주는 위력 +5.",
         "죄": "원죄의 내 탓이오. 공격 코인마다 수치의 절반만큼 추가 피해를 주며, 이 추가 피해로 체력을 1 미만으로 낮출 수 없다.",
-        "죄악감": "수치 1당 주는 피해와 받는 피해가 각각 5% 증가한다."
+        "죄악감": "수치 1당 주는 피해와 받는 피해가 각각 5% 증가한다.",
+        "신체관극": "2턴이 지난 후 소멸. 상대의 합 위력 -2."
     }
     known = {str(entry.get("name", "")) for entry in entries}
     entries.extend({"name": name, "desc": desc} for name, desc in additions.items() if name not in known)
@@ -5280,8 +5281,6 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
 def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     statuses = ch.setdefault("statuses", {})
     modifier = 0
-    if int(statuses.get("신체관극", 0)) > 0:
-        modifier -= 2
     if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
         modifier += 1
     if int(statuses.get("잔", 0)) > 0:
@@ -5846,6 +5845,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             lines.append(f"개와 늑대의 시간 [개]: 늑대와 합 시작 — 정신력 -{mental_loss}")
         attack_clash_modifier = clash_modifier(ch, True, found)
         defend_clash_modifier = clash_modifier(target_ch, False, found)
+        if int(target_ch.setdefault("statuses", {}).get("신체관극", 0)) > 0:
+            attack_clash_modifier -= 2
+        if int(ch.setdefault("statuses", {}).get("신체관극", 0)) > 0:
+            defend_clash_modifier -= 2
         if (int(ch.setdefault("statuses", {}).get("늑대", 0)) > 0
                 and int(target_ch.setdefault("statuses", {}).get("개", 0)) > 0):
             attack_clash_modifier += 1
@@ -6400,7 +6403,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                                 gallery_target = CHARACTERS.get(gallery_uid)
                                 if not gallery_target or is_dead(gallery_target):
                                     continue
-                                add_keyword(gallery_target, "신체관극", 1)
                                 gallery_target.setdefault("weapon_state", {})["신체관극 만료 라운드"] = int(battle.get("round", 1)) + 2
                                 apply_unopposed_hit(ch, gallery_target, gallery, gallery_power, lines, "폐장 - 설치 미술 제1호")
                                 touched.add(gallery_uid)
@@ -6988,9 +6990,11 @@ async def progress_turn(interaction: discord.Interaction):
                     p_wolf_bonus = 1 if int(p_status.get("늑대", 0)) > 0 and int(e_status.get("개", 0)) > 0 else 0
                     e_wolf_bonus = 1 if int(e_status.get("늑대", 0)) > 0 and int(p_status.get("개", 0)) > 0 else 0
                     p_mod = (clash_modifier(p_char, True, p_found)
-                             + int(p_char.get("clash_settings", {}).get("power_bonus", 0)) + p_wolf_bonus)
+                             + int(p_char.get("clash_settings", {}).get("power_bonus", 0)) + p_wolf_bonus
+                             - 2 * int(e_status.get("신체관극", 0) > 0))
                     e_mod = (clash_modifier(e_char, True, e_found)
-                             + int(e_char.get("clash_settings", {}).get("power_bonus", 0)) + e_wolf_bonus)
+                             + int(e_char.get("clash_settings", {}).get("power_bonus", 0)) + e_wolf_bonus
+                             - 2 * int(p_status.get("신체관극", 0) > 0))
                     if p_wolf_bonus:
                         progress_lines.append(f"개와 늑대의 시간 [늑대]: 개와 합 시작 — 합 위력 +1")
                     if e_wolf_bonus:
