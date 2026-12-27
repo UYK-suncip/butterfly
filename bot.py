@@ -1613,6 +1613,9 @@ def grant_burn(source: dict, target: dict, amount: int, lines: list[str], label:
     """화상을 부여하고, 부여자의 레바테인 누적 화상에 반영합니다."""
     gained = add_keyword(target, "화상", amount)
     record_lebatain_burn(source, gained, lines, label)
+    if gained and source.get("artifact") == "마탄":
+        blackflame = add_keyword(source, "흑염", 1)
+        lines.append(f"마탄 [악마의 화염]: 흑염 +{blackflame}")
     if gained:
         try_first_ego_awakening(target, "burn_gain", lines)
     return gained
@@ -4682,6 +4685,17 @@ def resolve_stipamen(defender: dict, lines: list[str], label: str) -> int:
 
 
 def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_count: int, lines: list[str]) -> None:
+    if attacker.get("artifact") == "마탄" and "마법/불" in skill.get("props", []):
+        add_keyword(attacker, "악마의 탄환", 1)
+        state = attacker.setdefault("weapon_state", {})
+        token = state.get("current_attack_token")
+        if token is not None and state.get("devil_bullet_counted_token") != token:
+            state["devil_bullet_counted_token"] = token
+            state["devil_bullet_attack_count"] = int(state.get("devil_bullet_attack_count", 0)) + 1
+            if state["devil_bullet_attack_count"] >= 7:
+                stacks = int(attacker.setdefault("statuses", {}).pop("악마의 탄환", 0))
+                state["devil_bullet_attack_count"] = 0
+                lines.append(f"마탄 [악마의 탄환]: 7번째 공격 종료 — 악마의 탄환 {stacks} 전부 소멸")
     if attacker.get("artifact") == "어둠의 초롱" and chance_hit(15):
         add_keyword(defender, "실명", lines=lines)
         add_keyword(attacker, "도발", lines=lines)
@@ -5487,6 +5501,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         target_uid, target_ch = uid, ch
     if found["coins"] == 0 and target_ch is None and found.get("support"):
         target_uid, target_ch = uid, ch
+    if (ch.get("artifact") == "마탄" and "마법/불" in found.get("props", [])
+            and int(ch.setdefault("statuses", {}).get("악마의 탄환", 0)) > 0):
+        bullet_stacks = int(ch["statuses"]["악마의 탄환"])
+        misfire_chance = bullet_stacks * 5 + (15 if bullet_stacks >= 7 else 0)
+        if chance_hit(misfire_chance):
+            special["indiscriminate"] = True
+            lines.append(f"마탄 [악마의 탄환]: 피아식별불가 발동 ({misfire_chance}%)")
     if special.get("indiscriminate") and found.get("coins"):
         possible_targets = [x for x in player_team | enemy_team if x != uid and not is_dead(CHARACTERS[x])]
         if possible_targets:
@@ -5807,6 +5828,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if skill_activates:
             weapon_bonus += weapon_attack_bonus(ch, found, lines)
     if skill_activates:
+        attack_state = ch.setdefault("weapon_state", {})
+        attack_state["current_attack_token"] = int(attack_state.get("current_attack_token", 0)) + 1
         prepare_new_skill_costs(ch, found, special, lines)
         if int(ch.setdefault("statuses", {}).get("유죄", 0)) > 0 and found.get("coins", 0) > 0:
             guilt_damage = apply_damage(ch, 7)
