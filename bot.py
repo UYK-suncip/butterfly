@@ -412,6 +412,7 @@ EGO_CHARACTER_CONFIG = {
     "SnowBall": {"name": "만년빙괴", "clash_bonus": 2, "mental_drain": 6},
     "seotive": {"name": "자의선풍", "clash_bonus": 1, "mental_drain": 4},
     "뉴갓": {"name": "집행권고", "clash_bonus": 4, "mental_drain": 8},
+    "NewGod": {"name": "집행권고", "clash_bonus": 4, "mental_drain": 8},
     "므양": {"name": "나침반극", "clash_bonus": 2, "mental_drain": 0, "activation_mental_cost": 6},
 }
 
@@ -473,7 +474,7 @@ def try_first_ego_awakening(ch: dict, trigger: str, lines: Optional[list[str]] =
         if lines is not None:
             lines.append(f"집행권고 최초 개화 조건: 체력 +{healed}")
     elif config["name"] == "나침반극":
-        if int(ch.get("hp", 0)) > int(ch.get("max_hp", 100)) * 0.10 or mental < 20:
+        if int(ch.get("hp", 0)) <= 0 or int(ch.get("hp", 0)) > int(ch.get("max_hp", 100)) * 0.10 or mental < 20:
             return False
     battle = next((b for b in ACTIVE_BATTLES.values()
                    if any(CHARACTERS.get(x) is ch for x in b.get("players", []) + b.get("enemies", []))), None)
@@ -1216,10 +1217,9 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         damage += 1
     fracture = int(attacker.setdefault("statuses", {}).get("골절", 0))
     damage = max(0, damage - fracture)
-    frost_penalty = (max(0, int(attacker.setdefault("statuses", {}).get("서리", 0))) // 3) * 2
     verdict_penalty = sum(int(attacker.setdefault("statuses", {}).get(name, 0)) * amount
                           for name, amount in (("재판", 3), ("징역", 5), ("벌금", 1), ("사형", 5)))
-    damage = max(0, damage - frost_penalty - verdict_penalty)
+    damage = max(0, damage - verdict_penalty)
     if int(defender.setdefault("statuses", {}).get("울림", 0)) and "타격" in skill.get("props", []):
         damage += 3 * int(defender["statuses"]["울림"])
     if karma >= 20:
@@ -4255,10 +4255,13 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
         lines.append(f"{label}: {defender['name']}은(는) 이미 사망해 공격을 건너뜀")
         return 0
     damage = calculate_attack_damage(power, attacker, defender, skill, lines, label, unopposed=True)
+    hp_before = int(defender.get("hp", 0))
     if attacker.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(attacker) and int(defender.setdefault("statuses", {}).get("검흔", 0)) > 0:
         add_keyword(attacker, "천살성도", 10, cap=50)
         lines.append("검흔 발동: 천살성도 +10")
     actual = apply_damage(defender, damage)
+    if power > hp_before and damage < hp_before and not is_dead(defender):
+        try_first_ego_awakening(defender, "survived_overkill", lines)
     if not is_dead(defender):
         trigger_rupture_on_hit(defender, lines, label)
     if (is_dead(defender) and int(attacker.setdefault("statuses", {}).get("늑대", 0)) > 0
