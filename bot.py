@@ -5066,7 +5066,12 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         state = ch.setdefault("weapon_state", {})
         if (int(state.get("티비아 잃은 체력 누적", 0)) >= 21
                 and not state.get("티비아 폐장 발동")):
-            special["tibia_gallery_trigger"] = True
+            gallery_name = "폐장 - 설치 미술 제1호 ‘여러분들이 흩뿌린 살과 뼈가 객석이 되어’"
+            gallery = load_skills().get(gallery_name)
+            if gallery:
+                skill = copy.deepcopy(gallery)
+                special["tibia_gallery_trigger"] = True
+                special["variant"] = "폐장"
     if name == "타오르는 일격" and ego_is_active(ch) and ch.get("ego_state", {}).get("name") == "밀랍날개":
         ego_line = next(line for line in EGO_SKILL_LINES["밀랍날개"] if parse_skill(line)["name"] == "타오르는 일격")
         skill = parse_skill(ego_line)
@@ -5616,6 +5621,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     other_team = enemy_team if uid in player_team else player_team
     living_enemy_uids_before = [enemy_uid for enemy_uid in other_team if not is_dead(CHARACTERS[enemy_uid])]
     found, special = prepare_effective_skill(base, ch, uid, own_team)
+    if special.get("tibia_gallery_trigger"):
+        ch.setdefault("weapon_state", {})["티비아 폐장 발동"] = True
+        lines.append("티비아의 멜로디 대신 폐장 발동 (전투당 1회)")
     if found.get("name") == "앙트르 시앙 에 루(entre chien et loup)":
         special["dog_wolf_field"] = True
     if ch.get("weapon") == "혈겁마도-업(業)" and weapon_effects_enabled(ch) and found.get("coins", 0) > 0:
@@ -6382,32 +6390,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         add_keyword(ch, "호흡", 3)
                         lines.append("삼생연분: 합 위력 +1, 대상 화상 2·출혈 2, 자신 호흡 3")
                     apply_weapon_hit_passives(ch, target_ch, found, found["coins"], lines)
-                    if special.get("tibia_gallery_trigger"):
-                        gallery = load_skills().get("폐장 - 설치 미술 제1호 ‘여러분들이 흩뿌린 살과 뼈가 객석이 되어’")
-                        if gallery:
-                            ch.setdefault("weapon_state", {})["티비아 폐장 발동"] = True
-                            gallery_rolls, _, gallery_omitted = roll_skill(
-                                gallery, ch["mentality"], ch["statuses"], artifact=ch.get("artifact")
-                            )
-                            gallery_power = sum(gallery_rolls) + weapon_attack_bonus(ch, gallery, lines)
-                            lines.append(
-                                f"티비아 [폐장]: {' + '.join(map(str, gallery_rolls))} "
-                                f"→ 위력 {gallery_power} (누적 잃은 체력 21 달성)"
-                            )
-                            gallery_targets = [target_uid]
-                            other_gallery_targets = [
-                                candidate for candidate in other_team
-                                if candidate != target_uid and not is_dead(CHARACTERS[candidate])
-                            ]
-                            gallery_extra = random.sample(other_gallery_targets, min(5, len(other_gallery_targets)))
-                            gallery_targets.extend(gallery_extra)
-                            for gallery_uid in gallery_targets:
-                                gallery_target = CHARACTERS.get(gallery_uid)
-                                if not gallery_target or is_dead(gallery_target):
-                                    continue
-                                gallery_target.setdefault("weapon_state", {})["신체관극 만료 라운드"] = int(battle.get("round", 1)) + 2
-                                apply_unopposed_hit(ch, gallery_target, gallery, gallery_power, lines, "폐장 - 설치 미술 제1호")
-                                touched.add(gallery_uid)
                     apply_blood_calamity(ch, target_ch, lines, "공격")
                     if special["base_name"] == "연계:타겟 지정" and ch.get("weapon") == "로직 아틀리에제 소총" and not is_dead(target_ch):
                         headshot = copy.deepcopy(load_skills()["헤드샷"])
