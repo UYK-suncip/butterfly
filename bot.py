@@ -4618,6 +4618,20 @@ def prepare_new_skill_costs(ch: dict, skill: dict, special: dict, lines: list[st
         special["highspeed_round"] = True
         name = skill["name"]
         lines.append("고속분쇄탄: 특수 탄약 1 소모, 코인값 +24로 변경")
+    if name == "난사":
+        spent = min(10, max(0, int(statuses.get("탄환", 0))))
+        if spent:
+            statuses["탄환"] = int(statuses.get("탄환", 0)) - spent
+            if statuses["탄환"] <= 0:
+                statuses.pop("탄환", None)
+        skill["ammo_spent"] = spent
+        special["spray_reuses"] = spent // 2
+        if spent >= 5:
+            special["spray_area"] = True
+        lines.append(
+            f"난사: 탄환 {spent}발 소모, 스킬 {spent // 2}회 재사용"
+            + (" — 2 가중치 광역 난사" if spent >= 5 else "")
+        )
     if name in ("삶의 마침표", "연계:타겟 지정", "한 점만 노린다", "응사"):
         needed = 1 if name == "한 점만 노린다" else 3
         penalty = {"삶의 마침표": 2, "연계:타겟 지정": 1, "한 점만 노린다": 12, "응사": 2}[name]
@@ -5694,7 +5708,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         area_attack_weight = 9
     elif special["base_name"] == "광란의 유열(流悅)":
         area_attack_weight = 3
-    elif "광역 난사" in found.get("notes", []):
+    elif "광역 난사" in found.get("notes", []) or special.get("spray_area"):
         area_attack_weight = 2
     area_attack_target_uids = []
     if area_attack_weight > 0 and int(found.get("coins", 0)) > 0:
@@ -6457,6 +6471,31 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                                         continue
                                     apply_unopposed_hit(ch, reuse_target, found, reuse_power, lines, "광란의 유열 재사용")
                                     touched.add(reuse_uid)
+                    if special.get("spray_reuses", 0):
+                        for reuse_index in range(int(special["spray_reuses"])):
+                            reuse_candidates = [x for x in other_team if not is_dead(CHARACTERS[x])]
+                            if not reuse_candidates:
+                                lines.append(f"난사 재사용 {reuse_index + 1}: 공격 가능한 대상 없음")
+                                break
+                            reuse_target_uids = random.sample(
+                                reuse_candidates,
+                                min(2 if special.get("spray_area") else 1, len(reuse_candidates))
+                            )
+                            reuse_results, _, _ = roll_skill(
+                                found, ch["mentality"], ch["statuses"], artifact=ch.get("artifact")
+                            )
+                            reuse_power = sum(reuse_results) + (final_total - total)
+                            lines.append(
+                                f"난사 재사용 {reuse_index + 1}/{special['spray_reuses']}: "
+                                f"{' + '.join(map(str, reuse_results))} / 위력 {reuse_power}"
+                            )
+                            for reuse_uid in reuse_target_uids:
+                                reuse_target = CHARACTERS[reuse_uid]
+                                apply_unopposed_hit(
+                                    ch, reuse_target, found, reuse_power, lines,
+                                    "난사 광역 재사용" if special.get("spray_area") else "난사 재사용"
+                                )
+                                touched.add(reuse_uid)
                     apply_mirror_passive(ch, target_ch, lines, "공격자")
                     apply_mirror_passive(target_ch, ch, lines, "피격자")
             bleed_multiplier = 2 if target_ch.get("weapon") == "매화첨" else 1
