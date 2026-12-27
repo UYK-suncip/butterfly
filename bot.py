@@ -6477,10 +6477,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                             if not reuse_candidates:
                                 lines.append(f"난사 재사용 {reuse_index + 1}: 공격 가능한 대상 없음")
                                 break
-                            reuse_target_uids = random.sample(
-                                reuse_candidates,
-                                min(2 if special.get("spray_area") else 1, len(reuse_candidates))
+                            reuse_target_count = (
+                                random.randint(1, min(2, len(reuse_candidates)))
+                                if special.get("spray_area") else 1
                             )
+                            reuse_target_uids = random.sample(reuse_candidates, reuse_target_count)
                             reuse_results, _, _ = roll_skill(
                                 found, ch["mentality"], ch["statuses"], artifact=ch.get("artifact")
                             )
