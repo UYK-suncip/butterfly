@@ -396,6 +396,10 @@ def has_weapon(ch: dict) -> bool:
     names = {str(e.get("name", "")) for e in load_equipment().get("weapons", [])}
     return bool(ch.get("weapon")) and ch["weapon"] in names
 
+def skill_can_be_used_without_weapon(skill: dict) -> bool:
+    """무기 미장착 상태에서도 사용할 수 있는 예외 기술"""
+    return str(skill.get("name", "")) in {"무형검", "조법"}
+
 
 def equipped_weapon_has_keyword(ch: dict, keyword: str) -> bool:
     entry = equipped_weapon_entry(ch)
@@ -7631,9 +7635,9 @@ async def use_skill(
                 continue
             if missing_special_gear(ch, candidate):
                 continue
-            if "베기" in candidate.get("props", []) and not has_weapon(ch):
+            if "베기" in candidate.get("props", []) and not has_weapon(ch) and not skill_can_be_used_without_weapon(candidate):
                 continue
-            if any(req == "무기" and not has_weapon(ch) for req in candidate.get("requires", [])):
+            if any(req == "무기" and not has_weapon(ch) for req in candidate.get("requires", [])) and not skill_can_be_used_without_weapon(candidate):
                 continue
             keyword_names = {str(entry["name"]) for entry in load_status_keywords()}
             if any(req in keyword_names and int(ch.setdefault("statuses", {}).get(req, 0)) <= 0
@@ -7695,12 +7699,12 @@ async def use_skill(
         if special_gear:
             await reply_error(interaction, f"이 기술은 {special_gear}이(가) 필요합니다.")
             return
-        if "베기" in found["props"] and not has_weapon(ch):
+        if "베기" in found["props"] and not has_weapon(ch) and not skill_can_be_used_without_weapon(found):
             await reply_error(interaction, "베기 성질 스킬은 무기가 필요합니다. 캐릭터 관리에서 무기를 장착하세요.")
             return
         keyword_names = {str(e["name"]) for e in load_status_keywords()}
         for req in found["requires"]:
-            if req == "무기" and not has_weapon(ch):
+            if req == "무기" and not has_weapon(ch) and not skill_can_be_used_without_weapon(found):
                 await reply_error(interaction, "무기가 필요한 스킬입니다. /캐릭터관리에서 무기를 장착하세요.")
                 return
             if req in keyword_names and ch["statuses"].get(req, 0) <= 0:
@@ -7754,7 +7758,7 @@ async def use_skill(
     keyword_names = {str(e["name"]) for e in load_status_keywords()}
     for req in found["requires"]:
         if req == "무기":
-            if not has_weapon(ch):
+            if not has_weapon(ch) and not skill_can_be_used_without_weapon(found):
                 await reply_error(interaction, "무기가 필요한 스킬입니다. `/캐릭터관리` 에서 무기를 장착하세요.")
                 return
         elif req in keyword_names and ch["statuses"].get(req, 0) <= 0:
