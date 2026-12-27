@@ -1094,6 +1094,21 @@ def deactivate_wax_ego(ch: dict, lines: Optional[list[str]] = None) -> bool:
     return True
 
 
+def adjust_combat_event_mentality(ch: dict, amount: int, reason: str) -> None:
+    """아군 사망 및 적 처치에 따른 공통 정신력 변동을 적용합니다."""
+    if is_dead(ch):
+        return
+    before = int(ch.get("mentality", 0))
+    after = clamp_mentality(before + int(amount))
+    actual = after - before
+    if actual == 0:
+        return
+    ch["mentality"] = after
+    ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", []).append(
+        f"{reason}: 정신력 {actual:+d} ({before} → {after})"
+    )
+
+
 def apply_damage(ch: dict, amount: int, can_stagger: bool = True) -> int:
     """피해 적용. 화상 외 피해가 흐트러짐선을 넘으면 행동 불가를 발생시킵니다."""
     current_hp = max(0, int(ch.get("hp", 0)))
@@ -1125,6 +1140,7 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True) -> int:
         for ally_uid in own_team:
             ally = CHARACTERS.get(ally_uid)
             if ally is not None and ally is not ch:
+                adjust_combat_event_mentality(ally, -10, f"아군 {ch.get('name', '캐릭터')} 사망")
                 try_first_ego_awakening(ally, "ally_death", death_lines)
         if death_lines:
             _, _, own_team, other_team = fate_team(ch)
@@ -4217,6 +4233,8 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
         add_keyword(attacker, "천살성도", 10, cap=50)
         lines.append("검흔 발동: 천살성도 +10")
     actual = apply_damage(defender, damage)
+    if hp_before > 0 and is_dead(defender):
+        adjust_combat_event_mentality(attacker, 10, f"적 {defender.get('name', '캐릭터')} 처치")
     if power > hp_before and damage < hp_before and not is_dead(defender):
         try_first_ego_awakening(defender, "survived_overkill", lines)
     if not is_dead(defender):
@@ -6012,6 +6030,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         )
                 target_hp_before = int(target_ch.get("hp", 0))
                 actual = apply_damage(target_ch, damage)
+                if target_hp_before > 0 and is_dead(target_ch):
+                    adjust_combat_event_mentality(ch, 10, f"적 {target_ch.get('name', '캐릭터')} 처치")
                 if (target_ch is not ch and final_total > target_hp_before
                         and damage < target_hp_before and not is_dead(target_ch)):
                     try_first_ego_awakening(target_ch, "survived_overkill", lines)
