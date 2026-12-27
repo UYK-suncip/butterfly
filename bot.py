@@ -113,7 +113,7 @@ def load_characters() -> dict:
         for ch in data.values():
             ch.setdefault("max_cost", 10)
             ch.setdefault("clash_settings", {})
-            ch["mentality"] = clamp_mentality(ch.get("mentality", 0))
+            ch["mentality"] = 0  # 정신력은 영구 저장하지 않으며 봇 재시작 시에도 초기화합니다.
             previous_skills = [s["name"] if isinstance(s, dict) else s for s in ch.get("skills", [])]
             previous_skills = ["Furioso-Replica" if n == "푸리오소-레플리카" else n for n in previous_skills]
             temporary = ["Furioso-Replica" if n == "푸리오소-레플리카" else n for n in ch.get("temporary_skills", [])]
@@ -168,7 +168,10 @@ def load_characters() -> dict:
                 if int(count) > 0
             )
             ch["crafted_recipes"] = list(known_recipes)
-        _atomic_write(CHAR_FILE, data)
+        persisted = copy.deepcopy(data)
+        for character in persisted.values():
+            character.pop("mentality", None)
+        _atomic_write(CHAR_FILE, persisted)
         return data
     return {}
 
@@ -189,7 +192,10 @@ def save_characters() -> None:
             elif character.get("ego_corrosion_armed", True) and not character.get("ego_corrosion_pending", False):
                 character["ego_corrosion_pending"] = True
                 character["ego_corrosion_armed"] = False
-    _atomic_write(CHAR_FILE, CHARACTERS)
+    persisted_characters = copy.deepcopy(CHARACTERS)
+    for character in persisted_characters.values():
+        character.pop("mentality", None)
+    _atomic_write(CHAR_FILE, persisted_characters)
     if "ACTIVE_BATTLES" in globals():
         _atomic_write(BATTLE_FILE, ACTIVE_BATTLES)
 
@@ -1142,6 +1148,10 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True) -> int:
             if ally is not None and ally is not ch:
                 adjust_combat_event_mentality(ally, -10, f"아군 {ch.get('name', '캐릭터')} 사망")
                 try_first_ego_awakening(ally, "ally_death", death_lines)
+        for enemy_uid in other_team:
+            enemy = CHARACTERS.get(enemy_uid)
+            if enemy is not None:
+                adjust_combat_event_mentality(enemy, 10, f"적 {ch.get('name', '캐릭터')} 처치")
         if death_lines:
             _, _, own_team, other_team = fate_team(ch)
             for ally_uid in own_team + other_team:
@@ -3934,6 +3944,7 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
     start_effects = {}
     for uid in players + enemies:
         ch = CHARACTERS[uid]
+        ch["mentality"] = 0
         ch["temporary_skills"] = []
         ch["temporary_skill_expiry"] = {}
         # 레바테인 해방 단계와 전투 중 누적 화상은 전투마다 새로 시작합니다.
@@ -4233,8 +4244,6 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
         add_keyword(attacker, "천살성도", 10, cap=50)
         lines.append("검흔 발동: 천살성도 +10")
     actual = apply_damage(defender, damage)
-    if hp_before > 0 and is_dead(defender):
-        adjust_combat_event_mentality(attacker, 10, f"적 {defender.get('name', '캐릭터')} 처치")
     if power > hp_before and damage < hp_before and not is_dead(defender):
         try_first_ego_awakening(defender, "survived_overkill", lines)
     if not is_dead(defender):
