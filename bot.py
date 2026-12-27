@@ -5003,6 +5003,8 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
 
 def missing_special_gear(ch: dict, skill: dict) -> Optional[str]:
     raw, name = skill.get("raw", ""), skill.get("name", "")
+    if "티비아 필요" in raw and ch.get("weapon") != "티비아":
+        return "티비아"
     if name == "무기 예열" and not has_named_gear(ch, "라미에르[여명]", "라미에르[황혼]", "스티그마 공방제 무기"):
         return "라미에르[여명] / 라미에르[황혼] / 스티그마제 공방 무기 중 하나"
     logic_skills = {
