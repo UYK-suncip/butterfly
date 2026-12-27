@@ -1142,7 +1142,7 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True) -> int:
         mark_flow_line_stagger(ch)
     if current_hp > 0 and ch["hp"] <= 0:
         death_lines = trigger_ring_on_ally_death(ch)
-        _, _, own_team, _ = fate_team(ch)
+        _, _, own_team, other_team = fate_team(ch)
         for ally_uid in own_team:
             ally = CHARACTERS.get(ally_uid)
             if ally is not None and ally is not ch:
