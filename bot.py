@@ -1139,6 +1139,9 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True) -> int:
                 )
                 return 0
     ch["hp"] = current_hp - damage
+    if damage > 0 and ch.get("weapon") == "티비아" and weapon_effects_enabled(ch):
+        state = ch.setdefault("weapon_state", {})
+        state["티비아 잃은 체력 누적"] = max(0, int(state.get("티비아 잃은 체력 누적", 0))) + damage
     try_first_ego_awakening(ch, "hp_change")
     if damage > 0 and ch.get("weapon") in ("티비아", "파시아"):
         adjust_weapon_durability(ch, damage, reason="사용자 체력 손실에 따른 공명 회복")
@@ -1637,6 +1640,12 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     statuses = ch.setdefault("statuses", {})
     lines = []
     weapon_state = ch.setdefault("weapon_state", {})
+    _, active_battle = find_battle_for_character(ch)
+    theater_expiry = int(weapon_state.get("신체관극 만료 라운드", 0))
+    if theater_expiry and active_battle and int(active_battle.get("round", 1)) >= theater_expiry:
+        statuses.pop("신체관극", None)
+        weapon_state.pop("신체관극 만료 라운드", None)
+        lines.append("신체관극 효과 종료")
     weapon_state["mental_at_turn_start"] = int(ch.get("mentality", 0))
     weapon_state["mental_decreased_this_turn"] = False
     if ch.get("artifact") in ("이카루스", "e.g.o::밀랍날개 - 추락"):
@@ -2768,6 +2777,7 @@ TRAINING_TABLES = {
 
 # 다른 스킬의 효과로 연계·후속 발동되거나 전투 중 생성되는 스킬은 수련 대상이 아닙니다.
 NON_TRAINABLE_SKILLS = {
+    "폐장 - 설치 미술 제1호 ‘여러분들이 흩뿌린 살과 뼈가 객석이 되어’", "즉결처형[레바테인]", "폐장 - 설치 미술 제1호 ‘여러분들이 흩뿌린 살과 뼈가 객석이 되어’",
     "골단",
     "헤드샷",
     "로직 아틀리에제 고속분쇄탄",
@@ -4138,6 +4148,8 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
         for stage_status in ("1단계 봉인 해제", "2단계 봉인 해제", "레바테인 해방"):
             ch.setdefault("statuses", {}).pop(stage_status, None)
         ch.setdefault("weapon_state", {}).pop("레바테인 누적 화상", None)
+        for tibia_key in ("티비아 잃은 체력 누적", "티비아 폐장 발동"):
+            ch.setdefault("weapon_state", {}).pop(tibia_key, None)
         if ch.get("armor") == "하얀 베일":
             gained = add_keyword(ch, "시간 결손", 1)
             start_effects.setdefault(uid, []).append(f"하얀 베일: 전투 시작 시 시간 결손 +{gained}")
@@ -5028,6 +5040,31 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     skill["base_name"] = name
     special = {"base_name": name, "flat_power": 0, "linked_uid": None,
                "heal_burn": False, "remove_sun": False, "mental_gain": 0}
+    if name == "원한스탬핑" and ch.get("weapon") == "레바테인" and weapon_effects_enabled(ch):
+        statuses = ch.setdefault("statuses", {})
+        if int(statuses.get("레바테인 해방", 0)) > 0:
+            execution = load_skills().get("즉결처형[레바테인]")
+            if execution:
+                skill = copy.deepcopy(execution)
+                skill["base_name"] = "원한스탬핑"
+                lost_hp = max(0, int(ch.get("max_hp", 100)) - int(ch.get("hp", 0)))
+                bonus = lost_hp // 20
+                skill["value"] = int(skill.get("value", 0)) + bonus
+                special["lebatain_execution"] = bonus
+                special["variant"] = "즉결처형[레바테인]"
+        elif int(statuses.get("2단계 봉인 해제", 0)) > 0:
+            skill["props"] = ["베기"]
+            skill["effects"] = [{"chance": 100.0, "target": "상대", "keyword": "출혈 1"}]
+            special["variant"] = "레바테인 2단계"
+        elif int(statuses.get("1단계 봉인 해제", 0)) > 0:
+            skill["effects"] = [{"chance": 100.0, "target": "상대", "keyword": "출혈 4"}]
+            special["variant"] = "레바테인 1단계"
+    if name == "티비아의 멜로디" and ch.get("weapon") == "티비아" and weapon_effects_enabled(ch):
+        state = ch.setdefault("weapon_state", {})
+        if (int(state.get("티비아 잃은 체력 누적", 0)) >= 21
+                and not state.get("티비아 폐장 발동")):
+            special["tibia_gallery_trigger"] = True
+            state["티비아 폐장 발동"] = True
     if name == "타오르는 일격" and ego_is_active(ch) and ch.get("ego_state", {}).get("name") == "밀랍날개":
         ego_line = next(line for line in EGO_SKILL_LINES["밀랍날개"] if parse_skill(line)["name"] == "타오르는 일격")
         skill = parse_skill(ego_line)
@@ -5241,6 +5278,8 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
 def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     statuses = ch.setdefault("statuses", {})
     modifier = 0
+    if int(statuses.get("신체관극", 0)) > 0:
+        modifier -= 2
     if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
         modifier += 1
     if int(statuses.get("잔", 0)) > 0:
@@ -6337,6 +6376,32 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         add_keyword(ch, "호흡", 3)
                         lines.append("삼생연분: 합 위력 +1, 대상 화상 2·출혈 2, 자신 호흡 3")
                     apply_weapon_hit_passives(ch, target_ch, found, found["coins"], lines)
+                    if special.get("tibia_gallery_trigger") and not is_dead(target_ch):
+                        gallery = load_skills().get("폐장 - 설치 미술 제1호 ‘여러분들이 흩뿌린 살과 뼈가 객석이 되어’")
+                        if gallery:
+                            gallery_rolls, _, gallery_omitted = roll_skill(
+                                gallery, ch["mentality"], ch["statuses"], artifact=ch.get("artifact")
+                            )
+                            gallery_power = sum(gallery_rolls) + weapon_attack_bonus(ch, gallery, lines)
+                            lines.append(
+                                f"티비아 [폐장]: {' + '.join(map(str, gallery_rolls))} "
+                                f"→ 위력 {gallery_power} (누적 잃은 체력 21 달성)"
+                            )
+                            gallery_targets = [target_uid]
+                            other_gallery_targets = [
+                                candidate for candidate in other_team
+                                if candidate != target_uid and not is_dead(CHARACTERS[candidate])
+                            ]
+                            gallery_extra = random.sample(other_gallery_targets, min(5, len(other_gallery_targets)))
+                            gallery_targets.extend(gallery_extra)
+                            for gallery_uid in gallery_targets:
+                                gallery_target = CHARACTERS.get(gallery_uid)
+                                if not gallery_target or is_dead(gallery_target):
+                                    continue
+                                add_keyword(gallery_target, "신체관극", 1)
+                                gallery_target.setdefault("weapon_state", {})["신체관극 만료 라운드"] = int(battle.get("round", 1)) + 2
+                                apply_unopposed_hit(ch, gallery_target, gallery, gallery_power, lines, "폐장 - 설치 미술 제1호")
+                                touched.add(gallery_uid)
                     apply_blood_calamity(ch, target_ch, lines, "공격")
                     if special["base_name"] == "연계:타겟 지정" and ch.get("weapon") == "로직 아틀리에제 소총" and not is_dead(target_ch):
                         headshot = copy.deepcopy(load_skills()["헤드샷"])
