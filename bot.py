@@ -5784,6 +5784,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         lines.append("잔향: 어검술 위력 +1")
     if special.get("lost_hp_power"):
         lines.append(f"잃은 체력 25%당 코인 위력 +1: 코인 위력 +{special['lost_hp_power']}")
+    if special.get("variant") == "즉결처형[레바테인]":
+        lines.append(f"레바테인 해방 [즉결처형]: 잃은 체력 20당 위력 +1 — 위력 +{int(special.get('lebatain_execution', 0))}")
     if special.get("sanyeon_mark_bonus"):
         lines.append("삼연: 대상의 검흔 보유 — 최종 위력 +2")
     if special.get("madness_dance"):
