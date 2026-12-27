@@ -459,7 +459,7 @@ def try_first_ego_awakening(ch: dict, trigger: str, lines: Optional[list[str]] =
     statuses = ch.setdefault("statuses", {})
     mental = int(ch.get("mentality", 0))
     if config["name"] == "만년빙괴":
-        if trigger != "ally_death" or mental != -20:
+        if trigger != "ally_death" or mental > -20:
             return False
         ch["mentality"] = 15
     elif config["name"] == "자의선풍":
