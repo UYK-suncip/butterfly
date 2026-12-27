@@ -4347,6 +4347,8 @@ def trigger_sinking_on_hit(target: dict, lines: list[str], label: str) -> None:
     """침잠 수치의 절반만큼 피격 정신력을 감소시키고 개화 회복을 처리합니다."""
     statuses = target.setdefault("statuses", {})
     stacks = max(0, int(statuses.get("침잠", 0)))
+    if stacks <= 0:
+        return
     mental_damage = stacks // 2
     if mental_damage > 0 and not (int(statuses.get("자의식", 0)) > 0 and ego_is_active(target)):
         actual = apply_mental_damage(target, mental_damage, lines, f"{label}: 침잠 {stacks}")
