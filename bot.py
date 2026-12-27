@@ -4301,7 +4301,10 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
         chance = float(effect.get("chance", 100))
         keyword = str(effect.get("keyword", "")).strip()
         if keyword and chance_hit(chance):
-            add_keyword(defender, keyword, lines=lines)
+            if keyword == "화상":
+                grant_burn(attacker, defender, 1, lines, label)
+            else:
+                add_keyword(defender, keyword, lines=lines)
             lines.append(f"{label}: {keyword} 부여 ({chance:g}%)")
     wax = int(attacker.setdefault("statuses", {}).get("밀랍 날개", 0))
     if wax:
@@ -5129,7 +5132,10 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
                          coin_count: int, clash_won: bool, had_clash: bool) -> None:
     statuses = ch.setdefault("statuses", {})
     def self_kw(keyword: str, amount: int = 1, cap: Optional[int] = None):
-        gained = add_keyword(ch, keyword, amount, cap, lines=lines)
+        if keyword == "화상":
+            gained = grant_burn(ch, ch, amount, lines, f"스킬 {name}")
+        else:
+            gained = add_keyword(ch, keyword, amount, cap, lines=lines)
         if gained:
             lines.append(f"자신에게 {keyword} {gained} 부여")
         touched.add(uid)
