@@ -994,7 +994,11 @@ def adjust_weapon_durability(ch: dict, delta: int, lines: Optional[list[str]] = 
         return 0
     messages = lines if lines is not None else ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", [])
     if delta < 0:
-        messages.append(f"{weapon}: {reason or ('체력 감소' if weapon in ('티비아', '파시아') else '내구도 감소')} — 체력 {before} → {entry['hp']} / {entry['max_hp']}")
+        message = f"{weapon}: {reason or ('체력 감소' if weapon in ('티비아', '파시아') else '내구도 감소')} — 체력 {before} → {entry['hp']} / {entry['max_hp']}"
+        if weapon == "티비아":
+            total_lost = max(0, int(ch.setdefault("weapon_state", {}).get("티비아 잃은 체력 누적", 0)))
+            message += f" (누적 체력 소모: {total_lost})"
+        messages.append(message)
     else:
         messages.append(f"{weapon}: {reason or ('체력 회복' if weapon in ('티비아', '파시아') else '내구도 회복')} — 체력 {before} → {entry['hp']} / {entry['max_hp']}")
     if int(entry["hp"]) <= 0:
