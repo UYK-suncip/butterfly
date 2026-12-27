@@ -4345,13 +4345,10 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
 
 def trigger_sinking_on_hit(target: dict, lines: list[str], label: str) -> None:
     """침잠 수치의 절반만큼 피격 정신력을 감소시키고 개화 회복을 처리합니다."""
-    if int(target.setdefault("statuses", {}).get("자의식", 0)) > 0 and ego_is_active(target):
-        return
-    stacks = max(0, int(target.setdefault("statuses", {}).get("침잠", 0)))
-    if stacks <= 0:
-        return
+    statuses = target.setdefault("statuses", {})
+    stacks = max(0, int(statuses.get("침잠", 0)))
     mental_damage = stacks // 2
-    if mental_damage > 0:
+    if mental_damage > 0 and not (int(statuses.get("자의식", 0)) > 0 and ego_is_active(target)):
         actual = apply_mental_damage(target, mental_damage, lines, f"{label}: 침잠 {stacks}")
         lines.append(f"{label}: 침잠 {stacks} 발동, 정신력 -{actual}")
     bloom = max(0, int(target.setdefault("statuses", {}).get("개화", 0)))
