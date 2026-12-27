@@ -3809,6 +3809,10 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
         ch = CHARACTERS[uid]
         ch["temporary_skills"] = []
         ch["temporary_skill_expiry"] = {}
+        # 레바테인 해방 단계와 전투 중 누적 화상은 전투마다 새로 시작합니다.
+        for stage_status in ("1단계 봉인 해제", "2단계 봉인 해제", "레바테인 해방"):
+            ch.setdefault("statuses", {}).pop(stage_status, None)
+        ch.setdefault("weapon_state", {}).pop("레바테인 누적 화상", None)
         if ch.get("armor") == "하얀 베일":
             gained = add_keyword(ch, "시간 결손", 1)
             start_effects.setdefault(uid, []).append(f"하얀 베일: 전투 시작 시 시간 결손 +{gained}")
@@ -5232,7 +5236,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 state["pending_furioso"] = True
                 state["directive_progress"] = 9
                 state["directive_count"] = 0
-        else:
+        elif not state.get("directive_skill_reserved_this_turn", False):
             add_keyword(ch, "카르마", 5)
             special["directive_failed"] = True
     target_uid = action.get("target_uid")
@@ -6278,6 +6282,12 @@ async def progress_turn(interaction: discord.Interaction):
                 budget -= effective_skill_cost(enemy, skills[chosen])
                 if not skills[chosen].get("repeatable"):
                     candidates.remove(chosen)
+        exclusive_planned = next(
+            (name for name in planned if name in EXCLUSIVE_CURRENT_COST_SKILLS),
+            None,
+        )
+        if exclusive_planned:
+            planned = [exclusive_planned]
         for skill_name in planned:
             skill = skills.get(skill_name)
             if not skill:
@@ -6330,6 +6340,15 @@ async def progress_turn(interaction: discord.Interaction):
     if not any(queues.values()):
         await reply_error(interaction, "예약된 스킬이 없습니다. `/스킬사용`으로 먼저 예약하세요.")
         return
+
+    # 지령 스킬이 예약 큐 어디에 있든, 이번 턴의 다른 스킬 사용으로 카르마를 얻지 않습니다.
+    for participant_uid in players + enemies:
+        state = CHARACTERS[participant_uid].setdefault("weapon_state", {})
+        marked_skill = state.get("directive_marked_skill")
+        state["directive_skill_reserved_this_turn"] = bool(
+            marked_skill
+            and any(action.get("skill") == marked_skill for action in queues.get(participant_uid, []))
+        )
 
     await interaction.response.defer()
     actions = []
@@ -6720,6 +6739,11 @@ async def progress_turn(interaction: discord.Interaction):
             battle_ended = True
             break
 
+    for participant_uid in players + enemies:
+        CHARACTERS[participant_uid].setdefault("weapon_state", {}).pop(
+            "directive_skill_reserved_this_turn", None
+        )
+
     # 한쪽이 전멸했다면 남은 예약과 턴 효과를 처리하지 않고 전투를 종료합니다.
     boundary_lines = []
     if not battle_ended:
@@ -6858,7 +6882,13 @@ async def progress_turn(interaction: discord.Interaction):
 # ==================================
 
 
+EXCLUSIVE_CURRENT_COST_SKILLS = {"Furioso-Replica", "처분"}
+
+
 def effective_skill_cost(ch: dict, skill: dict) -> int:
+    name = skill.get("name", "")
+    if name in EXCLUSIVE_CURRENT_COST_SKILLS:
+        return max(1, int(ch.get("cost", 0)))
     cost = int(skill.get("cost", 0))
     weapon = ch.get("weapon")
     name = skill.get("name", "")
@@ -7384,6 +7414,17 @@ async def use_skill(
                     await reply_error(interaction, "대상으로 지정할 수 있는 생존 적이 없습니다.")
                     return
                 target_uid = random.choice(living_targets)
+        queued_actions = battle.setdefault("queues", {}).setdefault(uid, [])
+        has_exclusive_queued = any(
+            entry.get("skill") in EXCLUSIVE_CURRENT_COST_SKILLS for entry in queued_actions
+        )
+        if skill in EXCLUSIVE_CURRENT_COST_SKILLS and queued_actions:
+            await reply_error(interaction, f"`{skill}`은(는) 해당 턴에 단독으로만 사용할 수 있습니다. 이미 예약한 스킬을 취소한 뒤 예약하세요.")
+            return
+        if has_exclusive_queued:
+            await reply_error(interaction, "Furioso-Replica 또는 처분이 예약되어 있어 다른 스킬을 추가로 예약할 수 없습니다.")
+            return
+
         # 예약 시점에도 장비/키워드 사용 조건을 확인한다.
         special_gear = missing_special_gear(ch, found)
         if special_gear:
@@ -7400,8 +7441,14 @@ async def use_skill(
             if req in keyword_names and ch["statuses"].get(req, 0) <= 0:
                 await reply_error(interaction, f"`{req}` 키워드가 필요합니다.")
                 return
-        skill_cost = random_source_cost if random_source else effective_skill_cost(ch, found)
         cost_before = int(ch["cost"])
+        skill_cost = (
+            cost_before if skill in EXCLUSIVE_CURRENT_COST_SKILLS
+            else random_source_cost if random_source else effective_skill_cost(ch, found)
+        )
+        if skill in EXCLUSIVE_CURRENT_COST_SKILLS and cost_before <= 0:
+            await reply_error(interaction, f"`{skill}`을(를) 사용할 현재 코스트가 없습니다.")
+            return
         if ch["cost"] < skill_cost:
             await reply_error(interaction, f"코스트가 부족합니다. (필요 {skill_cost} / 보유 {ch['cost']})")
             return
