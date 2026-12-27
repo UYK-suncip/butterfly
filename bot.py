@@ -1294,6 +1294,10 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
             if devil_bullets >= 7:
                 damage += 2
             lines.append(f"{label}: 악마의 탄환 {devil_bullets} — 피해량 +{bonus_percent}%" + (" 및 추가 피해 +2" if devil_bullets >= 7 else ""))
+    if damage > 0 and attacker.get("weapon") == "사소취대(捨小取大)" and skill.get("unbreakable_coin", False):
+        before_bonus = damage
+        damage = int(damage * 1.10)
+        lines.append(f"{label}: 사소취대 [파죽지세] — 파괴불가코인 피해량 +10% ({before_bonus} → {damage})")
     if damage > 0:
         outgoing_guilt = max(0, int(attacker_statuses.get("죄악감", 0))) * 5
         incoming_guilt = max(0, int(defender_statuses.get("죄악감", 0))) * 5
@@ -5095,6 +5099,9 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
             if not is_dead(CHARACTERS[ally_uid]) and int(CHARACTERS[ally_uid].get("hp", 0)) < int(CHARACTERS[ally_uid].get("max_hp", 100)) * 0.5
         )
     base_name = skill.get("base_name", skill.get("name", ""))
+    if (is_attacker and ch.get("weapon") == "사소취대(捨小取大)"
+            and base_name == "이대도강(李代桃僵)"):
+        modifier -= 2
     if base_name == "육참":
         if int(statuses.get("새어나가는 달빛", 0)) > 0:
             modifier -= 2
@@ -5752,6 +5759,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if special["base_name"] == "테스트:오버클럭":
         ch.setdefault("weapon_state", {})["test_overload_next_turn"] = True
     skill_activates = (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
+    if (skill_activates and ch.get("weapon") == "사소취대(捨小取大)"
+            and special["base_name"] == "이대도강(李代桃僵)"):
+        gained_breath = add_keyword(ch, "호흡", 7)
+        special["flat_power"] += 5
+        lines.append(f"사소취대 [기회 포착]: 이대도강 사용 — 호흡 +{gained_breath}, 최종 위력 +5")
     if skill_activates and special["base_name"] == "단악(斷惡)":
         statuses = ch.setdefault("statuses", {})
         spent_sin = max(0, int(statuses.pop("죄", 0)))
@@ -5800,6 +5812,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             and found.get("unbreakable_coin", False)):
         found["_unbreakable_coin_destroyed"] = True
         lines.append("파괴불가코인 파괴: 스킬 효과는 발동하지만 피해량 절반 감소")
+        if ch.get("weapon") == "사소취대(捨小取大)":
+            special["flat_power"] += 5
+            lines.append("사소취대 [불가위야]: 파괴불가코인 파괴 — 최종 위력 +5")
     if (skill_activates and special["base_name"] == "광란의 유열(流悅)"
             and clash_context is not None and not clash_won and not no_clash_action
             and not found.get("no_clash", False)):
