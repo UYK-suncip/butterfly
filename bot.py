@@ -1217,9 +1217,7 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         damage += 1
     fracture = int(attacker.setdefault("statuses", {}).get("골절", 0))
     damage = max(0, damage - fracture)
-    verdict_penalty = sum(int(attacker.setdefault("statuses", {}).get(name, 0)) * amount
-                          for name, amount in (("재판", 3), ("징역", 5), ("벌금", 1), ("사형", 5)))
-    damage = max(0, damage - verdict_penalty)
+
     if int(defender.setdefault("statuses", {}).get("울림", 0)) and "타격" in skill.get("props", []):
         damage += 3 * int(defender["statuses"]["울림"])
     if karma >= 20:
