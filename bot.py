@@ -4759,9 +4759,9 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         add_keyword(defender, "출혈", 1)
         lines.append("파시아 [재료가 된 육체의 맥동]: 상대에게 출혈 1 부여")
         adjust_weapon_durability(attacker, -3, lines, "공격 시 소모")
-    if weapon in ("전기톱", "설득"):
-        max_hits = 4 if weapon == "전기톱" else 5
-        passive_name = "갈갈갈갈" if weapon == "전기톱" else "갈갈갈갈갈"
+    if weapon in ("살점 분쇄기", "설득"):
+        max_hits = 4 if weapon == "살점 분쇄기" else 5
+        passive_name = "갈갈갈갈" if weapon == "살점 분쇄기" else "갈갈갈갈갈"
         extra_hits = random.randint(0, max_hits)
         extra_damage = [random.randint(0, 3) for _ in range(extra_hits)]
         dealt = [apply_damage(defender, amount) for amount in extra_damage]
@@ -4770,7 +4770,7 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
             f"{weapon} [{passive_name}]: 추가 타격 {extra_hits}회 "
             f"({', '.join(str(x) for x in dealt) if dealt else '없음'}), 추가 피해 {total_extra}"
         )
-        bleed_chance = 10 if weapon == "전기톱" else 15
+        bleed_chance = 10 if weapon == "살점 분쇄기" else 15
         if chance_hit(bleed_chance):
             add_keyword(defender, "출혈", 1, lines=lines)
             lines.append(f"{weapon} [터져나가는 살점/대화와 합의]: 출혈 1 부여 ({bleed_chance}%)")
