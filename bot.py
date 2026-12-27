@@ -5070,6 +5070,7 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
             gallery = load_skills().get(gallery_name)
             if gallery:
                 skill = copy.deepcopy(gallery)
+                skill["base_name"] = name
                 special["tibia_gallery_trigger"] = True
                 special["variant"] = "폐장"
     if name == "타오르는 일격" and ego_is_active(ch) and ch.get("ego_state", {}).get("name") == "밀랍날개":
