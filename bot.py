@@ -3291,50 +3291,6 @@ class ClashSettingsModal(discord.ui.Modal):
         await refresh_sheet(self.uid)
 
 
-class EgoTestSelect(discord.ui.Select):
-    def __init__(self, uid: str):
-        self.uid = uid
-        options = [
-            discord.SelectOption(label="만년빙괴", description="SnowBall · 합 +2 · 턴당 정신력 -6"),
-            discord.SelectOption(label="자의선풍", description="seotive · 합 +1 · 턴당 정신력 -4"),
-            discord.SelectOption(label="집행권고", description="뉴갓 · 합 +4 · 턴당 정신력 -8"),
-        ]
-        super().__init__(placeholder="테스트 개화할 E.G.O 선택", min_values=1, max_values=1, options=options)
-
-    async def callback(self, interaction: discord.Interaction):
-        ch = CHARACTERS[self.uid]
-        settings = {
-            "만년빙괴": {"clash_bonus": 2, "mental_drain": 6},
-            "자의선풍": {"clash_bonus": 1, "mental_drain": 4},
-            "집행권고": {"clash_bonus": 4, "mental_drain": 8},
-        }
-        ego_name = self.values[0]
-        ch["ego_state"] = {"name": ego_name, "turns": 3, **settings[ego_name]}
-        ch["ego_ever_awakened"] = True
-        ch["ego_awakened_name"] = ego_name
-        ch["ego_corrosion_armed"] = True
-        ch["ego_corrosion_pending"] = False
-        save_characters()
-        await refresh_sheet(self.uid)
-        await interaction.response.edit_message(
-            content=f"**{ego_name}** 테스트 개화 완료! 3턴 동안 합 +{settings[ego_name]['clash_bonus']}, 턴 시작 시 정신력 -{settings[ego_name]['mental_drain']} 적용.",
-            view=None,
-        )
-
-
-class EgoTestView(discord.ui.View):
-    def __init__(self, uid: str):
-        super().__init__(timeout=120)
-        self.uid = uid
-        self.add_item(EgoTestSelect(uid))
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if str(interaction.user.id) != self.uid and not is_server_admin(interaction):
-            await interaction.response.send_message("캐릭터 소유자 또는 서버 관리자만 사용할 수 있습니다.", ephemeral=True)
-            return False
-        return True
-
-
 class EgoAwakenView(discord.ui.View):
     def __init__(self, uid: str, battle_key: str):
         super().__init__(timeout=120)
@@ -3444,11 +3400,7 @@ class ManageView(discord.ui.View):
             self.add_item(previous_status)
             self.add_item(following_status)
 
-        if page == PAGE_CLASH:
-            ego_test_button = discord.ui.Button(label="E.G.O 테스트 개화", style=discord.ButtonStyle.success, row=0)
-            ego_test_button.callback = self.open_ego_test
-            self.add_item(ego_test_button)
-            clash_button = discord.ui.Button(label="합 설정 수정", style=discord.ButtonStyle.primary, row=4)
+
             clash_button.callback = self.edit_clash_settings
             self.add_item(clash_button)
 
@@ -3460,13 +3412,6 @@ class ManageView(discord.ui.View):
         toggle = discord.ui.Button(label=toggle_label, style=discord.ButtonStyle.secondary, row=4)
         toggle.callback = self.toggle_page
         self.add_item(toggle)
-
-    async def open_ego_test(self, interaction: discord.Interaction):
-        await interaction.response.send_message(
-            "테스트로 개화시킬 E.G.O를 선택하세요.",
-            view=EgoTestView(self.uid),
-            ephemeral=True,
-        )
 
     async def edit_clash_settings(self, interaction: discord.Interaction):
         await interaction.response.send_modal(ClashSettingsModal(self.uid, self.page, self.status_page))
