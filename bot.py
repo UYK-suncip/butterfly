@@ -1805,9 +1805,9 @@ EGO_SKILL_LINES = {
         "활공: 비공격스킬 [자신의 정신력을 최대 20 소모하여 체력 회복] [0]",
     ],
     "만년빙괴": [
-        "서리쇄도: 4코인/코인값+4 [성질:마법/빙결] [상대에게 서리 2, 침잠 2 부여] [5]",
+        "서리쇄도: 4코인/코인값+4 [성질:마법/빙결] [상대에게 서리 2 부여] [상대에게 침잠 2 부여] [5]",
         "만년설: 3코인/코인값+6 [성질:마법/빙결] [상대의 서리 2당 위력 +2] [5]",
-        "빙괴낙하: 2코인/코인값+10 [성질:마법/빙결] [침잠 2 부여] [5]",
+        "빙괴낙하: 2코인/코인값+10 [성질:마법/빙결] [상대에게 침잠 2 부여] [5]",
         "절대영도: 1코인/코인값+2 [성질:마법/빙결] [상대에게 동상 부여] [5]",
     ],
     "자의선풍": [
@@ -5128,12 +5128,8 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
             lines.append(f"{target_ch['name']}에게 {keyword} {amount} 부여")
     if name in ("섬동참", "뇌격", "극광파쇄권", "위진참(位進斬)") or (name == "청린화" and special.get("variant") == "도깨비팔") or (name == "신속선" and special.get("variant") == "seotive"):
         self_kw("신속")
-    if name == "수월풍가":
-        self_kw("호흡", 3)
     if name == "열원차단":
         self_kw("자의식")
-    if name == "탐험시작":
-        self_kw("열정", 5)
     if name == "보물탐색":
         self_kw("보물")
         self_kw("호흡", 3)
@@ -5147,25 +5143,7 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
             ally["mentality"] = clamp_mentality(before + 10)
             touched.add(ally_uid)
             lines.append(f"{ally['name']} — 체력 +{healed}, 정신력 +{ally['mentality'] - before}")
-    if name == "서리쇄도" and target_ch is not None:
-        target_kw("서리", 2)
-        target_kw("침잠", 2)
-    if name == "빙괴낙하" and target_ch is not None:
-        target_kw("침잠", 2)
-    if name == "절대영도" and target_ch is not None:
-        target_kw("동상")
-    if name == "연쇄선신" and target_ch is not None:
-        target_kw("둔화")
-    if name == "심판선고" and target_ch is not None:
-        target_kw("재판")
-    if name == "무죄부정" and target_ch is not None:
-        target_kw("유죄")
-    if name == "절체절명" and target_ch is not None:
-        target_kw("위기")
-    if name == "영겁빙쇄" and target_ch is not None:
-        target_kw("서리", 3)
-    if name == "과의식증" and target_ch is not None:
-        target_kw("내면")
+    # 상대/본인 키워드 부여는 parse_skill의 effects가 처리합니다.
     if name == "쐐기 대형 전개":
         self_kw("질풍")
         linked = find_ally_with_gear(own_team, uid, "라미에르[여명]", "라미에르[황혼]", "여명", "황혼")
@@ -6301,6 +6279,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 lines.append(f"{kw}{amount_text} 부여 성공 — {who_ch['name']}")
 
         for effect in found["stat_effects"]:
+            if special["base_name"] == "휴식시간":
+                continue
             if effect["stat"] == "hp" and "아군 전체 체력 +5" in found["raw"]:
                 continue
             if effect["stat"] == "mentality" and "자신의 정신력 -5" in found["raw"]:
