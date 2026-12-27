@@ -5067,7 +5067,6 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         if (int(state.get("티비아 잃은 체력 누적", 0)) >= 21
                 and not state.get("티비아 폐장 발동")):
             special["tibia_gallery_trigger"] = True
-            state["티비아 폐장 발동"] = True
     if name == "타오르는 일격" and ego_is_active(ch) and ch.get("ego_state", {}).get("name") == "밀랍날개":
         ego_line = next(line for line in EGO_SKILL_LINES["밀랍날개"] if parse_skill(line)["name"] == "타오르는 일격")
         skill = parse_skill(ego_line)
@@ -6384,6 +6383,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     if special.get("tibia_gallery_trigger") and not is_dead(target_ch):
                         gallery = load_skills().get("폐장 - 설치 미술 제1호 ‘여러분들이 흩뿌린 살과 뼈가 객석이 되어’")
                         if gallery:
+                            ch.setdefault("weapon_state", {})["티비아 폐장 발동"] = True
                             gallery_rolls, _, gallery_omitted = roll_skill(
                                 gallery, ch["mentality"], ch["statuses"], artifact=ch.get("artifact")
                             )
