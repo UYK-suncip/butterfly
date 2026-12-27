@@ -485,11 +485,17 @@ def try_first_ego_awakening(ch: dict, trigger: str, lines: Optional[list[str]] =
 
 
 def end_character_ego(ch: dict, lines: Optional[list[str]] = None) -> None:
-    if ch.get("ego_state", {}).get("name") == "집행권고":
-        statuses = ch.setdefault("statuses", {})
-        removed = [k for k in ("재판", "징역", "벌금", "사형") if statuses.pop(k, None)]
+    ego_state = ch.get("ego_state", {})
+    if ego_state.get("name") == "집행권고":
+        removed = set()
+        targets = [ch]
+        targets.extend(CHARACTERS[uid] for uid in ego_state.get("verdict_targets", [])
+                       if uid in CHARACTERS and CHARACTERS[uid] is not ch)
+        for target in targets:
+            statuses = target.setdefault("statuses", {})
+            removed.update(k for k in ("재판", "징역", "벌금", "사형") if statuses.pop(k, None))
         if removed and lines is not None:
-            lines.append("집행권고 종료: " + ", ".join(removed) + " 제거")
+            lines.append("집행권고 종료: " + ", ".join(sorted(removed)) + " 제거")
     ch.pop("ego_state", None)
     if lines is not None:
         lines.append("E.G.O 각성 상태 종료")
@@ -6267,6 +6273,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         grant_skill_keywords(special["base_name"], ch, target_ch, own_team, uid, special,
                              lines, touched, found["coins"], clash_won,
                              clash_context is not None and not no_clash_action)
+        if (skill_activates and ch.get("ego_state", {}).get("name") == "집행권고"
+                and special["base_name"] in ("심판선고", "재판진행", "죄형집행", "사형집행")
+                and target_uid):
+            verdict_targets = ch["ego_state"].setdefault("verdict_targets", [])
+            if target_uid not in verdict_targets:
+                verdict_targets.append(target_uid)
         if skill_activates and target_ch is not None:
             for enemy_effect in found.get("enemy_effects", []):
                 if enemy_effect.get("trigger"):
