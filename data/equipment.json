@@ -1227,32 +1227,28 @@
     },
     {
       "name": "전기톱",
-      "tier": "2급",
+      "tier": "3급",
       "slot": "weapon",
-      "slashing_power": 4,
-      "other_power": 4,
+      "slashing_power": 3,
+      "other_power": 3,
       "materials": [
         {
-          "name": "전기톱",
-          "amount": 1
+          "name": "철",
+          "amount": 7
         },
         {
-          "name": "뼈",
-          "amount": 11
+          "name": "구리",
+          "amount": 2
         },
         {
-          "name": "합금",
+          "name": "청동",
           "amount": 4
         }
       ],
       "passives": [
         {
-          "name": "갈갈갈갈",
-          "description": "공격 시 0~3의 추가 피해를 0~4회 입힌다."
-        },
-        {
-          "name": "터져나가는 살점",
-          "description": "공격 시 10% 확률로 출혈 발동."
+          "name": "갈갈갈",
+          "description": "공격 시 0~3의 추가 피해를 0~3회 입힌다."
         }
       ]
     },
@@ -1711,6 +1707,37 @@
         {
           "name": "고해",
           "description": "턴 시작 시 체력 50% 이하이고 죄악감 7 이상이면 단악(斷惡)을 이번 턴 임시 스킬 슬롯에 추가."
+        }
+      ]
+    },
+    {
+      "name": "살점 분쇄기",
+      "tier": "2급",
+      "slot": "weapon",
+      "slashing_power": 4,
+      "other_power": 4,
+      "materials": [
+        {
+          "name": "전기톱",
+          "amount": 1
+        },
+        {
+          "name": "뼈",
+          "amount": 11
+        },
+        {
+          "name": "합금",
+          "amount": 4
+        }
+      ],
+      "passives": [
+        {
+          "name": "갈갈갈갈",
+          "description": "공격 시 0~3의 추가 피해를 0~4회 입힌다."
+        },
+        {
+          "name": "터져나가는 살점",
+          "description": "공격 시 10% 확률로 출혈 발동."
         }
       ]
     },
