@@ -7562,6 +7562,10 @@ async def skill_autocomplete(interaction: discord.Interaction, current: str):
         available = available_character_skills(ch)
         available.extend(n for n in ch.get("temporary_skills", []) if n not in available)
     catalog = load_skills()
+    queued_skills = {
+        str(entry.get("skill", ""))
+        for entry in battle.get("queues", {}).get(uid, [])
+    }
     choices = []
     for name in available:
         if current.lower() not in name.lower():
@@ -7570,9 +7574,11 @@ async def skill_autocomplete(interaction: discord.Interaction, current: str):
         if not skill_data:
             continue
         cost = effective_skill_cost(ch, skill_data)
+        display_name = "".join(char + ("\u0336" if name in queued_skills else "") for char in name)
+        suffix = " (예약됨)" if name in queued_skills else ""
         choices.append(
             app_commands.Choice(
-                name=f"{name} (코스트 {cost})"[:100],
+                name=f"{display_name}{suffix} (코스트 {cost})"[:100],
                 value=name[:100],
             )
         )
@@ -7684,7 +7690,13 @@ async def use_skill(
         random_source_cost = effective_skill_cost(ch, found)
         skill_catalog = load_skills()
         skill_pool = []
+        already_queued = {
+            str(entry.get("skill", ""))
+            for entry in battle.setdefault("queues", {}).get(uid, [])
+        }
         for candidate_name in available_character_skills(ch):
+            if candidate_name in already_queued:
+                continue
             candidate = skill_catalog.get(candidate_name)
             if not candidate or candidate_name == "도박수":
                 continue
@@ -7739,6 +7751,9 @@ async def use_skill(
                     return
                 target_uid = random.choice(living_targets)
         queued_actions = battle.setdefault("queues", {}).setdefault(uid, [])
+        if any(entry.get("skill") == skill for entry in queued_actions):
+            await reply_error(interaction, f"`{skill}`은(는) 이미 이번 턴에 예약되어 있습니다. 같은 스킬은 한 번만 예약할 수 있습니다.")
+            return
         has_exclusive_queued = any(
             entry.get("skill") in EXCLUSIVE_CURRENT_COST_SKILLS for entry in queued_actions
         )
