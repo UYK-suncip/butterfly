@@ -2628,6 +2628,22 @@ NON_TRAINABLE_SKILLS = {
     "로직 아틀리에제 고속분쇄탄",
     "처분",
     "Furioso-Replica",
+    "비섬보",
+    "비검잔위",
+    "무진검결",
+    "만검귀종",
+    "츠루기리",
+    "억새흘리기",
+    "사쿠라센",
+    "코오쟌",
+    "쐐기 대형 전개",
+    "쾌속찌르기",
+    "섬광의창",
+    "꿰뚫기",
+    "아지랑이",
+    "태양의섬광",
+    "태양빛검",
+    "양력일참",
 }
 
 
@@ -7646,6 +7662,21 @@ async def use_skill(
     if not found:
         await reply_error(interaction, f"`{skill}` 스킬이 skills.json 에 없습니다.")
         return
+    if skill == "코오쟌":
+        hand_statuses = ch.setdefault("statuses", {})
+        insufficient_hands = [
+            name for name in ("송학", "억새", "청벚꽃")
+            if int(hand_statuses.get(name, 0)) < 2
+        ]
+        if insufficient_hands:
+            details = " / ".join(
+                f"{name} {int(hand_statuses.get(name, 0))}" for name in insufficient_hands
+            )
+            await reply_error(
+                interaction,
+                f"코오쟌은 송학·억새·청벚꽃 패가 각각 2개 이상 있어야 사용할 수 있습니다. 부족: {details}"
+            )
+            return
     random_source = None
     random_source_cost = None
     if skill == "도박수":
