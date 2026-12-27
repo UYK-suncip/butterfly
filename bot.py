@@ -5634,6 +5634,7 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
 
 
 async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_context: Optional[dict] = None, progress_callback=None) -> tuple[discord.Embed, set[str]]:
+    lines = []
     ch = CHARACTERS[uid]
     if (int(ch.setdefault("statuses", {}).get("흐트러짐", 0)) > 0
             or ch.setdefault("weapon_state", {}).get("staggered_this_turn")
@@ -5803,7 +5804,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         extra_target_uids = random.sample(extra_target_candidates, min(weight, len(extra_target_candidates)))
     is_opponent = bool(target_uid and target_ch is not None and (target_uid in other_team or ch.get("weapon") == "혈겁마도-업(業)"))
     is_ally = bool(target_uid and target_uid in own_team and target_ch is not None)
-    lines, touched = [], {uid}
+    touched = {uid}
     if special.get("dog_wolf_field"):
         field_lines = []
         activate_dog_wolf_field(battle, uid, field_lines)
