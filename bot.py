@@ -6407,10 +6407,14 @@ def battle_team_health_text(team: list[str]) -> str:
         max_hp = max(1, int(ch.get("max_hp", 100)))
         mentality = int(ch.get("mentality", 0))
         cost = int(ch.get("cost", 0))
+        stagger_line = flow_line_threshold(ch)
+        stagger_percent = min(100, 50 + max(0, int(ch.setdefault("statuses", {}).get("흐트선 당김", 0))))
+        stagger_state = " · 흐트러짐선 도달" if hp <= stagger_line and not is_dead(ch) else ""
         state = " (전투불능)" if is_dead(ch) else ""
         entries.append(
             f"• {ch.get('name', uid)}: 체력 {hp}/{max_hp} · "
-            f"정신력 {mentality:+d} · 코스트 {cost}{state}"
+            f"흐트선 {stagger_line:g}/{max_hp} ({stagger_percent}%)"
+            f"{stagger_state} · 정신력 {mentality:+d} · 코스트 {cost}{state}"
         )
     return "\n".join(entries) if entries else "참가자 없음"
 
