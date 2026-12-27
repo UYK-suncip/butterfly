@@ -6380,7 +6380,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         add_keyword(ch, "호흡", 3)
                         lines.append("삼생연분: 합 위력 +1, 대상 화상 2·출혈 2, 자신 호흡 3")
                     apply_weapon_hit_passives(ch, target_ch, found, found["coins"], lines)
-                    if special.get("tibia_gallery_trigger") and not is_dead(target_ch):
+                    if special.get("tibia_gallery_trigger"):
                         gallery = load_skills().get("폐장 - 설치 미술 제1호 ‘여러분들이 흩뿌린 살과 뼈가 객석이 되어’")
                         if gallery:
                             ch.setdefault("weapon_state", {})["티비아 폐장 발동"] = True
