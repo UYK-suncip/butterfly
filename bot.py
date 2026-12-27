@@ -1139,7 +1139,7 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True) -> int:
                 )
                 return 0
     ch["hp"] = current_hp - damage
-    if damage > 0 and ch.get("weapon") == "티비아" and weapon_effects_enabled(ch):
+    if damage > 0 and ch.get("weapon") == "티비아":
         state = ch.setdefault("weapon_state", {})
         state["티비아 잃은 체력 누적"] = max(0, int(state.get("티비아 잃은 체력 누적", 0))) + damage
     try_first_ego_awakening(ch, "hp_change")
@@ -2777,7 +2777,7 @@ TRAINING_TABLES = {
 
 # 다른 스킬의 효과로 연계·후속 발동되거나 전투 중 생성되는 스킬은 수련 대상이 아닙니다.
 NON_TRAINABLE_SKILLS = {
-    "폐장 - 설치 미술 제1호 ‘여러분들이 흩뿌린 살과 뼈가 객석이 되어’", "즉결처형[레바테인]", "폐장 - 설치 미술 제1호 ‘여러분들이 흩뿌린 살과 뼈가 객석이 되어’",
+    "폐장 - 설치 미술 제1호 ‘여러분들이 흩뿌린 살과 뼈가 객석이 되어’", "즉결처형[레바테인]",
     "골단",
     "헤드샷",
     "로직 아틀리에제 고속분쇄탄",
@@ -5054,10 +5054,10 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
                 special["variant"] = "즉결처형[레바테인]"
         elif int(statuses.get("2단계 봉인 해제", 0)) > 0:
             skill["props"] = ["베기"]
-            skill["effects"] = [{"chance": 100.0, "target": "상대", "keyword": "출혈 1"}]
+            skill["effects"] = [{"chance": 100.0, "target": "상대", "keyword": "출혈", "amount": 1}]
             special["variant"] = "레바테인 2단계"
         elif int(statuses.get("1단계 봉인 해제", 0)) > 0:
-            skill["effects"] = [{"chance": 100.0, "target": "상대", "keyword": "출혈 4"}]
+            skill["effects"] = [{"chance": 100.0, "target": "상대", "keyword": "출혈", "amount": 4}]
             special["variant"] = "레바테인 1단계"
     if name == "티비아의 멜로디" and ch.get("weapon") == "티비아" and weapon_effects_enabled(ch):
         state = ch.setdefault("weapon_state", {})
