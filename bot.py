@@ -408,6 +408,92 @@ def ego_is_active(ch: dict) -> bool:
     return bool(state.get("permanent")) or int(state.get("turns", 0)) > 0
 
 
+EGO_CHARACTER_CONFIG = {
+    "SnowBall": {"name": "만년빙괴", "clash_bonus": 2, "mental_drain": 6},
+    "seotive": {"name": "자의선풍", "clash_bonus": 1, "mental_drain": 4},
+    "뉴갓": {"name": "집행권고", "clash_bonus": 4, "mental_drain": 8},
+    "므양": {"name": "나침반극", "clash_bonus": 2, "mental_drain": 0, "activation_mental_cost": 6},
+}
+
+
+def ego_config_for(ch: dict) -> Optional[dict]:
+    return EGO_CHARACTER_CONFIG.get(str(ch.get("name", "")).strip())
+
+
+def activate_character_ego(ch: dict, battle: Optional[dict] = None,
+                            lines: Optional[list[str]] = None) -> bool:
+    config = ego_config_for(ch)
+    if not config or ego_is_active(ch):
+        return False
+    ch["ego_state"] = {"name": config["name"], "turns": 3,
+                       "clash_bonus": config["clash_bonus"], "mental_drain": config["mental_drain"]}
+    ch["ego_ever_awakened"] = True
+    ch["ego_awakened_name"] = config["name"]
+    ch["ego_corrosion_armed"] = True
+    ch["ego_corrosion_pending"] = False
+    cost = int(config.get("activation_mental_cost", 0))
+    if cost:
+        before = int(ch.get("mentality", 0))
+        ch["mentality"] = clamp_mentality(before - cost)
+        if lines is not None:
+            lines.append(f"{config['name']}: 정신력 -{before - ch['mentality']}")
+    if battle is not None:
+        uid = next((x for x in battle.get("players", []) + battle.get("enemies", [])
+                    if CHARACTERS.get(x) is ch), None)
+        if uid:
+            used = battle.setdefault("ego_used", [])
+            if uid not in used:
+                used.append(uid)
+    if lines is not None:
+        lines.append(f"E.G.O 개화: {config['name']} — 합 위력 +{config['clash_bonus']} (3턴)")
+    return True
+
+
+def try_first_ego_awakening(ch: dict, trigger: str, lines: Optional[list[str]] = None) -> bool:
+    if ch.get("ego_ever_awakened") or ego_is_active(ch):
+        return False
+    config = ego_config_for(ch)
+    if not config:
+        return False
+    statuses = ch.setdefault("statuses", {})
+    mental = int(ch.get("mentality", 0))
+    if config["name"] == "만년빙괴":
+        if trigger != "ally_death" or mental != -20:
+            return False
+        ch["mentality"] = 15
+    elif config["name"] == "자의선풍":
+        if mental > -20 or int(statuses.get("화상", 0)) < 15:
+            return False
+        statuses.pop("화상", None)
+        ch["mentality"] = 15
+    elif config["name"] == "집행권고":
+        if trigger != "survived_overkill":
+            return False
+        healed = apply_healing(ch, max(1, int(ch.get("max_hp", 100)) // 2))
+        if lines is not None:
+            lines.append(f"집행권고 최초 개화 조건: 체력 +{healed}")
+    elif config["name"] == "나침반극":
+        if int(ch.get("hp", 0)) > int(ch.get("max_hp", 100)) * 0.10 or mental < 20:
+            return False
+    battle = next((b for b in ACTIVE_BATTLES.values()
+                   if any(CHARACTERS.get(x) is ch for x in b.get("players", []) + b.get("enemies", []))), None)
+    ok = activate_character_ego(ch, battle, lines)
+    if ok and lines is not None and config["name"] in ("만년빙괴", "자의선풍", "나침반극"):
+        lines.append(f"{config['name']} 최초 개화 조건 충족")
+    return ok
+
+
+def end_character_ego(ch: dict, lines: Optional[list[str]] = None) -> None:
+    if ch.get("ego_state", {}).get("name") == "집행권고":
+        statuses = ch.setdefault("statuses", {})
+        removed = [k for k in ("재판", "징역", "벌금", "사형") if statuses.pop(k, None)]
+        if removed and lines is not None:
+            lines.append("집행권고 종료: " + ", ".join(removed) + " 제거")
+    ch.pop("ego_state", None)
+    if lines is not None:
+        lines.append("E.G.O 각성 상태 종료")
+
+
 TENSHOUSEI_SKILL_SET = ["삼연", "삼연-잔", "절명", "공간참"]
 
 
@@ -1021,12 +1107,18 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True) -> int:
                 )
                 return 0
     ch["hp"] = current_hp - damage
+    try_first_ego_awakening(ch, "hp_change")
     if damage > 0 and ch.get("weapon") in ("티비아", "파시아"):
         adjust_weapon_durability(ch, damage, reason="사용자 체력 손실에 따른 공명 회복")
     if can_stagger and damage > 0 and ch["hp"] <= flow_line_threshold(ch):
         mark_flow_line_stagger(ch)
     if current_hp > 0 and ch["hp"] <= 0:
         death_lines = trigger_ring_on_ally_death(ch)
+        _, _, own_team, _ = fate_team(ch)
+        for ally_uid in own_team:
+            ally = CHARACTERS.get(ally_uid)
+            if ally is not None and ally is not ch:
+                try_first_ego_awakening(ally, "ally_death", death_lines)
         if death_lines:
             _, _, own_team, other_team = fate_team(ch)
             for ally_uid in own_team + other_team:
@@ -1051,6 +1143,7 @@ def apply_mental_damage(ch: dict, amount: int, lines: list[str], source: str) ->
         return 0
     ch["mentality"] = clamp_mentality(before - requested)
     actual = before - ch["mentality"]
+    try_first_ego_awakening(ch, "mental_loss", lines)
     if ch.get("artifact") == "e.g.o::밀랍날개 - 추락" and int(ch.get("mentality", 0)) < 0:
         deactivate_wax_ego(ch, lines)
     if actual > 0 and ch.get("armor") == "리우 제식 도복":
@@ -1110,6 +1203,7 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     if defender.get("artifact") == "저주의 부적":
         damage += 1
     damage += int(defender.setdefault("statuses", {}).get("예지안 과열", 0)) * 3
+    damage += 3 * int(defender.setdefault("statuses", {}).get("위기", 0))
     for verdict in ("재판", "징역", "벌금", "사형"):
         if int(defender.setdefault("statuses", {}).get(verdict, 0)) > 0:
             damage += {"재판": 3, "징역": 1, "벌금": 5, "사형": 10}[verdict]
@@ -1122,6 +1216,10 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         damage += 1
     fracture = int(attacker.setdefault("statuses", {}).get("골절", 0))
     damage = max(0, damage - fracture)
+    frost_penalty = (max(0, int(attacker.setdefault("statuses", {}).get("서리", 0))) // 3) * 2
+    verdict_penalty = sum(int(attacker.setdefault("statuses", {}).get(name, 0)) * amount
+                          for name, amount in (("재판", 3), ("징역", 5), ("벌금", 1), ("사형", 5)))
+    damage = max(0, damage - frost_penalty - verdict_penalty)
     if int(defender.setdefault("statuses", {}).get("울림", 0)) and "타격" in skill.get("props", []):
         damage += 3 * int(defender["statuses"]["울림"])
     if karma >= 20:
@@ -1367,6 +1465,13 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         elif keyword == "격정의 마음":
             healed = apply_healing(ch, stacks)
             lines.append(f"격정의 마음 {stacks}: 턴 종료 체력 +{healed}")
+        elif keyword == "열정":
+            remaining = max(0, stacks - 1)
+            if remaining:
+                statuses["열정"] = remaining
+            else:
+                statuses.pop("열정", None)
+            lines.append(f"열정: {stacks} → {remaining} (턴 종료 감소)")
         elif keyword == "보호":
             remaining = max(0, stacks - 1)
             if remaining:
@@ -1464,6 +1569,8 @@ def grant_burn(source: dict, target: dict, amount: int, lines: list[str], label:
     """화상을 부여하고, 부여자의 레바테인 누적 화상에 반영합니다."""
     gained = add_keyword(target, "화상", amount)
     record_lebatain_burn(source, gained, lines, label)
+    if gained:
+        try_first_ego_awakening(target, "burn_gain", lines)
     return gained
 
 
@@ -1509,6 +1616,7 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         else:
             weapon_state.pop("small_wish_bonus_next_cost", None)
             lines.append("작은 소망 [소망]: 발동하지 않음 (40%)")
+    try_first_ego_awakening(ch, "turn_start", lines)
     if ch.get("weapon") == "레바테인" and weapon_effects_enabled(ch):
         stage = 3 if int(statuses.get("레바테인 해방", 0)) else 2 if int(statuses.get("2단계 봉인 해제", 0)) else 1 if int(statuses.get("1단계 봉인 해제", 0)) else 0
         burn = 1 + (1 if stage in (1, 2) else 2 if stage == 3 else 0)
@@ -1567,8 +1675,7 @@ def apply_turn_start_effects(uid: str) -> list[str]:
             lines.append(f"E.G.O 유지: 정신력 {before} → {ch['mentality']} (-{actual_drain})")
         ego_state["turns"] = int(ego_state["turns"]) - 1
         if ego_state["turns"] <= 0:
-            ch.pop("ego_state", None)
-            lines.append("E.G.O 각성 상태 종료")
+            end_character_ego(ch, lines)
     if ch.get("enemy_passive") == "envy":
         before = int(ch.get("mentality", 0))
         ch["mentality"] = clamp_mentality(before + 5)
@@ -1698,29 +1805,36 @@ EGO_SKILL_LINES = {
         "활공: 비공격스킬 [자신의 정신력을 최대 20 소모하여 체력 회복] [0]",
     ],
     "만년빙괴": [
-        "서리쇄도: 4코인 / 코인값 +4 [성질:마법/빙결] [상대에게 서리 2 부여] [5]",
-        "만년설: 3코인 / 코인값 +6 [성질:마법/빙결] [5]",
-        "빙괴낙하: 2코인 / 코인값 +10 [성질:마법/빙결] [5]",
-        "절대영도: 1코인 / 코인값 +2 [성질:마법/빙결] [상대에게 동상 부여] [5]",
+        "서리쇄도: 4코인/코인값+4 [성질:마법/빙결] [상대에게 서리 2, 침잠 2 부여] [5]",
+        "만년설: 3코인/코인값+6 [성질:마법/빙결] [5]",
+        "빙괴낙하: 2코인/코인값+10 [성질:마법/빙결] [침잠 2 부여] [5]",
+        "절대영도: 1코인/코인값+2 [성질:마법/빙결] [상대에게 동상 부여] [5]",
     ],
     "자의선풍": [
-        "수월풍가: 5코인 / 코인값 +5 [성질:seotive] [자신에게 신속 부여] [파괴불가코인] [5]",
-        "열원차단: 4코인 / 코인값 +3 [성질:seotive] [자신에게 자의식 부여] [5]",
-        "연쇄선신: 2코인 / 코인값 +9 [성질:seotive] [상대에게 둔화 부여] [5]",
-        "강호낭만: 2코인 / 코인값 +8 [성질:seotive] [5]",
+        "수월풍가: 5코인/코인값+5 [성질:seotive] [자신에게 호흡 3 부여] [파괴불가코인] [5]",
+        "열원차단: 4코인/코인값+3 [성질:seotive] [자신에게 자의식 부여] [5]",
+        "연쇄선신: 2코인/코인값+9 [성질:seotive] [상대에게 둔화 부여] [5]",
+        "강호낭만: 2코인/코인값+8 [성질:seotive] [자신의 침잠 1당 위력 +1] [5]",
     ],
     "집행권고": [
-        "심판선고: 1코인 / 코인값 +2 [성질:집행] [상대에게 재판 부여] [5]",
-        "재판진행: 3코인 / 코인값 +5 [성질:집행] [5]",
-        "죄형집행: 6코인 / 코인값 +0 [성질:집행] [5]",
-        "사형집행: 1코인 / 코인값 +0 [성질:집행] [5]",
+        "심판선고: 1코인/코인값+2 [성질:집행] [상대에게 재판 부여] [5]",
+        "재판진행: 3코인/코인값+5 [성질:집행] [5]",
+        "죄형집행: 6코인/코인값+0 [성질:집행] [5]",
+        "사형집행: 1코인/코인값+0 [성질:집행] [5]",
+    ],
+    "나침반극": [
+        "탐험시작: 4코인/코인값+4 [성질:모험] [자신에게 열정 5 부여] [5]",
+        "휴식시간: 아군 전체의 정신력/체력 +10 [성질:모험] [5]",
+        "역경돌파: 5코인/코인값+4 [성질:모험] [5]",
+        "보물탐색: 4코인/코인값+3 [성질:모험] [자신에게 보물 부여] [5]",
     ],
 }
 
 EGO_CORROSION_LINES = {
-    "만년빙괴": "영겁빙쇄: 3코인 / 코인값 +5 [성질:마법/빙결] [전체 범위, 피아식별불가] [파괴불가코인] [0]",
-    "자의선풍": "과의식증: 5코인 / 코인값 +4 [성질:seotive] [전체 범위, 피아식별불가] [파괴불가코인] [0]",
-    "집행권고": "무죄부정: 5코인 / 코인값 +5 [성질:집행] [전체 범위, 피아식별불가] [파괴불가코인] [0]",
+    "만년빙괴": "영겁빙쇄: 3코인/코인값+5 [성질:마법/빙결] [상대에게 서리 3 부여] [전체 범위, 피아식별불가] [파괴불가코인] [0]",
+    "자의선풍": "과의식증: 5코인/코인값+4 [성질:seotive] [상대에게 내면 부여] [전체 범위, 피아식별불가] [파괴불가코인] [0]",
+    "집행권고": "무죄부정: 5코인/코인값+5 [성질:집행] [상대에게 유죄 부여] [전체 범위, 피아식별불가] [파괴불가코인] [0]",
+    "나침반극": "절체절명: 7코인/코인값+3 [성질:모험] [상대에게 위기 부여] [전체 범위, 피아식별불가] [파괴불가코인] [0]",
 }
 
 
@@ -3218,6 +3332,46 @@ class EgoTestView(discord.ui.View):
         return True
 
 
+class EgoAwakenView(discord.ui.View):
+    def __init__(self, uid: str, battle_key: str):
+        super().__init__(timeout=120)
+        self.uid = uid
+        self.battle_key = battle_key
+        button = discord.ui.Button(label="E.G.O 개화", style=discord.ButtonStyle.primary)
+        button.callback = self.awaken
+        self.add_item(button)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if str(interaction.user.id) != self.uid and not is_server_admin(interaction):
+            await interaction.response.send_message("캐릭터 소유자 또는 서버 관리자만 사용할 수 있습니다.", ephemeral=True)
+            return False
+        return True
+
+    async def awaken(self, interaction: discord.Interaction):
+        ch = CHARACTERS.get(self.uid)
+        battle = ACTIVE_BATTLES.get(self.battle_key)
+        if not ch or not battle or self.uid not in battle.get("players", []) + battle.get("enemies", []):
+            await reply_error(interaction, "전투가 종료되었거나 캐릭터를 찾을 수 없습니다.")
+            return
+        if not ch.get("ego_ever_awakened") or not ego_config_for(ch):
+            await reply_error(interaction, "최초 개화 조건을 먼저 충족해야 합니다.")
+            return
+        if ego_is_active(ch):
+            await reply_error(interaction, "이미 E.G.O가 개화 중입니다.")
+            return
+        if self.uid in battle.setdefault("ego_used", []):
+            await reply_error(interaction, "이번 전투에서는 이미 E.G.O를 개화했습니다.")
+            return
+        config = ego_config_for(ch)
+        activate_character_ego(ch, battle)
+        save_characters()
+        await refresh_sheet(self.uid)
+        await interaction.response.edit_message(
+            content=f"**{config['name']}** 개화 완료! 3턴 동안 합 위력 +{config['clash_bonus']}가 적용됩니다.",
+            view=None,
+        )
+
+
 class ManageView(discord.ui.View):
     """페이지 0: 무기 / 방어구 / 아티팩트 / 스킬
     페이지 1: 아이템 지급 / 아이템 제거 / 상태이상 부여 / 상태이상 해제"""
@@ -4185,6 +4339,8 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
 
 def trigger_sinking_on_hit(target: dict, lines: list[str], label: str) -> None:
     """침잠 수치의 절반만큼 피격 정신력을 감소시키고 개화 회복을 처리합니다."""
+    if int(target.setdefault("statuses", {}).get("자의식", 0)) > 0 and ego_is_active(target):
+        return
     stacks = max(0, int(target.setdefault("statuses", {}).get("침잠", 0)))
     if stacks <= 0:
         return
@@ -4969,6 +5125,44 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
             lines.append(f"{target_ch['name']}에게 {keyword} {amount} 부여")
     if name in ("섬동참", "뇌격", "극광파쇄권", "위진참(位進斬)") or (name == "청린화" and special.get("variant") == "도깨비팔") or (name == "신속선" and special.get("variant") == "seotive"):
         self_kw("신속")
+    if name == "수월풍가":
+        self_kw("호흡", 3)
+    if name == "열원차단":
+        self_kw("자의식")
+    if name == "탐험시작":
+        self_kw("열정", 5)
+    if name == "보물탐색":
+        self_kw("보물")
+        self_kw("호흡", 3)
+    if name == "휴식시간":
+        for ally_uid in own_team:
+            ally = CHARACTERS[ally_uid]
+            if is_dead(ally):
+                continue
+            healed = apply_healing(ally, 10)
+            before = int(ally.get("mentality", 0))
+            ally["mentality"] = clamp_mentality(before + 10)
+            touched.add(ally_uid)
+            lines.append(f"{ally['name']} — 체력 +{healed}, 정신력 +{ally['mentality'] - before}")
+    if name == "서리쇄도" and target_ch is not None:
+        target_kw("서리", 2)
+        target_kw("침잠", 2)
+    if name == "빙괴낙하" and target_ch is not None:
+        target_kw("침잠", 2)
+    if name == "절대영도" and target_ch is not None:
+        target_kw("동상")
+    if name == "연쇄선신" and target_ch is not None:
+        target_kw("둔화")
+    if name == "심판선고" and target_ch is not None:
+        target_kw("재판")
+    if name == "무죄부정" and target_ch is not None:
+        target_kw("유죄")
+    if name == "절체절명" and target_ch is not None:
+        target_kw("위기")
+    if name == "영겁빙쇄" and target_ch is not None:
+        target_kw("서리", 3)
+    if name == "과의식증" and target_ch is not None:
+        target_kw("내면")
     if name == "쐐기 대형 전개":
         self_kw("질풍")
         linked = find_ally_with_gear(own_team, uid, "라미에르[여명]", "라미에르[황혼]", "여명", "황혼")
@@ -5282,7 +5476,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             special["charm_penalty"] = charm_penalty
     if special["base_name"] == "강호낭만":
         special["flat_power"] = int(special.get("flat_power", 0)) + max(0, int(ch.setdefault("statuses", {}).get("침잠", 0)))
-    if special["base_name"] in ("영겁빙쇄", "과의식증", "무죄부정"):
+    if found.get("coins", 0) > 0 and ego_is_active(ch):
+        if ch.get("ego_state", {}).get("name") == "나침반극":
+            special["flat_power"] = int(special.get("flat_power", 0)) + max(0, int(ch.setdefault("statuses", {}).get("열정", 0)))
+        if special["base_name"] == "역경돌파":
+            lost_hp = max(0, int(ch.get("max_hp", 100)) - int(ch.get("hp", 0)))
+            special["flat_power"] = int(special.get("flat_power", 0)) + (lost_hp // 10) * 3
+    if special["base_name"] in ("영겁빙쇄", "과의식증", "무죄부정", "절체절명"):
         special["indiscriminate"] = True
         special["ego_all_targets"] = True
     test_weapon_active = equipped_weapon_has_keyword(ch, "테스트") and weapon_effects_enabled(ch)
@@ -5873,7 +6073,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                             f"달빛 효과: 육참 합 패배로 받는 피해 -{lunar_reduction} "
                             f"({before_reduction} → {damage})"
                         )
+                target_hp_before = int(target_ch.get("hp", 0))
                 actual = apply_damage(target_ch, damage)
+                if (target_ch is not ch and final_total > target_hp_before
+                        and damage < target_hp_before and not is_dead(target_ch)):
+                    try_first_ego_awakening(target_ch, "survived_overkill", lines)
                 if not is_dead(target_ch):
                     trigger_rupture_on_hit(target_ch, lines, "공격")
                 if (is_dead(target_ch) and int(ch.setdefault("statuses", {}).get("늑대", 0)) > 0
@@ -6033,6 +6237,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     add_keyword(extra_target, "내면", lines=lines)
                 elif special["base_name"] == "무죄부정":
                     add_keyword(extra_target, "유죄", lines=lines)
+                elif special["base_name"] == "절체절명":
+                    add_keyword(extra_target, "위기", lines=lines)
                 touched.add(extra_uid)
         if skill_activates and is_opponent and extra_target_uids:
             weight_results = []
@@ -7315,14 +7521,14 @@ async def skill_target_autocomplete(interaction: discord.Interaction, current: s
 
 @bot.tree.command(name="스킬사용", description="보유한 스킬을 사용합니다. (코스트 차감)")
 @app_commands.describe(
-    skill="사용할 스킬",
+    skill="사용할 스킬 (생략하면 E.G.O 개화 버튼 표시)",
     user="사용자 (생략 시 본인)",
     target="대상 캐릭터 (현재 전투의 상대 플레이어 및 적 프리셋)",
 )
 @app_commands.autocomplete(skill=skill_autocomplete, target=skill_target_autocomplete)
 async def use_skill(
     interaction: discord.Interaction,
-    skill: str,
+    skill: Optional[str] = None,
     user: Optional[discord.User] = None,
     target: Optional[str] = None,
 ):
@@ -7343,6 +7549,21 @@ async def use_skill(
     participants = battle["players"] + battle["enemies"]
     if uid not in participants:
         await reply_error(interaction, "현재 전투에 참여 중인 캐릭터만 /스킬사용을 사용할 수 있습니다.")
+        return
+    if skill is None:
+        if not ch.get("ego_ever_awakened") or not ego_config_for(ch):
+            await reply_error(interaction, "아직 E.G.O를 최초 개화하지 않았습니다. 캐릭터별 최초 개화 조건을 충족해야 합니다.")
+            return
+        if ego_is_active(ch):
+            await reply_error(interaction, f"현재 **{ch.get('ego_state', {}).get('name')}** E.G.O가 개화 중입니다.")
+            return
+        if uid in battle.setdefault("ego_used", []):
+            await reply_error(interaction, "이번 전투에서는 이미 E.G.O를 개화했습니다.")
+            return
+        await interaction.response.send_message(
+            content=f"**{ch['name']} — {ch['ego_awakened_name']}**\n전투당 1회 E.G.O를 개화할 수 있습니다.",
+            view=EgoAwakenView(uid, battle_key), ephemeral=True,
+        )
         return
     temporary_available = bool(battle and uid in battle["players"] + battle["enemies"] and skill in ch.get("temporary_skills", []))
     ego_available = ego_is_active(ch) and skill in ego_skill_names(ch)
