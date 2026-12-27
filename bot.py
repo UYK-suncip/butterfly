@@ -1281,6 +1281,14 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         damage = max(0, int(damage * 0.90))
         if damage != before_role:
             lines.append(f"{label}: 개 — 늑대 대상 피해량 -10% ({before_role} → {damage})")
+    if damage > 0 and attacker.get("artifact") == "마탄" and "마법/불" in skill.get("props", []):
+        devil_bullets = max(0, int(attacker_statuses.get("악마의 탄환", 0)))
+        if devil_bullets:
+            bonus_percent = devil_bullets * 7
+            damage = int(damage * (1 + bonus_percent / 100))
+            if devil_bullets >= 7:
+                damage += 2
+            lines.append(f"{label}: 악마의 탄환 {devil_bullets} — 피해량 +{bonus_percent}%" + (" 및 추가 피해 +2" if devil_bullets >= 7 else ""))
     if damage > 0:
         outgoing_guilt = max(0, int(attacker_statuses.get("죄악감", 0))) * 5
         incoming_guilt = max(0, int(defender_statuses.get("죄악감", 0))) * 5
@@ -1457,6 +1465,12 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             actual = apply_damage(ch, damage, can_stagger=False)
             lines.append(f"화상 {stacks}스택: 체력 -{actual}" +
                          (f" (불확실한 슬픔의 감정 +{sadness}%)" if sadness else ""))
+        elif keyword == "흑염":
+            burn_stacks = max(0, int(statuses.get("화상", 0)))
+            requested = stacks * burn_stacks
+            actual = apply_damage(ch, requested, can_stagger=False)
+            statuses.pop("흑염", None)
+            lines.append(f"흑염 {stacks} × 화상 {burn_stacks}: 체력 -{actual}, 흑염 소멸")
         elif keyword == "공포":
             actual = apply_mental_damage(ch, 3 * stacks, lines, f"공포 {stacks}스택")
             lines.append(f"공포 {stacks}스택: 정신력 -{actual}")
@@ -4411,6 +4425,12 @@ def prepare_new_skill_costs(ch: dict, skill: dict, special: dict, lines: list[st
             if statuses["탄환"] <= 0:
                 statuses.pop("탄환", None)
         missing = needed - spent
+        if ch.get("artifact") == "마탄" and missing > 0:
+            mental_cost = missing * 3
+            actual_mental = apply_mental_damage(ch, mental_cost, lines, "마탄 [필연적인 탄환]")
+            spent += missing
+            missing = 0
+            lines.append(f"마탄 [필연적인 탄환]: 부족한 탄환 {mental_cost // 3}발을 정신력 {actual_mental} 소모로 대체")
         if missing:
             skill["value"] = max(0, int(skill.get("value", 0)) - penalty * missing)
             lines.append(f"탄환 부족: {missing}발 부족, 코인값 -{penalty * missing}")
@@ -7074,6 +7094,8 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
     if name in EXCLUSIVE_CURRENT_COST_SKILLS:
         return max(1, int(ch.get("cost", 0)))
     cost = int(skill.get("cost", 0))
+    if ch.get("artifact") == "마탄":
+        cost -= 3
     weapon = ch.get("weapon")
     name = skill.get("name", "")
     if name == "육참":
