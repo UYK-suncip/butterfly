@@ -7663,9 +7663,16 @@ async def use_skill(
         await refresh_sheet(uid)
         target_name = CHARACTERS[target_uid]["name"] if target_uid else "미지정"
         info_embed = build_skill_info_embed(ch, found, cost_before, skill_cost)
+        awaken_view = (
+            EgoAwakenView(uid, battle_key)
+            if ch.get("ego_ever_awakened") and not ego_is_active(ch)
+            and uid not in battle.setdefault("ego_used", [])
+            else None
+        )
         await interaction.response.send_message(
             content=f"**{ch['name']}** — **{random_source + ' → ' if random_source else ''}{skill}** 예약 완료. (대상: {target_name})",
             embed=info_embed,
+            view=awaken_view,
             ephemeral=True,
         )
         return
