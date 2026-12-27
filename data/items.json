@@ -46,6 +46,13 @@
       "type": "special",
       "special_acquisition": true,
       "desc": "[제어] 천살성도-아라야시키의 천살을 제거한다."
+    },
+    {
+      "name": "악마의 심장",
+      "type": "crafting_material",
+      "crafting_material": true,
+      "tier": "특급",
+      "desc": "마탄 제작에 사용되는 특급 재료."
     }
   ]
 }
