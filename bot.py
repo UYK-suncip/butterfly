@@ -994,9 +994,9 @@ def adjust_weapon_durability(ch: dict, delta: int, lines: Optional[list[str]] = 
         return 0
     messages = lines if lines is not None else ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", [])
     if delta < 0:
-        messages.append(f"{weapon}: {reason or ('체력 감소' if weapon == '티비아' else '내구도 감소')} — 체력 {before} → {entry['hp']} / {entry['max_hp']}")
+        messages.append(f"{weapon}: {reason or ('체력 감소' if weapon in ('티비아', '파시아') else '내구도 감소')} — 체력 {before} → {entry['hp']} / {entry['max_hp']}")
     else:
-        messages.append(f"{weapon}: {reason or ('체력 회복' if weapon == '티비아' else '내구도 회복')} — 체력 {before} → {entry['hp']} / {entry['max_hp']}")
+        messages.append(f"{weapon}: {reason or ('체력 회복' if weapon in ('티비아', '파시아') else '내구도 회복')} — 체력 {before} → {entry['hp']} / {entry['max_hp']}")
     if int(entry["hp"]) <= 0:
         ch["weapon"] = None
         inventory = ch.setdefault("equipment_inventory", {})
@@ -1004,7 +1004,7 @@ def adjust_weapon_durability(ch: dict, delta: int, lines: Optional[list[str]] = 
             inventory[weapon] = int(inventory[weapon]) - 1
             if inventory[weapon] <= 0:
                 inventory.pop(weapon, None)
-        messages.append(f"{weapon}: {'체력' if weapon == '티비아' else '내구도'} 소진 — 장비가 파괴되었습니다.")
+        messages.append(f"{weapon}: {'체력' if weapon in ('티비아', '파시아') else '내구도'} 소진 — 장비가 파괴되었습니다.")
     return changed
 
 
@@ -2038,7 +2038,7 @@ def build_sheet_embed(uid: str) -> discord.Embed:
     )
     if ch.get("weapon") in WEAPON_DURABILITY_MAX:
         durability = get_weapon_durability(ch, ch["weapon"])
-        weapon_label += f"\n{'체력' if ch.get('weapon') == '티비아' else '내구도'}: {durability['hp']} / {durability['max_hp']}"
+        weapon_label += f"\n{'체력' if ch.get('weapon') in ('티비아', '파시아') else '내구도'}: {durability['hp']} / {durability['max_hp']}"
     embed.add_field(name="무기", value=weapon_label, inline=True)
     embed.add_field(name="방어구", value=ch["armor"] or "없음", inline=True)
     embed.add_field(name="아티팩트", value=ch["artifact"] or "없음", inline=True)
@@ -4777,7 +4777,7 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
             bonus += durability_bonus
             if durability_bonus:
                 lines.append(
-                    f"{weapon}: 잃은 {'체력' if weapon == '티비아' else '내구도'} 10%당 최종 위력 +{per_step} "
+                    f"{weapon}: 잃은 {'체력' if weapon in ('티비아', '파시아') else '내구도'} 10%당 최종 위력 +{per_step} "
                     f"(현재 +{durability_bonus})"
                 )
     if ch.get("armor") == "도깨비팔":
@@ -7493,7 +7493,7 @@ def build_skill_info_embed(ch: dict, skill: dict, cost_before: int, cost_paid: i
             bonus = ten_percent_steps * per_step
             if bonus:
                 power_lines.append(
-                    f"{weapon}: 잃은 {'체력' if weapon == '티비아' else '내구도'} 10%당 최종 위력 +{per_step} (현재 +{bonus})"
+                    f"{weapon}: 잃은 {'체력' if weapon in ('티비아', '파시아') else '내구도'} 10%당 최종 위력 +{per_step} (현재 +{bonus})"
                 )
     if ch.get("armor") == "도깨비팔":
         bonus = int(ch.setdefault("weapon_state", {}).get("turn_power_bonus", 0))
@@ -7653,7 +7653,7 @@ def build_gimmick_embed(uid: str) -> discord.Embed:
                 details.append(f"무기 위력 보정(성질 기준): {bonus:+d}")
             if name in WEAPON_DURABILITY_MAX:
                 durability = get_weapon_durability(ch, name)
-                details.append(f"{'체력' if name == '티비아' else '내구도'}: {durability['hp']} / {durability['max_hp']}")
+                details.append(f"{'체력' if name in ('티비아', '파시아') else '내구도'}: {durability['hp']} / {durability['max_hp']}")
         gear_lines.append(f"**{label}: {name}**" + ("\n" + "\n".join(details) if details else "\n고유 효과 설명 없음"))
     embed.add_field(name="장착 장비 기믹", value=clip("\n\n".join(gear_lines)), inline=False)
 
