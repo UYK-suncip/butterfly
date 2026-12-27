@@ -5816,7 +5816,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             and ch.get("artifact") == "e.g.o::밀랍날개 - 추락" and ego_is_active(ch)):
         mental_loss = apply_mental_damage(ch, 5, lines, "추락")
         lines.append(f"추락: 합 패배, 정신력 -{mental_loss}")
-    if (clash_context is not None and clash_won and not 골단 and not no_clash_action
+    if (clash_context is not None and clash_won and not no_clash_action
             and target_ch is not None and is_opponent
             and ch.get("weapon") == "인튀티오스(intuítĭos)" and weapon_effects_enabled(ch)):
         efringo_gain = add_keyword(target_ch, "에프링고(effríngo)", 1, lines=lines)
@@ -6256,7 +6256,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             if target_ch["hp"] <= 0 and target_uid in other_team and ch.get("weapon") == "혈겁마도-업(業)":
                 healed = apply_healing(ch, max(1, int(ch.get("max_hp", 100) * 0.20)))
                 lines.append(f"피를 마시는 검: 적 처치, 체력 +{healed}")
-            if (clash_context is not None and clash_won and not 골단 and not no_clash_action
+            if (clash_context is not None and clash_won and not no_clash_action
                     and ch.get("weapon") == "인튀티오스(intuítĭos)" and weapon_effects_enabled(ch)):
                 resolve_stipamen(target_ch, lines, "스티파멘")
             touched.add(target_uid)
