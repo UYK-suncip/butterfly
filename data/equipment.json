@@ -1771,6 +1771,40 @@
           "description": "공격 시 파열 1 부여 및 15% 확률로 출혈 발동."
         }
       ]
+    },
+    {
+      "name": "사소취대(捨小取大)",
+      "tier": "1급",
+      "slot": "weapon",
+      "cost_modifier": 2,
+      "materials": [
+        {
+          "name": "월석",
+          "amount": 3
+        },
+        {
+          "name": "뼈",
+          "amount": 30
+        },
+        {
+          "name": "차원 파편",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "불가위야(不可違也)",
+          "description": "파괴불가코인이 파괴되었을 때 최종 위력 +5."
+        },
+        {
+          "name": "파죽지세(破竹之勢)",
+          "description": "파괴불가코인 스킬로 주는 피해량 +10%."
+        },
+        {
+          "name": "기회 포착",
+          "description": "이대도강(李代桃僵) 사용 시 호흡 7 획득, 합 위력 -2, 최종 위력 +5."
+        }
+      ]
     }
   ],
   "armors": [
