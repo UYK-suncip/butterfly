@@ -7458,11 +7458,22 @@ async def skill_autocomplete(interaction: discord.Interaction, current: str):
     else:
         available = available_character_skills(ch)
         available.extend(n for n in ch.get("temporary_skills", []) if n not in available)
-    return [
-        app_commands.Choice(name=n[:100], value=n[:100])
-        for n in available
-        if current.lower() in n.lower()
-    ][:25]
+    catalog = load_skills()
+    choices = []
+    for name in available:
+        if current.lower() not in name.lower():
+            continue
+        skill_data = catalog.get(name)
+        if not skill_data:
+            continue
+        cost = effective_skill_cost(ch, skill_data)
+        choices.append(
+            app_commands.Choice(
+                name=f"{name} (코스트 {cost})"[:100],
+                value=name[:100],
+            )
+        )
+    return choices[:25]
 
 
 async def skill_target_autocomplete(interaction: discord.Interaction, current: str):
