@@ -2613,6 +2613,151 @@ async def change_currency(
 
 
 # ==================================
+# 재화 탐색
+# ==================================
+CURRENCY_EXPLORATION_TABLES = {
+    "기본 탐색": {
+        "cost": 2,
+        "currency": "주홍 매듭",
+        "unlock": None,
+        "weights": {"특급": 0.5, "1급": 2.5, "2급": 7.0, "3급": 15.0, "4급": 30.0, "5급": 45.0},
+    },
+    "고급 탐색": {
+        "cost": 4,
+        "currency": "주홍 매듭",
+        "unlock": "past_life",
+        "weights": {"특급": 1.0, "1급": 4.0, "2급": 15.0, "3급": 30.0, "4급": 50.0},
+    },
+    "심화 탐색": {
+        "cost": 5,
+        "currency": "주홍 매듭",
+        "unlock": "current_life",
+        "weights": {"특급": 1.0, "1급": 9.0, "2급": 20.0, "3급": 70.0},
+    },
+}
+
+
+@bot.tree.command(name="재화탐색해금", description="캐릭터의 전생·현생 클리어에 따른 탐색을 해금하거나 잠급니다.")
+@app_commands.default_permissions(administrator=True)
+@app_commands.describe(user="대상 캐릭터", stage="변경할 클리어 조건", status="해금 또는 잠금")
+@app_commands.choices(
+    stage=[
+        app_commands.Choice(name="전생 클리어 (고급 탐색)", value="past_life"),
+        app_commands.Choice(name="현생 클리어 (심화 탐색)", value="current_life"),
+    ],
+    status=[
+        app_commands.Choice(name="해금", value="unlock"),
+        app_commands.Choice(name="잠금", value="lock"),
+    ],
+)
+async def set_currency_exploration_unlock(
+    interaction: discord.Interaction,
+    user: discord.User,
+    stage: app_commands.Choice[str],
+    status: app_commands.Choice[str],
+):
+    if not is_server_admin(interaction):
+        await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
+        return
+
+    uid = str(user.id)
+    ch = CHARACTERS.get(uid)
+    if not ch:
+        await reply_error(interaction, "등록된 캐릭터가 없습니다.")
+        return
+
+    unlocks = ch.setdefault("currency_exploration_unlocks", {})
+    unlocked = status.value == "unlock"
+    unlocks[stage.value] = unlocked
+    save_characters()
+    await refresh_sheet(uid)
+
+    stage_name = "전생 클리어 (고급 탐색)" if stage.value == "past_life" else "현생 클리어 (심화 탐색)"
+    status_name = "해금" if unlocked else "잠금"
+    await interaction.response.send_message(
+        f"**{ch['name']}**의 {stage_name} 조건을 **{status_name}** 처리했습니다.",
+        ephemeral=True,
+    )
+
+
+@bot.tree.command(name="재화탐색", description="주홍 매듭을 사용해 급수에 맞는 재화를 탐색합니다.")
+@app_commands.describe(exploration="탐색 단계")
+@app_commands.choices(exploration=[
+    app_commands.Choice(name="기본 탐색 (주홍 매듭 ×2)", value="기본 탐색"),
+    app_commands.Choice(name="고급 탐색 (주홍 매듭 ×4)", value="고급 탐색"),
+    app_commands.Choice(name="심화 탐색 (주홍 매듭 ×5)", value="심화 탐색"),
+])
+async def currency_exploration(
+    interaction: discord.Interaction,
+    exploration: app_commands.Choice[str],
+):
+    uid = str(interaction.user.id)
+    ch = CHARACTERS.get(uid)
+    if not ch:
+        await reply_error(interaction, "등록된 캐릭터가 없습니다.")
+        return
+    if not can_manage(interaction, uid):
+        await reply_error(interaction, "본인 캐릭터만 재화 탐색을 진행할 수 있습니다.")
+        return
+
+    config = CURRENCY_EXPLORATION_TABLES[exploration.value]
+    unlock_key = config["unlock"]
+    if unlock_key and not ch.get("currency_exploration_unlocks", {}).get(unlock_key, False):
+        required = "전생 클리어" if unlock_key == "past_life" else "현생 클리어"
+        await reply_error(interaction, f"{exploration.value}은(는) {required} 시 해금됩니다. 관리자에게 해금을 요청하세요.")
+        return
+
+    inventory = ch.setdefault("currencies", {})
+    currency = config["currency"]
+    held = int(inventory.get(currency, 0))
+    if held < config["cost"]:
+        await reply_error(
+            interaction,
+            f"{currency}가 부족합니다. 필요 ×{config['cost']} / 보유 ×{held}",
+        )
+        return
+
+    currency_catalog = load_currencies()
+    pools = {
+        tier: [
+            str(entry.get("name", "")).strip()
+            for entry in currency_catalog
+            if entry.get("category", "재화") == "재화"
+            and entry.get("tier") == tier
+            and str(entry.get("name", "")).strip()
+        ]
+        for tier in config["weights"]
+    }
+    selected_tier = random.choices(
+        list(config["weights"].keys()),
+        weights=list(config["weights"].values()),
+        k=1,
+    )[0]
+    if not pools.get(selected_tier):
+        await reply_error(
+            interaction,
+            f"{selected_tier} 재화 목록이 비어 있어 탐색을 진행하지 않았습니다. 주홍 매듭은 차감되지 않았습니다.",
+        )
+        return
+
+    reward = random.choice(pools[selected_tier])
+    inventory[currency] = held - config["cost"]
+    if inventory[currency] <= 0:
+        inventory.pop(currency, None)
+    inventory[reward] = int(inventory.get(reward, 0)) + 1
+
+    save_characters()
+    await refresh_sheet(uid)
+    await interaction.response.send_message(
+        f"**{ch['name']}**의 {exploration.value} 결과\n"
+        f"획득 재화: **{reward} ×1** ({selected_tier})\n"
+        f"소모 재화: {currency} ×{config['cost']}\n"
+        f"남은 {currency}: ×{int(inventory.get(currency, 0))}",
+    )
+
+
+
+# ==================================
 # 이화 수련장 - 스킬 추첨
 # ==================================
 TRAINING_TABLES = {
