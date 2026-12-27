@@ -7081,11 +7081,13 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
             cost += 1
         if int(ch.setdefault("statuses", {}).get("푸른 달빛", 0)) > 0:
             cost += 3
-    dawn_swordsmanship_skills = {
-        "아지랑이", "태양의 섬광", "태양빛 검", "양력일참",
-    }
-    # 모르겐포이어의 새벽 검술과 라미에르 시리즈의 새벽식 검술은 같은 기술군을 가리킨다.
-    if weapon in ("라미에르[여명]", "라미에르[황혼]", "모르겐포이어[섬광]") and name in dawn_swordsmanship_skills:
+    # 태양식 공통 기술은 새벽식·노을식 양쪽 계열에서 사용할 수 있습니다.
+    solar_common_skills = {"태양의섬광", "태양의 섬광", "태양빛검", "태양빛 검", "아지랑이", "양력일참"}
+    dawn_swordsmanship_skills = solar_common_skills | {"새벽녘"}
+    sunset_swordsmanship_skills = solar_common_skills | {"해질녘"}
+    is_dawn_style = weapon in ("라미에르[여명]", "모르겐포이어[섬광]")
+    is_sunset_style = weapon == "라미에르[황혼]"
+    if (is_dawn_style and name in dawn_swordsmanship_skills) or (is_sunset_style and name in sunset_swordsmanship_skills):
         cost -= 2
     if weapon == "벤티쿠네오스" and name in WEDGE_SPEAR_SKILLS:
         cost -= 2
