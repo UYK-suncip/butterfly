@@ -6512,7 +6512,7 @@ def battle_team_health_text(team: list[str]) -> str:
         state = " (전투불능)" if is_dead(ch) else ""
         entries.append(
             f"**{ch.get('name', uid)}**  {hp_bar}  **{hp}/{max_hp} ({hp_percent}%)**"
-            f"\\n흐트선 {stagger_line:g}/{max_hp} ({stagger_percent}%)"
+            f"\n흐트선 {stagger_line:g}/{max_hp} ({stagger_percent}%)"
             f"{stagger_state} · 정신력 {mentality:+d} · 코스트 {cost}{state}"
         )
     return "\n".join(entries) if entries else "참가자 없음"
