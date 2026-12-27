@@ -1765,6 +1765,11 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         lines.append(f"수상한 액체: 금단증상 +{gained} ({total_withdrawal})")
         if total_withdrawal >= 100:
             ch["hp"] = 0
+            _, _, own_team, _ = fate_team(ch)
+            for ally_uid in own_team:
+                ally = CHARACTERS.get(ally_uid)
+                if ally is not None and ally is not ch:
+                    try_first_ego_awakening(ally, "ally_death", lines)
             lines.append("금단증상 100 도달: 즉사")
     if ch.get("armor") == "도깨비팔":
         bonus = random.randint(1, 2)
