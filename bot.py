@@ -5703,6 +5703,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if clash_context and clash_context.get("opponent_uid"):
         target_uid = clash_context["opponent_uid"]
 
+    # 난사는 탄환 소모가 실제 공격 처리에서 확정되므로, 광역 대상 선택에 필요한 조건만 먼저 계산합니다.
+    if special["base_name"] == "난사":
+        special["spray_area"] = min(10, max(0, int(ch.setdefault("statuses", {}).get("탄환", 0)))) >= 5
     # 광역 난사는 지정 대상과 관계없이 적 팀에서 정해진 가중치 이내의 수만큼 무작위로 선택합니다.
     area_attack_weight = 0
     if found.get("name") == "Furioso-Replica":
