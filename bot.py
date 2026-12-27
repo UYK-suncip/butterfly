@@ -1282,7 +1282,8 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         if damage != before_role:
             lines.append(f"{label}: 개 — 늑대 대상 피해량 -10% ({before_role} → {damage})")
     if damage > 0 and attacker.get("artifact") == "마탄" and "마법/불" in skill.get("props", []):
-        devil_bullets = max(0, int(attacker_statuses.get("악마의 탄환", 0)))
+        attack_state = attacker.setdefault("weapon_state", {})
+        devil_bullets = max(0, int(attack_state.get("devil_bullet_attack_stacks", attacker_statuses.get("악마의 탄환", 0))))
         if devil_bullets:
             bonus_percent = devil_bullets * 7
             damage = int(damage * (1 + bonus_percent / 100))
@@ -4686,11 +4687,11 @@ def resolve_stipamen(defender: dict, lines: list[str], label: str) -> int:
 
 def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_count: int, lines: list[str]) -> None:
     if attacker.get("artifact") == "마탄" and "마법/불" in skill.get("props", []):
-        add_keyword(attacker, "악마의 탄환", 1)
         state = attacker.setdefault("weapon_state", {})
         token = state.get("current_attack_token")
         if token is not None and state.get("devil_bullet_counted_token") != token:
             state["devil_bullet_counted_token"] = token
+            add_keyword(attacker, "악마의 탄환", 1)
             state["devil_bullet_attack_count"] = int(state.get("devil_bullet_attack_count", 0)) + 1
             if state["devil_bullet_attack_count"] >= 7:
                 stacks = int(attacker.setdefault("statuses", {}).pop("악마의 탄환", 0))
@@ -5830,6 +5831,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if skill_activates:
         attack_state = ch.setdefault("weapon_state", {})
         attack_state["current_attack_token"] = int(attack_state.get("current_attack_token", 0)) + 1
+        attack_state["devil_bullet_attack_stacks"] = int(ch.setdefault("statuses", {}).get("악마의 탄환", 0))
         prepare_new_skill_costs(ch, found, special, lines)
         if int(ch.setdefault("statuses", {}).get("유죄", 0)) > 0 and found.get("coins", 0) > 0:
             guilt_damage = apply_damage(ch, 7)
