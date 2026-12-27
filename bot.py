@@ -1806,7 +1806,7 @@ EGO_SKILL_LINES = {
     ],
     "만년빙괴": [
         "서리쇄도: 4코인/코인값+4 [성질:마법/빙결] [상대에게 서리 2, 침잠 2 부여] [5]",
-        "만년설: 3코인/코인값+6 [성질:마법/빙결] [5]",
+        "만년설: 3코인/코인값+6 [성질:마법/빙결] [상대의 서리 2당 위력 +2] [5]",
         "빙괴낙하: 2코인/코인값+10 [성질:마법/빙결] [침잠 2 부여] [5]",
         "절대영도: 1코인/코인값+2 [성질:마법/빙결] [상대에게 동상 부여] [5]",
     ],
@@ -1818,9 +1818,9 @@ EGO_SKILL_LINES = {
     ],
     "집행권고": [
         "심판선고: 1코인/코인값+2 [성질:집행] [상대에게 재판 부여] [5]",
-        "재판진행: 3코인/코인값+5 [성질:집행] [5]",
-        "죄형집행: 6코인/코인값+0 [성질:집행] [5]",
-        "사형집행: 1코인/코인값+0 [성질:집행] [5]",
+        "재판진행: 3코인/코인값+5 [성질:집행] [상대에게 재판이 있을 경우 징역, 벌금, 사형 중 하나로 변경] [징역: 받는 위력 +1, 주는 위력 -5] [벌금: 받는 위력 +5, 주는 위력 -1] [사형: 받는 위력 +10, 주는 위력 -5] [5]",
+        "죄형집행: 6코인/코인값+0 [성질:집행] [상대에게 징역, 벌금이 있다면 코인값 +5] [상대의 징역, 벌금을 제거] [5]",
+        "사형집행: 1코인/코인값+0 [성질:집행] [상대에게 사형이 있다면 최종위력 +50] [상대의 사형을 제거] [5]",
     ],
     "나침반극": [
         "탐험시작: 4코인/코인값+4 [성질:모험] [자신에게 열정 5 부여] [5]",
@@ -5476,10 +5476,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             special["charm_penalty"] = charm_penalty
     if special["base_name"] == "강호낭만":
         special["flat_power"] = int(special.get("flat_power", 0)) + max(0, int(ch.setdefault("statuses", {}).get("침잠", 0)))
-    if found.get("coins", 0) > 0 and ego_is_active(ch):
-        if ch.get("ego_state", {}).get("name") == "나침반극":
-            special["flat_power"] = int(special.get("flat_power", 0)) + max(0, int(ch.setdefault("statuses", {}).get("열정", 0)))
-        if special["base_name"] == "역경돌파":
+    if found.get("coins", 0) > 0:
+        if int(ch.setdefault("statuses", {}).get("열정", 0)) > 0:
+            special["flat_power"] = int(special.get("flat_power", 0)) + int(ch["statuses"]["열정"])
+        if ego_is_active(ch) and special["base_name"] == "역경돌파":
             lost_hp = max(0, int(ch.get("max_hp", 100)) - int(ch.get("hp", 0)))
             special["flat_power"] = int(special.get("flat_power", 0)) + (lost_hp // 10) * 3
     if special["base_name"] in ("영겁빙쇄", "과의식증", "무죄부정", "절체절명"):
