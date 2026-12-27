@@ -424,7 +424,7 @@ def ego_config_for(ch: dict) -> Optional[dict]:
 def activate_character_ego(ch: dict, battle: Optional[dict] = None,
                             lines: Optional[list[str]] = None) -> bool:
     config = ego_config_for(ch)
-    if not config or ego_is_active(ch):
+    if not config or is_dead(ch) or ego_is_active(ch):
         return False
     ch["ego_state"] = {"name": config["name"], "turns": 3,
                        "clash_bonus": config["clash_bonus"], "mental_drain": config["mental_drain"]}
@@ -451,7 +451,7 @@ def activate_character_ego(ch: dict, battle: Optional[dict] = None,
 
 
 def try_first_ego_awakening(ch: dict, trigger: str, lines: Optional[list[str]] = None) -> bool:
-    if ch.get("ego_ever_awakened") or ego_is_active(ch):
+    if is_dead(ch) or ch.get("ego_ever_awakened") or ego_is_active(ch):
         return False
     config = ego_config_for(ch)
     if not config:
@@ -3311,6 +3311,9 @@ class EgoAwakenView(discord.ui.View):
         battle = ACTIVE_BATTLES.get(self.battle_key)
         if not ch or not battle or self.uid not in battle.get("players", []) + battle.get("enemies", []):
             await reply_error(interaction, "전투가 종료되었거나 캐릭터를 찾을 수 없습니다.")
+            return
+        if is_dead(ch):
+            await reply_error(interaction, "사망한 캐릭터는 E.G.O를 개화할 수 없습니다.")
             return
         if not ch.get("ego_ever_awakened") or not ego_config_for(ch):
             await reply_error(interaction, "최초 개화 조건을 먼저 충족해야 합니다.")
