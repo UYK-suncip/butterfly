@@ -5713,11 +5713,11 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         skill["coins"] += int(controls >= 7) + int(independence >= 7)
         special["control_stacks"] = controls
         special["independence_stacks"] = independence
-        if weapon == "제독살검(提督殺劍)":
+        if ch.get("weapon") == "제독살검(提督殺劍)":
             극_weight = int(controls >= 12) + int(independence >= 12)
             if 극_weight:
                 skill["weight"] = int(skill.get("weight", 0)) + 극_weight
-                special["je dok_extreme_weight"] = 극_weight
+                special["je_dok_extreme_weight"] = 극_weight
 
     if weapon_effects_enabled(ch):
         weapon = ch.get("weapon")
@@ -6571,7 +6571,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             lines.append("제독검세 소모: 크리티컬 확률 100%")
         controls = int(ch.setdefault("statuses", {}).pop("制", 0))
         independence = int(ch.setdefault("statuses", {}).pop("獨", 0))
-        extreme_weight = int(special.get("je dok_extreme_weight", 0))
+        extreme_weight = int(special.get("je_dok_extreme_weight", 0))
         if extreme_weight:
             lines.append(f"식검사적세-극: 制/獨 소모 조건 충족 — 가중치 +{extreme_weight}")
         gained_breath = (controls + independence) // 2
