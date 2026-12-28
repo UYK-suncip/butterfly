@@ -2821,6 +2821,103 @@ NON_TRAINABLE_SKILLS = {
 }
 
 
+class SkillReplacementSelect(discord.ui.Select):
+    def __init__(self, owner_view):
+        self.owner_view = owner_view
+        ch = CHARACTERS[owner_view.uid]
+        options = [
+            discord.SelectOption(label=name[:100], value=name[:100])
+            for name in ch.get("skills", [])
+        ]
+        super().__init__(
+            placeholder="대체할 기존 기술을 선택하세요",
+            min_values=1,
+            max_values=1,
+            options=options,
+            row=0,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        view = self.owner_view
+        ch = CHARACTERS.get(view.uid)
+        if not ch or view.current_skill is None:
+            await reply_error(interaction, "캐릭터 또는 습득 대기 중인 기술을 찾을 수 없습니다.")
+            return
+        old_skill = self.values[0]
+        if old_skill not in ch.get("skills", []):
+            await reply_error(interaction, "선택한 기존 기술을 찾을 수 없습니다. 다시 선택해주세요.")
+            return
+        index = ch["skills"].index(old_skill)
+        ch["skills"][index] = view.current_skill[0]
+        tiers = ch.setdefault("skill_tiers", {})
+        tiers.pop(old_skill, None)
+        tiers[view.current_skill[0]] = view.current_skill[1]
+        view.results.append(f"{view.current_skill[0]} 획득 — {old_skill} 대체")
+        view.current_skill = None
+        save_characters()
+        await refresh_sheet(view.uid)
+        await view.show_next(interaction)
+
+
+class SkillReplacementView(discord.ui.View):
+    """기술 슬롯이 가득 찬 상태에서 새 기술을 습득할 때 대체 여부를 선택합니다."""
+
+    def __init__(self, uid: str, owner_id: int, pending_skills: list[tuple[str, str]]):
+        super().__init__(timeout=180)
+        self.uid = uid
+        self.owner_id = int(owner_id)
+        self.pending_skills = list(pending_skills)
+        self.current_skill = None
+        self.results = []
+        self.show_initial()
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message("이 기술 습득 선택은 요청한 관리자 또는 사용자만 진행할 수 있습니다.", ephemeral=True)
+            return False
+        return True
+
+    def show_initial(self):
+        ch = CHARACTERS.get(self.uid)
+        while ch and self.pending_skills and len(ch.get("skills", [])) < 4:
+            name, tier = self.pending_skills.pop(0)
+            if name not in ch.get("skills", []):
+                ch.setdefault("skills", []).append(name)
+                ch.setdefault("skill_tiers", {})[name] = tier
+                self.results.append(f"{name} 획득")
+        if self.pending_skills:
+            self.current_skill = self.pending_skills.pop(0)
+            self.add_item(SkillReplacementSelect(self))
+            skip = discord.ui.Button(label="이 기술은 습득하지 않기", style=discord.ButtonStyle.secondary, row=1)
+            skip.callback = self.skip_current
+            self.add_item(skip)
+
+    async def skip_current(self, interaction: discord.Interaction):
+        if self.current_skill:
+            self.results.append(f"{self.current_skill[0]} 습득하지 않음")
+        self.current_skill = None
+        await self.show_next(interaction)
+
+    async def show_next(self, interaction: discord.Interaction):
+        self.clear_items()
+        self.show_initial()
+        if self.current_skill is None:
+            save_characters()
+            await refresh_sheet(self.uid)
+            await interaction.response.edit_message(
+                content="기술 습득 처리 완료\n" + "\n".join(self.results),
+                view=None,
+            )
+            return
+        await interaction.response.edit_message(
+            content=(
+                f"**{CHARACTERS[self.uid]['name']}**의 새 기술: **{self.current_skill[0]}** "
+                f"({self.current_skill[1]})\n보유 기술이 최대 4개입니다. 대체할 기술을 선택하거나 습득하지 않을 수 있습니다."
+            ),
+            view=self,
+        )
+
+
 @bot.tree.command(name="기술수련", description="이화 수련장에서 스킬을 무작위로 습득합니다. (관리자 전용)")
 @app_commands.default_permissions(administrator=True)
 @app_commands.describe(training="수련 단계", user="수련할 캐릭터")
@@ -2844,9 +2941,6 @@ async def skill_training(interaction: discord.Interaction, training: app_command
     if int(inventory.get(currency, 0)) < config["cost"]:
         await reply_error(interaction, f"{currency}가 부족합니다. 필요 ×{config['cost']} / 보유 ×{int(inventory.get(currency, 0))}")
         return
-    if len(ch.setdefault("skills", [])) >= 4:
-        await reply_error(interaction, "보유 스킬이 최대 4개입니다. 먼저 스킬 슬롯을 비워주세요.")
-        return
     tier_map = load_skill_tiers()
     catalog = load_skills()
     pools = {
@@ -2865,15 +2959,24 @@ async def skill_training(interaction: discord.Interaction, training: app_command
     inventory[currency] = int(inventory.get(currency, 0)) - config["cost"]
     if inventory[currency] <= 0:
         inventory.pop(currency, None)
+    result_text = (
+        f"**{ch['name']}**의 {training.value} 결과\n"
+        f"습득 시도 기술: **{selected_skill}** ({selected_tier})\n"
+        f"소모 재화: {currency} ×{config['cost']}\n남은 {currency}: ×{int(inventory.get(currency, 0))}"
+    )
+    if len(ch.setdefault("skills", [])) >= 4:
+        view = SkillReplacementView(uid, interaction.user.id, [(selected_skill, selected_tier)])
+        await interaction.response.send_message(
+            result_text + "\n\n보유 기술이 최대 4개입니다. 기존 기술을 대체할까요?",
+            view=view,
+            ephemeral=True,
+        )
+        return
     ch["skills"].append(selected_skill)
     ch.setdefault("skill_tiers", {})[selected_skill] = selected_tier
     save_characters()
     await refresh_sheet(uid)
-    await interaction.response.send_message(
-        f"**{ch['name']}**의 {training.value} 결과\n획득 스킬: **{selected_skill}** ({selected_tier})\n"
-        f"소모 재화: {currency} ×{config['cost']}\n남은 {currency}: ×{int(inventory.get(currency, 0))}",
-        ephemeral=True,
-    )
+    await interaction.response.send_message(result_text + "\n기술을 습득했습니다.", ephemeral=True)
 
 
 
@@ -2954,15 +3057,22 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
         if skill not in ["대적출검세","진전살적세","향우격적세","우회신향전","용약일자세","초퇴방적세","식검사적세","장검고용세"]:
             await reply_error(interaction, "제독비책으로 획득할 제독검술 기술을 선택해주세요.")
             return
-        if len(ch.setdefault("skills", [])) >= 4:
-            await reply_error(interaction, "스킬 슬롯이 가득 찼습니다. 기존 기술을 정리한 뒤 사용해주세요. (최대 4개)")
-            return
         if skill in ch["skills"]:
             await reply_error(interaction, "이미 보유한 기술입니다.")
             return
         inventory[item] -= 1
         if inventory[item] <= 0:
             inventory.pop(item, None)
+        if len(ch.setdefault("skills", [])) >= 4:
+            save_characters()
+            view = SkillReplacementView(uid, interaction.user.id, [(skill, "특급")])
+            await interaction.response.send_message(
+                f"**제독비책** 사용 — 새 기술 **{skill}**을(를) 획득할 수 있습니다.\n"
+                "보유 기술이 최대 4개입니다. 대체할 기술을 선택하거나 습득하지 않을 수 있습니다.",
+                view=view,
+                ephemeral=True,
+            )
+            return
         ch["skills"].append(skill)
         ch.setdefault("skill_tiers", {})[skill] = "특급"
         save_characters()
@@ -2986,14 +3096,15 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
         if inventory[current_doc] <= 0:
             inventory.pop(current_doc, None)
         reward_names = {"■■■■":["대적출검세"],"■■검■":["진전살적세","향우격적세"],"제■검■":["우회신향전","용약일자세"],"제■검보":["초퇴방적세"]}.get(next_doc, []) if next_doc else []
+        overflow_rewards = []
         for skill_name in reward_names:
-            if skill_name not in ch.setdefault("skills", []):
-                if len(ch["skills"]) >= 4:
-                    # The book still advances; the skill remains available via the final manual skill choice.
-                    ch.setdefault("unclaimed_special_skills", []).append(skill_name)
-                else:
-                    ch["skills"].append(skill_name)
-                    ch.setdefault("skill_tiers", {})[skill_name] = "특급"
+            if skill_name in ch.setdefault("skills", []):
+                continue
+            if len(ch["skills"]) >= 4:
+                overflow_rewards.append((skill_name, "특급"))
+            else:
+                ch["skills"].append(skill_name)
+                ch.setdefault("skill_tiers", {})[skill_name] = "특급"
         result_lines = []
         if next_doc:
             inventory[next_doc] = int(inventory.get(next_doc, 0)) + 1
@@ -3005,7 +3116,16 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
             result_lines.append("획득 기술: " + ", ".join(f"**{n}**" for n in reward_names))
         save_characters()
         await refresh_sheet(uid)
-        await interaction.response.send_message("**일회용 괴언어 해독 장치** 사용 완료 — " + "\n".join(result_lines), ephemeral=True)
+        if overflow_rewards:
+            view = SkillReplacementView(uid, interaction.user.id, overflow_rewards)
+            await interaction.response.send_message(
+                "**일회용 괴언어 해독 장치** 사용 완료 — " + "\n".join(result_lines)
+                + "\n\n추가 기술을 습득할 수 있지만 보유 기술이 최대 4개입니다. 각 기술마다 대체 여부를 선택해주세요.",
+                view=view,
+                ephemeral=True,
+            )
+        else:
+            await interaction.response.send_message("**일회용 괴언어 해독 장치** 사용 완료 — " + "\n".join(result_lines), ephemeral=True)
         return
     catalog = next((e for e in load_items() if e.get("name") == item), None)
     if not catalog or catalog.get("type") != "usable":
