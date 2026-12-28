@@ -784,9 +784,7 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
     statuses = statuses or {}
     value = int(skill["value"]) + int(statuses.get("신속", 0)) + 2 * int(statuses.get("질풍", 0)) + 6 * int(statuses.get("낭랑검법", 0)) - int(statuses.get("둔화", 0)) + skill_group_power_bonus(skill, statuses)
     value += int(statuses.get("금강초롱 아귀 위력", 0))
-    if statuses.get("기법") == "격법(擊法)" and ({"베기", "타격"} & set(skill.get("props", []))):
-        value += 1
-    elif statuses.get("기법") == "세법(勢法)" and "베기" in skill.get("props", []):
+    if statuses.get("기법") == "세법(勢法)" and "베기" in skill.get("props", []):
         value += 2
     value += max(0, int(statuses.get("이번턴_위력", 0)))
     value -= (max(0, int(statuses.get("서리", 0))) // 3) * 2
@@ -7073,7 +7071,25 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         lines.append(f"식검사적세 후속 장검고용세: {follow_target['name']} (주사위 {' + '.join(map(str, follow_rolls))}, 위력 {follow_power})")
                         apply_unopposed_hit(ch, follow_target, follow_skill, follow_power, lines, "장검고용세")
                         touched.add(follow_uid)
-        grant_skill_keywords(special["base_name"], ch, target_ch, own_team, uid, special,
+        if (skill_activates and ch.get("enemy_preset") == "낙상(落想)" and target_ch is not None
+            and is_opponent and clash_context is not None and clash_won
+            and special["base_name"].endswith("칼춤")):
+        for reuse_index in range(3):
+            rolls, _, _ = roll_skill(found, ch["mentality"], ch["statuses"], artifact=ch.get("artifact"))
+            power = sum(rolls) + int(special.get("flat_power", 0)) + weapon_attack_bonus(ch, found, lines)
+            lines.append(f"칼춤 재사용 {reuse_index + 1}/3: {' + '.join(map(str, rolls))} / 위력 {power}")
+            apply_unopposed_hit(ch, target_ch, found, power, lines, "칼춤 재사용")
+        touched.add(target_uid)
+    if (skill_activates and ch.get("enemy_preset") == "낙상(落想)" and target_ch is not None
+            and is_opponent and clash_context is not None and clash_won
+            and special["base_name"].endswith("진전살적세-殺")
+            and ch.setdefault("statuses", {}).get("기법") == "세법(勢法)"):
+        rolls, _, _ = roll_skill(found, ch["mentality"], ch["statuses"], artifact=ch.get("artifact"))
+        power = sum(rolls) + int(special.get("flat_power", 0)) + weapon_attack_bonus(ch, found, lines)
+        lines.append(f"진전살적세-殺 재사용: {' + '.join(map(str, rolls))} / 위력 {power}")
+        apply_unopposed_hit(ch, target_ch, found, power, lines, "진전살적세-殺 재사용")
+        touched.add(target_uid)
+    grant_skill_keywords(special["base_name"], ch, target_ch, own_team, uid, special,
                              lines, touched, found["coins"], clash_won,
                              clash_context is not None and not no_clash_action)
         if (skill_activates and ch.get("ego_state", {}).get("name") == "집행권고"
@@ -7225,6 +7241,10 @@ async def progress_turn(interaction: discord.Interaction):
             planned = [forced]
             if forced.endswith("공간참 - 진(眞) 장검고용세"):
                 enemy["cost"] = 20
+            elif forced.endswith("개안시세(開眼示世)"):
+                enemy["cost"] = max(10, int(enemy.get("cost", 0)))
+            elif forced.endswith("제독검류 패검(佩劍)"):
+                enemy["cost"] = max(6, int(enemy.get("cost", 0)))
         elif pattern:
             # 패턴은 턴별 행동 목록이며, 4턴 이후에는 처음부터 반복합니다.
             turn_actions = pattern[(int(battle.get("round", 1)) - 1) % len(pattern)]
