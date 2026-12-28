@@ -6615,7 +6615,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     clash_rounds, clash_won = [], False
     if clash_context.get("kind") == "clash" and not no_clash_action:
         clash_rounds = clash_context.get("rounds", [])
-        clash_won = bool(clash_context.get("won", True))
+        clash_won = bool(clash_context.get("won", False))
         removed_by_attacker = sum(int(r.get("removed_defend", 0)) for r in clash_rounds)
         removed_by_defender = sum(int(r.get("removed_attack", 0)) for r in clash_rounds)
         removed_total = removed_by_attacker + removed_by_defender
@@ -6643,104 +6643,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if removed_total and target_ch.get("weapon") == "르 베제 드 모르":
             actual = apply_damage(ch, 2 * removed_total)
             lines.append(f"악독: 합 중 코인 {removed_total}개 제거로 피해 {actual}")
-    elif not no_clash_action and is_opponent and not found.get("no_clash", False):
-        force_zero = special["base_name"] == "육참" and int(ch.setdefault("statuses", {}).get("원한", 0)) > 0
-        attack_coin_reduction = 1 if target_ch.get("weapon") == "베제 드 비파르장" else 0
-        defend_coin_reduction = 1 if ch.get("weapon") == "발레느 아시드" else 0
-        if (int(ch.setdefault("statuses", {}).get("개", 0)) > 0
-                and int(target_ch.setdefault("statuses", {}).get("늑대", 0)) > 0):
-            mental_loss = apply_mental_damage(ch, 2, lines, "개와 늑대의 시간")
-            lines.append(f"개와 늑대의 시간 [개]: 늑대와 합 시작 — 정신력 -{mental_loss}")
-        if (int(target_ch.setdefault("statuses", {}).get("개", 0)) > 0
-                and int(ch.setdefault("statuses", {}).get("늑대", 0)) > 0):
-            mental_loss = apply_mental_damage(target_ch, 2, lines, "개와 늑대의 시간")
-            lines.append(f"개와 늑대의 시간 [개]: 늑대와 합 시작 — 정신력 -{mental_loss}")
-        attack_clash_modifier = clash_modifier(ch, True, found)
-        defend_clash_modifier = clash_modifier(target_ch, False, found)
-        if int(target_ch.setdefault("statuses", {}).get("신체관극", 0)) > 0:
-            attack_clash_modifier -= 2
-        if int(ch.setdefault("statuses", {}).get("신체관극", 0)) > 0:
-            defend_clash_modifier -= 2
-        if (int(ch.setdefault("statuses", {}).get("늑대", 0)) > 0
-                and int(target_ch.setdefault("statuses", {}).get("개", 0)) > 0):
-            attack_clash_modifier += 1
-            lines.append("개와 늑대의 시간 [늑대]: 개와 합 시작 — 합 위력 +1")
-        if (int(target_ch.setdefault("statuses", {}).get("늑대", 0)) > 0
-                and int(ch.setdefault("statuses", {}).get("개", 0)) > 0):
-            defend_clash_modifier += 1
-            lines.append("개와 늑대의 시간 [늑대]: 개와 합 시작 — 합 위력 +1")
-        clash_rounds, clash_won = roll_decisive_clash(
-            ch["mentality"], target_ch["mentality"],
-            attack_clash_modifier, defend_clash_modifier, force_zero,
-            attack_coin_reduction, defend_coin_reduction
-        )
-        removed_by_attacker = sum(int(r.get("removed_defend", 0)) for r in clash_rounds)
-        removed_by_defender = sum(int(r.get("removed_attack", 0)) for r in clash_rounds)
-        removed_total = removed_by_attacker + removed_by_defender
-        if removed_by_attacker and ch.get("weapon") in ("망치", "레볼루시옹(Révolution)"):
-            chance = 30 if ch.get("weapon") == "망치" else 40
-            if chance_hit(chance):
-                exploded, pull, staggered = add_vibration(
-                    target_ch, 1, explode_on_threshold=ch.get("weapon") == "레볼루시옹(Révolution)"
-                )
-                label = "진동" if chance == 30 else "낫과 망치"
-                state = (f"진동 폭발: {exploded} 소모, 흐트선 {pull}% 당김"
-                         if exploded else vibration_application_label(target_ch, staggered))
-                lines.append(f"{label}: {target_ch['name']}에게 {state} 부여 ({chance}%)")
-        if removed_by_defender and target_ch.get("weapon") in ("망치", "레볼루시옹(Révolution)"):
-            chance = 30 if target_ch.get("weapon") == "망치" else 40
-            if chance_hit(chance):
-                exploded, pull, staggered = add_vibration(
-                    ch, 1, explode_on_threshold=target_ch.get("weapon") == "레볼루시옹(Révolution)"
-                )
-                label = "진동" if chance == 30 else "낫과 망치"
-                state = (f"진동 폭발: {exploded} 소모, 흐트선 {pull}% 당김"
-                         if exploded else vibration_application_label(ch, staggered))
-                lines.append(f"{label}: {ch['name']}에게 {state} 부여 ({chance}%)")
-        if removed_total and ch.get("weapon") == "르 베제 드 모르":
-            actual = apply_damage(target_ch, 2 * removed_total)
-            lines.append(f"악독: 합 중 코인 {removed_total}개 제거로 피해 {actual}")
-        if removed_total and target_ch.get("weapon") == "르 베제 드 모르":
-            actual = apply_damage(ch, 2 * removed_total)
-            lines.append(f"악독: 합 중 코인 {removed_total}개 제거로 피해 {actual}")
-        if not clash_won and int(target_ch.setdefault("statuses", {}).get("예지안", 0)) > 0:
-            _, evade_won = roll_decisive_clash(
-                target_ch["mentality"], ch["mentality"],
-                clash_modifier(target_ch, True, found), clash_modifier(ch, False, found)
-            )
-            if evade_won:
-                target_ch["statuses"]["예지안"] -= 1
-                special["oracle_evaded"] = True
-                lines.append(f"예지안 회피 성공 (잔여 {target_ch['statuses']['예지안']})")
-                if target_ch["statuses"]["예지안"] <= 0:
-                    target_ch["statuses"].pop("예지안", None)
-                    add_keyword(target_ch, "예지안 과열")
-                    added = add_temporary_skill(target_ch, "처분", battle)
-                    lines.append("예지안 소진: 예지안 과열 획득" + (" / 임시 스킬 처분 획득" if added else " / 처분 스킬 지급 실패"))
-            else:
-                lines.append("예지안 회피 실패")
-        if clash_won:
-            if clash_rounds and ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)":
-                gained_breath = add_keyword(ch, "호흡", 2)
-                lines.append(f"생체 호흡: 합 승리로 호흡 +{gained_breath}")
-            if ch.get("weapon") == "낫":
-                ch["hp"] = min(int(ch.get("max_hp", 100)), int(ch.get("hp", 0)) + 1)
-                lines.append("풍작: 체력 +1")
-            elif ch.get("weapon") == "레볼루시옹(Révolution)":
-                ch["hp"] = min(int(ch.get("max_hp", 100)), int(ch.get("hp", 0)) + 3)
-                lines.append("낫과 망치: 체력 +3")
-        if not clash_won and target_ch is not None:
-            if clash_rounds and target_ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)":
-                gained_breath = add_keyword(target_ch, "호흡", 2)
-                lines.append(f"생체 호흡: 방어 합 승리로 호흡 +{gained_breath}")
-            if target_ch.get("weapon") == "낫":
-                target_ch["hp"] = min(int(target_ch.get("max_hp", 100)), int(target_ch.get("hp", 0)) + 1)
-                lines.append("풍작: 방어 합 승리, 체력 +1")
-            elif target_ch.get("weapon") == "레볼루시옹(Révolution)":
-                target_ch["hp"] = min(int(target_ch.get("max_hp", 100)), int(target_ch.get("hp", 0)) + 3)
-                lines.append("낫과 망치: 방어 합 승리, 체력 +3")
-        touched.add(target_uid)
-
+    # 합 판정은 턴 진행 단계에서만 생성합니다. 여기서는 두 번째 합을 굴리지 않습니다.
     if (clash_context is not None and not no_clash_action and not found.get("no_clash", False)
             and ch.get("weapon") == "원죄" and weapon_effects_enabled(ch)):
         gained_sin = add_keyword(ch, "죄", 1)
