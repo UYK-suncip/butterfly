@@ -7311,6 +7311,7 @@ async def progress_turn(interaction: discord.Interaction):
                     thread = await parent_channel.create_thread(
                         name=f"전투 - {label}"[:100], message=starter, auto_archive_duration=1440
                     )
+                    await thread.send("기존 전투를 이어서 진행합니다. 이후 전투 로그는 이 스레드에만 기록됩니다.")
                     ACTIVE_BATTLES.pop(legacy_key, None)
                     legacy_battle["thread_id"] = int(thread.id)
                     legacy_battle["parent_channel_id"] = int(parent_channel.id)
@@ -7319,7 +7320,6 @@ async def progress_turn(interaction: discord.Interaction):
                     battle = legacy_battle
                     ACTIVE_BATTLES[key] = battle
                     save_characters()
-                    await thread.send("기존 전투를 이어서 진행합니다. 이후 전투 로그는 이 스레드에만 기록됩니다.")
                 except (discord.HTTPException, discord.Forbidden):
                     if starter is not None:
                         try:
