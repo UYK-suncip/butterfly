@@ -5787,10 +5787,9 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         statuses = ch.setdefault("statuses", {})
         heart_sword = max(0, int(statuses.get("심검합일(心劍合一)", 0)))
         skill["critical_damage_bonus_percent"] = int(skill.get("critical_damage_bonus_percent", 0)) + 25
-        if "베기" in skill.get("props", []):
-            skill["clash_modifier_bonus"] = int(skill.get("clash_modifier_bonus", 0)) + heart_sword
-            skill["critical_damage_bonus_percent"] = int(skill.get("critical_damage_bonus_percent", 0)) + heart_sword * 5
-            special["admiral_blade_skill"] = True
+        skill["clash_modifier_bonus"] = int(skill.get("clash_modifier_bonus", 0)) + heart_sword
+        skill["critical_damage_bonus_percent"] = int(skill.get("critical_damage_bonus_percent", 0)) + heart_sword * 5
+        special["admiral_blade_skill"] = "베기" in skill.get("props", [])
         special["admiral_sword_stance"] = int(statuses.get("제독검세(提督劍勢)", 0)) > 0
         special["heart_sword_bonus"] = heart_sword
         if name == "식검사적세" and heart_sword >= 6:
@@ -6083,7 +6082,8 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
     if name == "대적출검세" and had_clash and clash_won:
         self_kw("제독검세(提督劍勢)", 1, 1)
     if ch.get("artifact") == "제독검보(提督劒譜)" and had_clash:
-        self_kw("회(廻)", 1)
+        if clash_won:
+            self_kw("회(廻)", 1)
         if clash_won and special.get("admiral_blade_skill"):
             heart_gain = self_kw("심검합일(心劍合一)", 1)
             lines.append(f"제독검술: 베기 스킬 합 승리 — 심검합일 +{heart_gain}")
@@ -6682,8 +6682,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             and weapon_effects_enabled(ch)
             and int(ch.setdefault("statuses", {}).get("제독일검(提督一劍)", 0)) > 0):
         ch["statuses"].pop("제독일검(提督一劍)", None)
-        found["critical_damage_bonus_percent"] = int(found.get("critical_damage_bonus_percent", 0)) + 50
-        lines.append("제독살검 [진(眞) 장검고용세]: 제독일검 소모 — 치명타 피해량 +50%")
+        found["critical_damage_bonus_percent"] = int(found.get("critical_damage_bonus_percent", 0)) + 70
+        lines.append("제독살검 [진(眞) 장검고용세]: 제독일검 소모 — 치명타 피해량 +70% (기본 20% + 추가 50%)")
     if skill_activates and special["base_name"] == "식검사적세":
         if ch.get("artifact") == "제독검보(提督劒譜)":
             statuses = ch.setdefault("statuses", {})
@@ -7314,14 +7314,17 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     follow_target = CHARACTERS[follow_uid]
                     follow_base = load_skills().get("장검고용세")
                     if follow_base:
-                        follow_skill, _ = prepare_effective_skill(follow_base, ch, uid, own_team)
+                        follow_skill, follow_special = prepare_effective_skill(follow_base, ch, uid, own_team)
+                        if ch.get("artifact") == "제독검보(提督劒譜)":
+                            revolving = max(0, int(ch.setdefault("statuses", {}).get("회(廻)", 0)))
+                            follow_special["flat_power"] += revolving // 3
                         if (ch.get("weapon") == "제독살검(提督殺劍)" and weapon_effects_enabled(ch)
                                 and int(ch.setdefault("statuses", {}).get("제독일검(提督一劍)", 0)) > 0):
                             ch["statuses"].pop("제독일검(提督一劍)", None)
                             follow_skill["critical_damage_bonus_percent"] = int(follow_skill.get("critical_damage_bonus_percent", 0)) + 70
                             lines.append("제독살검 [진(眞) 장검고용세]: 제독일검 소모 — 치명타 피해량 +70% (기본 20% + 추가 50%)")
                         follow_rolls, _, _ = roll_skill(follow_skill, ch["mentality"], ch["statuses"], artifact=ch.get("artifact"))
-                        follow_power = sum(follow_rolls) + weapon_attack_bonus(ch, follow_skill, lines)
+                        follow_power = sum(follow_rolls) + int(follow_special.get("flat_power", 0)) + weapon_attack_bonus(ch, follow_skill, lines)
                         lines.append(f"식검사적세 후속 장검고용세: {follow_target['name']} (주사위 {' + '.join(map(str, follow_rolls))}, 위력 {follow_power})")
                         apply_unopposed_hit(ch, follow_target, follow_skill, follow_power, lines, "장검고용세")
                         touched.add(follow_uid)
