@@ -6628,9 +6628,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if special["base_name"].endswith("공간참 - 진(眞) 장검고용세"):
             st = ch.setdefault("statuses", {})
             special["flat_power"] += 10 * int(st.get("空間示", 0))
-            found["damage_bonus_percent"] = int(found.get("damage_bonus_percent", 0)) + (
-                max(0, int(target_ch.get("max_hp", 1)) - int(target_ch.get("hp", 0))) * 100 // max(1, int(target_ch.get("max_hp", 1))) if target_ch else 0
-            )
+            if not found.get("_unbreakable_coin_destroyed") and target_ch is not None:
+                found["damage_bonus_percent"] = int(found.get("damage_bonus_percent", 0)) + (
+                    max(0, int(target_ch.get("max_hp", 1)) - int(target_ch.get("hp", 0))) * 100
+                    // max(1, int(target_ch.get("max_hp", 1)))
+                )
             found["damage_flat_bonus"] = int(st.get("制", 0)) + int(st.get("獨", 0)) // 2
     if special["base_name"] == "판돌리기" and skill_activates and clash_won and not no_clash_action:
         pandolligi_outcome = total
@@ -7071,7 +7073,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         apply_unopposed_hit(ch, follow_target, follow_skill, follow_power, lines, "장검고용세")
                         touched.add(follow_uid)
         if (skill_activates and ch.get("enemy_preset") == "낙상(落想)" and target_ch is not None
-                and is_opponent and clash_context is not None and clash_won
+                and is_opponent and clash_context is not None and clash_won and not no_clash_action
                 and special["base_name"].endswith("칼춤")):
             for reuse_index in range(3):
                 rolls, _, _ = roll_skill(found, ch["mentality"], ch["statuses"], artifact=ch.get("artifact"))
