@@ -1500,7 +1500,12 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
     for keyword, stacks in list(statuses.items()):
         if is_dead(ch):
             break
-        stacks = max(0, int(stacks))
+        try:
+            stacks = max(0, int(stacks))
+        except (TypeError, ValueError):
+            # 낙상(落想)의 기법처럼 수치가 아닌 선택형 상태는 턴 종료 감소/소멸 대상이 아닙니다.
+            lines.append(f"{keyword}: {stacks} 유지")
+            continue
         if stacks <= 0:
             statuses.pop(keyword, None)
             continue
