@@ -2784,6 +2784,7 @@ TRAINING_TABLES = {
 
 # 다른 스킬의 효과로 연계·후속 발동되거나 전투 중 생성되는 스킬은 수련 대상이 아닙니다.
 NON_TRAINABLE_SKILLS = {
+    "서글픈 노을", "깃털 방패", "이글거리는 검", "맹렬한 돌진", "타오르는 일격", "작열하는 열망", "활공",
     "폐장 - 설치 미술 제1호 ‘여러분들이 흩뿌린 살과 뼈가 객석이 되어’", "즉결처형[레바테인]",
     "골단",
     "헤드샷",
@@ -4433,7 +4434,13 @@ def trigger_burn_once(attacker: dict, defender: dict, lines: list[str], label: s
 def apply_wax_skill_hit_effects(attacker: dict, defender: dict, skill: dict,
                                 coin_count: int, lines: list[str], label: str) -> None:
     name = skill.get("base_name", skill.get("name", ""))
-    if name == "이글거리는 검" and not skill.get("_unbreakable_coin_destroyed"):
+    if name == "서글픈 노을":
+        grant_burn(attacker, defender, 8, lines, "서글픈 노을")
+        lines.append(f"{label} 서글픈 노을: 화상 8 부여")
+    elif name == "깃털 방패":
+        grant_burn(attacker, defender, 6, lines, "깃털 방패")
+        lines.append(f"{label} 깃털 방패: 화상 6 부여")
+    elif name == "이글거리는 검" and not skill.get("_unbreakable_coin_destroyed"):
         grant_burn(attacker, defender, 10, lines, "이글거리는 검")
         add_keyword(defender, "불확실한 슬픔의 감정", 3)
         lines.append(f"{label} 이글거리는 검: 화상 10, 불확실한 슬픔의 감정 3")
@@ -5126,6 +5133,9 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         skill["unbreakable_coin"] = True
     if name == "서글픈 노을" and int(ch.get("mentality", 0)) >= 25:
         skill["clash_modifier_bonus"] = int(skill.get("clash_modifier_bonus", 0)) + 1
+    if name == "이글거리는 검":
+        mentality = int(ch.get("mentality", 0))
+        skill["weight"] = int(skill.get("weight", 0)) + (2 if mentality >= 30 else 1 if mentality >= 25 else 0)
     if name == "삼연-잔":
         stacks = max(0, int(ch.setdefault("statuses", {}).get("천살성도", 0)))
         extra_coins = stacks // 10
@@ -6040,6 +6050,15 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         elif ch.get("weapon") == "청월검":
             gained = add_keyword(ch, "푸른 달빛", 1, cap=1)
             lines.append("청월검: 골단 사용 — 푸른 달빛 획득")
+    if skill_activates and special["base_name"] == "서글픈 노을":
+        before_mental = int(ch.get("mentality", 0))
+        ch["mentality"] = clamp_mentality(before_mental + 10)
+        lines.append(f"서글픈 노을: 정신력 +{int(ch['mentality']) - before_mental}")
+    if skill_activates and special["base_name"] == "깃털 방패":
+        target_burn = max(0, int((target_ch or {}).get("statuses", {}).get("화상", 0)))
+        protection = 2 + (2 if target_burn > 0 else 0)
+        gained = add_keyword(ch, "보호", protection)
+        lines.append(f"깃털 방패: 보호 +{gained}" + (" (대상 화상 보너스 +2)" if target_burn > 0 else ""))
     if skill_activates and special.get("wax_mental_to_passion"):
         mental_cost = min(int(special["wax_mental_to_passion"]), max(0, int(ch.get("mentality", 0))))
         if mental_cost:
