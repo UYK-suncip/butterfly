@@ -1297,9 +1297,9 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         lines.append(f"{label}: 흐려지는 정체성 발동 — 피해 무효 (5%)")
         return 0
     damage = calculate_damage(final_power, attacker, defender, skill)
+    damage += int(skill.get("damage_flat_bonus", 0))
     if attacker.get("enemy_preset") == "낙상(落想)":
         damage //= 2
-    damage += int(skill.get("damage_flat_bonus", 0))
     attacker_statuses = attacker.setdefault("statuses", {})
     defender_statuses = defender.setdefault("statuses", {})
     if int(attacker_statuses.get("늑대", 0)) > 0 and int(defender_statuses.get("개", 0)) > 0:
