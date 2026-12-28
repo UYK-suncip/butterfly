@@ -1299,7 +1299,10 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
     damage = calculate_damage(final_power, attacker, defender, skill)
     damage += int(skill.get("damage_flat_bonus", 0))
     if attacker.get("enemy_preset") == "낙상(落想)":
+        before_trial = damage
         damage //= 2
+        if before_trial:
+            lines.append(f"{label}: 낙상 [시험] 피해량 절반 ({before_trial} → {damage})")
     attacker_statuses = attacker.setdefault("statuses", {})
     defender_statuses = defender.setdefault("statuses", {})
     if int(attacker_statuses.get("늑대", 0)) > 0 and int(defender_statuses.get("개", 0)) > 0:
@@ -2370,13 +2373,14 @@ def prepare_naksang_clash(ch: dict, skill: dict, lines: list[str]) -> None:
     if st.get("기법") == "자법(刺法)":
         gained = add_keyword(ch, "호흡", 2)
         lines.append(f"자법: 합 시작 호흡 +{gained}")
-    if skill.get("name", "").endswith("공간참 - 진(眞) 장검고용세") and int(ch.get("mentality", 0)) <= 0:
-        a, b = min(2, int(st.get("制", 0))), min(2, int(st.get("獨", 0)))
-        st["制"] = max(0, int(st.get("制", 0)) - a)
-        st["獨"] = max(0, int(st.get("獨", 0)) - b)
+    if (skill.get("name", "").endswith("공간참 - 진(眞) 장검고용세")
+            and int(ch.get("mentality", 0)) <= 0
+            and int(st.get("制", 0)) >= 2 and int(st.get("獨", 0)) >= 2):
+        st["制"] = int(st.get("制", 0)) - 2
+        st["獨"] = int(st.get("獨", 0)) - 2
         before = int(ch.get("mentality", 0))
         ch["mentality"] = clamp_mentality(before + 20)
-        lines.append(f"제독검식 극의: 정신력 {before}→{ch['mentality']}, 制 -{a}, 獨 -{b}")
+        lines.append(f"제독검식 극의: 정신력 {before}→{ch['mentality']}, 制 -2, 獨 -2")
 
 
 def resolve_naksang_clash(winner: dict, loser: dict, lines: list[str]) -> None:
