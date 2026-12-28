@@ -7297,8 +7297,39 @@ async def progress_turn(interaction: discord.Interaction):
 
     key, battle = find_battle_for_interaction(interaction)
     if not battle:
-        await reply_error(interaction, "이 스레드에서 진행 중인 전투가 없습니다. 각 전투의 스레드에서 `/턴진행`을 실행하세요.")
-        return
+        # 업데이트 전 버전에서 서버 ID를 키로 저장한 진행 중 전투는 첫 턴 진행 때 스레드로 옮깁니다.
+        legacy_key = str(interaction.guild_id or interaction.channel_id)
+        legacy_battle = ACTIVE_BATTLES.get(legacy_key)
+        if legacy_battle and not legacy_battle.get("thread_id"):
+            parent_channel = interaction.channel.parent if isinstance(interaction.channel, discord.Thread) else interaction.channel
+            if parent_channel is not None and hasattr(parent_channel, "create_thread"):
+                legacy_players = legacy_battle.get("players", [])
+                label = " · ".join(CHARACTERS[uid].get("name", uid) for uid in legacy_players[:3] if uid in CHARACTERS) or "기존 전투"
+                starter = None
+                try:
+                    starter = await parent_channel.send(f"⚔️ **전투 로그 — {label}**\\n기존 전투 로그를 이 스레드에서 이어갑니다.")
+                    thread = await parent_channel.create_thread(
+                        name=f"전투 - {label}"[:100], message=starter, auto_archive_duration=1440
+                    )
+                    ACTIVE_BATTLES.pop(legacy_key, None)
+                    legacy_battle["thread_id"] = int(thread.id)
+                    legacy_battle["parent_channel_id"] = int(parent_channel.id)
+                    legacy_battle["guild_id"] = int(interaction.guild_id) if interaction.guild_id else None
+                    key = str(thread.id)
+                    battle = legacy_battle
+                    ACTIVE_BATTLES[key] = battle
+                    save_characters()
+                    await thread.send("기존 전투를 이어서 진행합니다. 이후 전투 로그는 이 스레드에만 기록됩니다.")
+                except (discord.HTTPException, discord.Forbidden):
+                    if starter is not None:
+                        try:
+                            await starter.delete()
+                        except discord.HTTPException:
+                            pass
+                    battle = None
+        if not battle:
+            await reply_error(interaction, "이 스레드에서 진행 중인 전투가 없습니다. 각 전투의 스레드에서 `/턴진행`을 실행하세요.")
+            return
 
     queues = battle["queues"]
     players, enemies = battle["players"], battle["enemies"]
