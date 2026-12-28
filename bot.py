@@ -3647,7 +3647,12 @@ class ManageView(discord.ui.View):
             self.add_item(previous_status)
             self.add_item(following_status)
 
-
+        elif page == PAGE_CLASH:
+            clash_button = discord.ui.Button(
+                label="합 설정",
+                style=discord.ButtonStyle.primary,
+                row=0,
+            )
             clash_button.callback = self.edit_clash_settings
             self.add_item(clash_button)
 
