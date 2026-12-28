@@ -790,6 +790,12 @@ def chance_hit(percent: float) -> bool:
     return random.random() * 100 < percent
 
 
+def is_magic_fire_skill(skill: dict) -> bool:
+    """마법/불 성질을 복합 표기와 분리 표기 모두 인식합니다."""
+    props = {str(prop).replace(" ", "") for prop in skill.get("props", [])}
+    return "마법/불" in props or {"마법", "불"}.issubset(props)
+
+
 def skill_group_power_bonus(skill: dict, statuses: dict) -> int:
     base_name = skill.get("base_name", skill.get("name", ""))
     return 2 if base_name in WEDGE_SPEAR_SKILLS and int(statuses.get("승기", 0)) > 0 else 0
@@ -1340,7 +1346,7 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         damage = max(0, int(damage * 0.90))
         if damage != before_role:
             lines.append(f"{label}: 개 — 늑대 대상 피해량 -10% ({before_role} → {damage})")
-    if damage > 0 and attacker.get("artifact") == "마탄" and "마법/불" in skill.get("props", []):
+    if damage > 0 and attacker.get("artifact") == "마탄" and is_magic_fire_skill(skill):
         attack_state = attacker.setdefault("weapon_state", {})
         devil_bullets = max(0, int(attack_state.get("devil_bullet_attack_stacks", attacker_statuses.get("악마의 탄환", 0))))
         if devil_bullets:
@@ -5513,7 +5519,7 @@ def resolve_stipamen(defender: dict, lines: list[str], label: str) -> int:
 
 
 def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_count: int, lines: list[str]) -> None:
-    if attacker.get("artifact") == "마탄" and "마법/불" in skill.get("props", []):
+    if attacker.get("artifact") == "마탄" and is_magic_fire_skill(skill):
         state = attacker.setdefault("weapon_state", {})
         token = state.get("current_attack_token")
         if token is not None and state.get("devil_bullet_counted_token") != token:
