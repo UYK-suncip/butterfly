@@ -2439,6 +2439,53 @@ def prepare_naksang_turn(uid: str, battle: dict) -> list[str]:
     return lines
 
 
+def schedule_je_dok_sword_dance(battle: dict) -> dict[str, list[str]]:
+    """제독살검의 턴 시작 자동 칼춤을 코스트 배정 직후 큐 맨 앞에 예약합니다."""
+    messages = {}
+    skills = load_skills()
+    dance_name = "낙상 - 칼춤"
+    dance_skill = skills.get(dance_name)
+    if not dance_skill:
+        return messages
+    for player_uid in battle.get("players", []):
+        player = CHARACTERS.get(player_uid)
+        if not player:
+            continue
+        state = player.setdefault("weapon_state", {})
+        if not state.pop("je_dok_sword_dance_pending", False):
+            continue
+        if (is_dead(player) or player.get("weapon") != "제독살검(提督殺劍)"
+                or not weapon_effects_enabled(player)
+                or player.get("ego_corrosion_pending")
+                or state.get("staggered_next_turn") or state.get("staggered_this_turn")
+                or int(player.setdefault("statuses", {}).get("흐트러짐", 0)) > 0):
+            messages.setdefault(player_uid, []).append("제독살검 칼춤: 침식·행동 불능 또는 무기 비활성으로 발동 취소")
+            continue
+        targets = [
+            enemy_uid for enemy_uid in battle.get("enemies", [])
+            if enemy_uid in CHARACTERS and not is_dead(CHARACTERS[enemy_uid])
+        ]
+        if not targets:
+            messages.setdefault(player_uid, []).append("제독살검 칼춤: 공격할 대상이 없어 발동 취소")
+            continue
+        cost = effective_skill_cost(player, dance_skill)
+        current_cost = int(player.get("cost", 0))
+        if current_cost < cost:
+            messages.setdefault(player_uid, []).append(
+                f"제독살검 칼춤: 코스트 부족 (필요 {cost} / 현재 {current_cost})"
+            )
+            continue
+        player["cost"] = current_cost - cost
+        target_uid = random.choice(targets)
+        battle.setdefault("queues", {}).setdefault(player_uid, []).insert(0, {
+            "skill": dance_name, "target_uid": target_uid, "je_dok_weapon_auto": True,
+        })
+        messages.setdefault(player_uid, []).append(
+            f"제독살검 칼춤 자동 예약 — {CHARACTERS[target_uid]['name']} (코스트 -{cost})"
+        )
+    return messages
+
+
 def prepare_naksang_clash(ch: dict, skill: dict, lines: list[str]) -> None:
     if ch.get("weapon") == "미련 서린 칼끝" and weapon_effects_enabled(ch):
         penalty = random.randint(0, 1)
@@ -4750,6 +4797,9 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
     costs = {}
     for uid in players + enemies:
         costs[uid] = randomize_combat_cost(uid)
+    for uid, messages in schedule_je_dok_sword_dance(ACTIVE_BATTLES[key]).items():
+        start_effects[uid].extend(messages)
+        costs[uid] = int(CHARACTERS[uid].get("cost", 0))
     save_characters()
     for uid in players + enemies:
         await refresh_sheet(uid)
@@ -7636,41 +7686,6 @@ async def progress_turn(interaction: discord.Interaction):
             queues.setdefault(enemy_uid, []).append({
                 "skill": skill_name, "target_uid": target_uid, "enemy_ai": True,
             })
-    for player_uid in players:
-        player = CHARACTERS[player_uid]
-        state = player.setdefault("weapon_state", {})
-        if not state.pop("je_dok_sword_dance_pending", False):
-            continue
-        if (is_dead(player) or player.get("ego_corrosion_pending")
-                or state.get("staggered_next_turn") or state.get("staggered_this_turn")
-                or int(player.setdefault("statuses", {}).get("흐트러짐", 0)) > 0):
-            battle.setdefault("ai_setup_lines", []).append(
-                f"{player['name']}: 제독살검 칼춤 — 침식 또는 행동 불능 상태로 발동 취소"
-            )
-            continue
-        dance_name = "낙상 - 칼춤"
-        dance_skill = load_skills().get(dance_name)
-        living_targets = [enemy_uid for enemy_uid in enemies if not is_dead(CHARACTERS[enemy_uid])]
-        if not dance_skill or not living_targets:
-            battle.setdefault("ai_setup_lines", []).append(
-                f"{player['name']}: 제독살검 칼춤 — 사용할 기술 또는 대상이 없어 발동 취소"
-            )
-            continue
-        dance_cost = effective_skill_cost(player, dance_skill)
-        if int(player.get("cost", 0)) < dance_cost:
-            battle.setdefault("ai_setup_lines", []).append(
-                f"{player['name']}: 제독살검 칼춤 — 코스트 부족 (필요 {dance_cost} / 현재 {player.get('cost', 0)})"
-            )
-            continue
-        player["cost"] = int(player.get("cost", 0)) - dance_cost
-        dance_target = random.choice(living_targets)
-        queues.setdefault(player_uid, []).append({
-            "skill": dance_name, "target_uid": dance_target, "je_dok_weapon_auto": True,
-        })
-        battle.setdefault("ai_setup_lines", []).append(
-            f"{player['name']}: 제독살검 칼춤 자동 사용 — {CHARACTERS[dance_target]['name']} (코스트 -{dance_cost})"
-        )
-
     for participant_uid in players + enemies:
         state = CHARACTERS[participant_uid].setdefault("weapon_state", {})
         if state.pop("staggered_next_turn", False):
@@ -8259,6 +8274,9 @@ async def progress_turn(interaction: discord.Interaction):
                 ch.setdefault("weapon_state", {})["revenge_deaths"] = dead_count
     battle["round"] += 1
     battle["queues"] = {uid: [] for uid in players + enemies}
+    for uid, messages in schedule_je_dok_sword_dance(battle).items():
+        boundary_lines.extend(f"**{CHARACTERS[uid]['name']}**: {message}" for message in messages)
+        next_costs[uid] = int(CHARACTERS[uid].get("cost", 0))
     save_characters()
     for uid in players + enemies:
         await refresh_sheet(uid)
