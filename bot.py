@@ -3007,9 +3007,6 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
         await refresh_sheet(uid)
         await interaction.response.send_message("**일회용 괴언어 해독 장치** 사용 완료 — " + "\n".join(result_lines), ephemeral=True)
         return
-    if item == "제독비책":
-        await reply_error(interaction, "제독비책의 기술 선택 사용 기능은 별도 선택 항목으로 구현이 필요합니다.")
-        return
     catalog = next((e for e in load_items() if e.get("name") == item), None)
     if not catalog or catalog.get("type") != "usable":
         await reply_error(interaction, "사용할 수 있는 아이템이 아닙니다.")
