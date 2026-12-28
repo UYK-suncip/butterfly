@@ -2358,6 +2358,9 @@ def prepare_naksang_turn(uid: str, battle: dict) -> list[str]:
         state["낙상_강제행동"] = "낙상 - 제독검류 패검(佩劍)"
         ch["cost"] = max(6, int(ch.get("cost", 0)))
         lines.append(f"불안정: 제독일검 부재, 체력 -{actual_hp}, 패검 사용")
+        if rnd % 3 == 0:
+            state["낙상_추가행동"] = "낙상 - 칼춤"
+            lines.append("기예검무: 같은 턴 칼춤 추가 사용")
     elif rnd % 3 == 0:
         state["낙상_강제행동"] = "낙상 - 칼춤"
         lines.append("기예검무: 3턴 주기 칼춤 사용")
@@ -7242,12 +7245,15 @@ async def progress_turn(interaction: discord.Interaction):
             battle.setdefault("ai_setup_lines", []).extend(f"{enemy['name']}: {x}" for x in boss_lines)
         planned = []
         forced = enemy.setdefault("weapon_state", {}).pop("낙상_강제행동", None)
+        extra_forced = enemy.setdefault("weapon_state", {}).pop("낙상_추가행동", None)
         if forced:
-            planned = [forced]
+            planned = [forced] + ([extra_forced] if extra_forced else [])
             if forced.endswith("공간참 - 진(眞) 장검고용세"):
                 enemy["cost"] = 20
             elif forced.endswith("개안시세(開眼示世)"):
                 enemy["cost"] = max(10, int(enemy.get("cost", 0)))
+            elif forced.endswith("제독검류 패검(佩劍)") and extra_forced:
+                enemy["cost"] = max(16, int(enemy.get("cost", 0)))
             elif forced.endswith("제독검류 패검(佩劍)"):
                 enemy["cost"] = max(6, int(enemy.get("cost", 0)))
             elif forced.endswith("칼춤"):
