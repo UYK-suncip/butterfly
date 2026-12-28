@@ -999,6 +999,10 @@ def trigger_fate_chain(attacker_uid: str, target_uid: str, lines: list[str]) -> 
         return
     rolls, _, omitted = roll_skill(skill, attacker.get("mentality", 0), attacker.setdefault("statuses", {}), artifact=attacker.get("artifact"))
     power = sum(rolls) + weapon_attack_bonus(attacker, skill, lines)
+    mark_stacks = max(0, int(target.setdefault("statuses", {}).get("검흔", 0)))
+    if mark_stacks:
+        power += mark_stacks
+        lines.append(f"필연쇄: 대상 검흔 {mark_stacks}스택 — 위력 +{mark_stacks}")
     lines.append(f"필연쇄: 합 시작 전 선제 공격 {' + '.join(map(str, rolls))} = {power}")
     if omitted:
         lines.append(f"필연쇄: 누락 코인 {omitted}")
