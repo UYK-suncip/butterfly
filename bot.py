@@ -7244,6 +7244,8 @@ async def progress_turn(interaction: discord.Interaction):
                 enemy["cost"] = max(10, int(enemy.get("cost", 0)))
             elif forced.endswith("제독검류 패검(佩劍)"):
                 enemy["cost"] = max(6, int(enemy.get("cost", 0)))
+            elif forced.endswith("칼춤"):
+                enemy["cost"] = max(10, int(enemy.get("cost", 0)))
         elif pattern:
             # 패턴은 턴별 행동 목록이며, 4턴 이후에는 처음부터 반복합니다.
             turn_actions = pattern[(int(battle.get("round", 1)) - 1) % len(pattern)]
