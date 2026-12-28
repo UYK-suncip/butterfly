@@ -7086,7 +7086,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 apply_unopposed_hit(ch, target_ch, found, power, lines, "칼춤 재사용")
             touched.add(target_uid)
         if (skill_activates and ch.get("enemy_preset") == "낙상(落想)" and target_ch is not None
-                and is_opponent and clash_context is not None and clash_won
+                and is_opponent and (clash_context is None or clash_won)
                 and special["base_name"].endswith("진전살적세-殺")
                 and ch.setdefault("statuses", {}).get("기법") == "세법(勢法)"):
             rolls, _, _ = roll_skill(found, ch["mentality"], ch["statuses"], artifact=ch.get("artifact"))
