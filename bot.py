@@ -2276,6 +2276,14 @@ def vibration_application_label(target: dict, staggered: bool) -> str:
     return f"진동 {vibration}" if vibration else "진동 폭발"
 
 
+def status_is_active(value) -> bool:
+    """상태값이 숫자 스택이거나 문자열형 상태(예: 낙상의 기법)여도 안전하게 표시합니다."""
+    try:
+        return float(value) != 0
+    except (TypeError, ValueError):
+        return bool(value)
+
+
 def parse_member_ids(raw: str, allow_names: bool = False) -> list[str]:
     selected = []
     for part in raw.split(","):
@@ -8277,7 +8285,7 @@ def build_gimmick_embed(uid: str) -> discord.Embed:
         item_lines.append(f"**{name}**" + ("" if item_is_non_stackable(name) else f" ×{int(count)}") + ("\n" + "\n".join(details) if details else "\n설명 없음"))
     embed.add_field(name="보유 아이템 기믹", value=clip("\n\n".join(item_lines) or "없음"), inline=False)
 
-    status_lines = [f"• {name}: {int(value)}" for name, value in ch.setdefault("statuses", {}).items() if int(value) != 0]
+    status_lines = [f"• {name}: {value}" for name, value in ch.setdefault("statuses", {}).items() if status_is_active(value)]
     embed.add_field(name="현재 보유 기믹 키워드", value=clip("\n".join(status_lines) or "없음"), inline=False)
     embed.set_footer(text="재화와 제작 재료는 전투 기믹 설명이 없어 이 목록에서 제외됩니다.")
     return embed
@@ -8330,7 +8338,7 @@ async def view_enemy_status(interaction: discord.Interaction, target: str):
     embed.add_field(name="코스트", value=f"{int(enemy.get('cost', 0))} / {int(enemy.get('max_cost', 10))}", inline=True)
 
     statuses = enemy.setdefault("statuses", {})
-    status_lines = [f"• **{name}**: {int(value)}" for name, value in statuses.items() if int(value) != 0]
+    status_lines = [f"• **{name}**: {value}" for name, value in statuses.items() if status_is_active(value)]
     embed.add_field(name="상태이상 및 키워드", value=clip("\n".join(status_lines) or "현재 적용 중인 상태이상 없음"), inline=False)
 
     defense_lines = [f"• {entry.get('kind', '방어')}: {int(entry.get('amount', 0)):+d}" for entry in enemy.get("turn_defenses", [])]
