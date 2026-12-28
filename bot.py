@@ -308,7 +308,8 @@ def item_consumed_on_use(name: str) -> bool:
     if name == "밀랍 양초":
         return False
     entry = next((e for e in load_items() if str(e.get("name", "")) == name), None)
-    return bool(entry.get("consume_on_use", True)) if entry else True
+    # 명시적으로 소모 대상으로 지정된 아이템만 사용 시 차감합니다.
+    return bool(entry.get("consume_on_use", False)) if entry else False
 
 
 def load_status_keywords() -> list:
@@ -1324,7 +1325,7 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
             if devil_bullets >= 7:
                 damage += 2
             lines.append(f"{label}: 악마의 탄환 {devil_bullets} — 피해량 +{bonus_percent}%" + (" 및 추가 피해 +2" if devil_bullets >= 7 else ""))
-    if damage > 0 and attacker.get("weapon") == "사소취대(捨小取大)" and skill.get("unbreakable_coin", False):
+    if damage > 0 and attacker.get("artifact") == "사소취대(捨小取大)" and skill.get("unbreakable_coin", False):
         before_bonus = damage
         damage = int(damage * 1.10)
         lines.append(f"{label}: 사소취대 [파죽지세] — 파괴불가코인 피해량 +10% ({before_bonus} → {damage})")
@@ -3126,7 +3127,7 @@ async def skill_training(interaction: discord.Interaction, training: app_command
 async def item_skill_autocomplete(interaction: discord.Interaction, current: str):
     if getattr(interaction.namespace, "item", None) != "제독비책":
         return []
-    names = ["대적출검세","진전살적세","향우격적세","우회신향전","용약일자세","초퇴방적세","식검사적세","장검고용세"]
+    names = ["대적출검세","진전살적세","향우격적세","우회신향전","용약일자세","초퇴방적세","식검사적세"]
     return [
         app_commands.Choice(name=name, value=name)
         for name in names if current.lower() in name.lower()
@@ -3196,15 +3197,13 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
         if int(inventory.get(item, 0)) <= 0:
             await reply_error(interaction, "제독비책을 보유하고 있지 않습니다.")
             return
-        if skill not in ["대적출검세","진전살적세","향우격적세","우회신향전","용약일자세","초퇴방적세","식검사적세","장검고용세"]:
+        if skill not in ["대적출검세","진전살적세","향우격적세","우회신향전","용약일자세","초퇴방적세","식검사적세"]:
             await reply_error(interaction, "제독비책으로 획득할 제독검술 기술을 선택해주세요.")
             return
         if skill in ch["skills"]:
             await reply_error(interaction, "이미 보유한 기술입니다.")
             return
-        inventory[item] -= 1
-        if inventory[item] <= 0:
-            inventory.pop(item, None)
+        # 제독비책은 소모 아이템이 아닙니다.
         if len(ch.setdefault("skills", [])) >= 4:
             save_characters()
             view = SkillReplacementView(uid, interaction.user.id, [(skill, "특급")])
@@ -3231,12 +3230,7 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
             await reply_error(interaction, "해독할 고서 또는 해독 단계 문서를 보유하고 있지 않습니다.")
             return
         next_doc = ["알 수 없는 언어로 적힌 고서","■■■■","■■검■","제■검■","제■검보"][["알 수 없는 언어로 적힌 고서","■■■■","■■검■","제■검■","제■검보"].index(current_doc) + 1] if current_doc != ["알 수 없는 언어로 적힌 고서","■■■■","■■검■","제■검■","제■검보"][-1] else None
-        inventory[item] -= 1
-        if inventory[item] <= 0:
-            inventory.pop(item, None)
-        inventory[current_doc] -= 1
-        if inventory[current_doc] <= 0:
-            inventory.pop(current_doc, None)
+        # 해독 장치와 해독 문서는 별도 소모 표기가 없으므로 보유 수량을 유지합니다.
         reward_names = {"■■■■":["대적출검세"],"■■검■":["진전살적세","향우격적세"],"제■검■":["우회신향전","용약일자세"],"제■검보":["초퇴방적세"]}.get(next_doc, []) if next_doc else []
         overflow_rewards = []
         for skill_name in reward_names:
@@ -5707,12 +5701,24 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         special["independence_bonus"] = True
     if name == "초퇴방적세" and int(ch.setdefault("statuses", {}).get("제독검세(提督劍勢)", 0)) > 0:
         skill["clash_value_bonus"] = int(skill.get("clash_value_bonus", 0)) + 1
+    if ch.get("artifact") == "제독검보(提督劒譜)" and "베기" in skill.get("props", []):
+        heart_sword = max(0, int(ch.setdefault("statuses", {}).get("심검합일(心劍合一)", 0)))
+        skill["clash_modifier_bonus"] = int(skill.get("clash_modifier_bonus", 0)) + heart_sword
+        skill["critical_damage_bonus_percent"] = int(skill.get("critical_damage_bonus_percent", 0)) + heart_sword * 5
+        if heart_sword:
+            special["heart_sword_bonus"] = heart_sword
     if name == "식검사적세":
         controls = int(ch.setdefault("statuses", {}).get("制", 0))
         independence = int(ch.setdefault("statuses", {}).get("獨", 0))
         skill["coins"] += int(controls >= 7) + int(independence >= 7)
         special["control_stacks"] = controls
         special["independence_stacks"] = independence
+        if weapon == "제독살검(提督殺劍)":
+            극_weight = int(controls >= 12) + int(independence >= 12)
+            if 극_weight:
+                skill["weight"] = int(skill.get("weight", 0)) + 극_weight
+                special["je dok_extreme_weight"] = 극_weight
+
     if weapon_effects_enabled(ch):
         weapon = ch.get("weapon")
         props = list(skill.get("props", []))
@@ -5777,7 +5783,7 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
             if not is_dead(CHARACTERS[ally_uid]) and int(CHARACTERS[ally_uid].get("hp", 0)) < int(CHARACTERS[ally_uid].get("max_hp", 100)) * 0.5
         )
     base_name = skill.get("base_name", skill.get("name", ""))
-    if (is_attacker and ch.get("weapon") == "사소취대(捨小取大)"
+    if (is_attacker and ch.get("artifact") == "사소취대(捨小取大)"
             and base_name == "이대도강(李代桃僵)"):
         modifier -= 2
     if ch.get("enemy_preset") == "낙상(落想)" and statuses.get("기법") == "세법(勢法)" and "베기" in skill.get("props", []):
@@ -5983,6 +5989,10 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
         lines.append("리로드: 탄환 +3, 호흡 +2")
     if name == "대적출검세" and had_clash and clash_won:
         self_kw("제독검세(提督劍勢)", 1, 1)
+    if (ch.get("artifact") == "제독검보(提督劒譜)"
+            and "베기" in skill.get("props", []) and had_clash and clash_won):
+        gained = self_kw("심검합일(心劍合一)", 1)
+        lines.append(f"제독검술: 합 승리 — 심검합일 +{gained}")
     if name == "진전살적세":
         self_kw("호흡", 2)
         if int(statuses.get("제독검세(提督劍勢)", 0)) > 0:
@@ -6489,7 +6499,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if special["base_name"] == "테스트:오버클럭":
         ch.setdefault("weapon_state", {})["test_overload_next_turn"] = True
     skill_activates = (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
-    if (skill_activates and ch.get("weapon") == "사소취대(捨小取大)"
+    if (skill_activates and ch.get("artifact") == "사소취대(捨小取大)"
             and special["base_name"] == "이대도강(李代桃僵)"):
         gained_breath = add_keyword(ch, "호흡", 7)
         special["flat_power"] += 5
@@ -6542,7 +6552,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             and found.get("unbreakable_coin", False)):
         found["_unbreakable_coin_destroyed"] = True
         lines.append("파괴불가코인 파괴: 스킬 효과는 발동하지만 피해량 절반 감소")
-        if ch.get("weapon") == "사소취대(捨小取大)":
+        if ch.get("artifact") == "사소취대(捨小取大)":
             special["flat_power"] += 5
             lines.append("사소취대 [불가위야]: 파괴불가코인 파괴 — 최종 위력 +5")
     if (skill_activates and special["base_name"] == "광란의 유열(流悅)"
@@ -6561,6 +6571,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             lines.append("제독검세 소모: 크리티컬 확률 100%")
         controls = int(ch.setdefault("statuses", {}).pop("制", 0))
         independence = int(ch.setdefault("statuses", {}).pop("獨", 0))
+        extreme_weight = int(special.get("je dok_extreme_weight", 0))
+        if extreme_weight:
+            lines.append(f"식검사적세-극: 制/獨 소모 조건 충족 — 가중치 +{extreme_weight}")
         gained_breath = (controls + independence) // 2
         if gained_breath:
             add_keyword(ch, "호흡", gained_breath)
@@ -8033,6 +8046,11 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
     if (is_dawn_style and name in dawn_swordsmanship_skills) or (is_sunset_style and name in sunset_swordsmanship_skills):
         cost -= 2
     if weapon == "벤티쿠네오스" and name in WEDGE_SPEAR_SKILLS:
+        cost -= 2
+    if weapon == "제독살검(提督殺劍)" and name in {
+        "대적출검세", "진전살적세", "향우격적세", "우회신향전",
+        "용약일자세", "초퇴방적세", "식검사적세",
+    }:
         cost -= 2
     if name in SWORDSMANSHIP_SKILLS and int(ch.setdefault("statuses", {}).get("결심응진", 0)) > 0:
         cost -= 2
