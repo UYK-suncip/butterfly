@@ -6181,9 +6181,6 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
     if ch.get("artifact") == "제독검보(提督劒譜)" and had_clash:
         if clash_won:
             self_kw("회(廻)", 1)
-        if clash_won and special.get("admiral_blade_skill"):
-            heart_gain = self_kw("심검합일(心劍合一)", 1)
-            lines.append(f"제독검술: 베기 스킬 합 승리 — 심검합일 +{heart_gain}")
         if clash_won and special.get("admiral_sword_stance") and chance_hit(50):
             control_gain = self_kw("制", 1)
             independence_gain = self_kw("獨", 1)
@@ -7479,6 +7476,19 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             ch.setdefault("weapon_state", {})["directive_count"] = 0
     elif not skill_activates:
         final_total = 0
+
+    if (ch.get("artifact") == "제독검보(提督劒譜)"
+            and clash_context is not None and not no_clash_action
+            and not found.get("no_clash", False)
+            and special.get("admiral_blade_skill")):
+        clash_rounds_for_admiral = clash_context.get("rounds", [])
+        draw_occurred = any(
+            int(round_result.get("attack_sum", 0)) == int(round_result.get("defend_sum", 0))
+            for round_result in clash_rounds_for_admiral
+        )
+        if clash_won or draw_occurred:
+            gained = self_kw("심검합일(心劍合一)", 1)
+            lines.append(f"제독검술: 합 무승부/승리 — 심검합일 +{gained}")
 
     # 검 든 소녀/소년 처치 시 한 아이의 기억 파편을 10% 확률로 획득합니다.
     if skill_activates and uid in player_team:
