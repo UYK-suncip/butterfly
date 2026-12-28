@@ -786,7 +786,7 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
     value += int(statuses.get("금강초롱 아귀 위력", 0))
     if statuses.get("기법") == "세법(勢法)" and "베기" in skill.get("props", []):
         value += 2
-    value += max(0, int(statuses.get("이번턴_위력", 0)))
+
     value -= (max(0, int(statuses.get("서리", 0))) // 3) * 2
     value -= int(statuses.get("주는 위력 감소", 0))
     value += 5 * int(statuses.get("절연", 0))
@@ -5700,7 +5700,10 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
             modifier -= 2
         if int(statuses.get("푸른 달빛", 0)) > 0:
             modifier -= 4
-    modifier += int(skill.get("clash_modifier_bonus", 0))
+    skill_clash_bonus = int(skill.get("clash_modifier_bonus", 0))
+    if ch.get("enemy_preset") == "낙상(落想)" and skill.get("name", "").endswith("초퇴방적세-殺"):
+        skill_clash_bonus = 0
+    modifier += skill_clash_bonus
     if weapon_effects_enabled(ch):
         if ch.get("weapon") == "무리의 주먹(Replica)":
             modifier += 4
@@ -5773,10 +5776,7 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
             target_kw("출혈", 1)
             self_kw("호흡", 3)
         elif name.endswith("기법일검"):
-            if statuses.get("기법") == "격법(擊法)":
-                target_kw("침잠", 2)
-            elif statuses.get("기법") == "자법(刺法)":
-                target_kw("출혈", 2)
+            if statuses.get("기법") == "자법(刺法)":
                 self_kw("호흡", 1)
         elif name.endswith("개안시세(開眼示世)"):
             statuses["공간시_활성"] = 1
