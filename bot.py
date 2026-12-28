@@ -3655,6 +3655,13 @@ class ManageView(discord.ui.View):
             )
             clash_button.callback = self.edit_clash_settings
             self.add_item(clash_button)
+            stats_button = discord.ui.Button(
+                label="수치 수정",
+                style=discord.ButtonStyle.primary,
+                row=1,
+            )
+            stats_button.callback = self.edit_stats
+            self.add_item(stats_button)
 
         toggle_label = {
             PAGE_GEAR: "아이템 · 상태이상 ▶",
@@ -3724,8 +3731,7 @@ class ManageView(discord.ui.View):
             view=ManageView(self.uid, self.page, self.skill_page, min(page_count - 1, self.weapon_page + 1), self.status_page),
         )
 
-    @discord.ui.button(label="수치 수정", style=discord.ButtonStyle.primary, row=3)
-    async def edit_stats(self, interaction: discord.Interaction, button: discord.ui.Button):
+    async def edit_stats(self, interaction: discord.Interaction):
         await interaction.response.send_modal(StatsModal(self.uid, self.page, self.status_page))
 
 
