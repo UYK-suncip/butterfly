@@ -2965,6 +2965,7 @@ async def skill_training(interaction: discord.Interaction, training: app_command
         f"소모 재화: {currency} ×{config['cost']}\n남은 {currency}: ×{int(inventory.get(currency, 0))}"
     )
     if len(ch.setdefault("skills", [])) >= 4:
+        save_characters()
         view = SkillReplacementView(uid, interaction.user.id, [(selected_skill, selected_tier)])
         await interaction.response.send_message(
             result_text + "\n\n보유 기술이 최대 4개입니다. 기존 기술을 대체할까요?",
