@@ -6359,6 +6359,18 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
 async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_context: Optional[dict] = None, progress_callback=None) -> tuple[discord.Embed, set[str]]:
     lines = []
     ch = CHARACTERS[uid]
+    # 모든 행동은 명시적으로 합 또는 일방 판정을 가집니다.
+    # 과거의 won=True 기본값이 일방 행동을 합 승리로 오인하게 만들던 문제를 차단합니다.
+    if clash_context is None:
+        clash_context = {
+            "kind": "unopposed", "rounds": [], "won": False,
+            "no_clash": True, "opponent_uid": action.get("target_uid"),
+        }
+    elif clash_context.get("kind") is None:
+        clash_context["kind"] = "unopposed" if clash_context.get("no_clash") else "clash"
+    if clash_context.get("kind") != "clash":
+        clash_context["won"] = False
+        clash_context["no_clash"] = True
     if (int(ch.setdefault("statuses", {}).get("흐트러짐", 0)) > 0
             or ch.setdefault("weapon_state", {}).get("staggered_this_turn")
             or ch.setdefault("weapon_state", {}).get("staggered_next_turn")):
@@ -6586,7 +6598,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     # 합 여부와 합 승리 여부를 분리합니다. 합 정보가 없는 행동은 일방 공격이며,
     # 스킬 자체가 무합 판정인 경우도 합 승리로 취급하지 않습니다.
     no_clash_action = (
-        clash_context is None
+        clash_context.get("kind") != "clash"
         or bool(clash_context.get("no_clash"))
         or bool(found.get("no_clash", False))
     )
@@ -6599,9 +6611,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             special["flat_power"] += revolving // 3
             found["_admiral_revolving_power_applied"] = True
             lines.append(f"제독검보 [회법]: 회(廻) {revolving} — 최종 위력 +{revolving // 3}")
-    # 기본값은 패배가 아니라 '합 없음'입니다. 합 승리는 실제 합 결과에서만 설정합니다.
+    # 합 승패는 실제 합 판정 결과에서만 읽습니다. 일방 행동은 승패가 없습니다.
     clash_rounds, clash_won = [], False
-    if clash_context is not None and not no_clash_action:
+    if clash_context.get("kind") == "clash" and not no_clash_action:
         clash_rounds = clash_context.get("rounds", [])
         clash_won = bool(clash_context.get("won", True))
         removed_by_attacker = sum(int(r.get("removed_defend", 0)) for r in clash_rounds)
@@ -7492,7 +7504,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 apply_unopposed_hit(ch, target_ch, found, power, lines, "칼춤 재사용")
             touched.add(target_uid)
         if (skill_activates and ch.get("enemy_preset") == "낙상(落想)" and target_ch is not None
-                and is_opponent and (clash_context is None or clash_won)
+                and is_opponent and (no_clash_action or clash_won)
                 and special["base_name"].endswith("진전살적세-殺")
                 and ch.setdefault("statuses", {}).get("기법") == "세법(勢法)"):
             rolls, _, _ = roll_skill(found, ch["mentality"], ch["statuses"], artifact=ch.get("artifact"))
@@ -7807,11 +7819,11 @@ async def progress_turn(interaction: discord.Interaction):
         if p_uid is None or e_uid is None:
             if p_uid is not None:
                 paired_actions.append((p_uid, queues[p_uid].pop(0), {
-                    "opponent_uid": None, "rounds": [], "won": True, "no_clash": True,
+                    "kind": "unopposed", "opponent_uid": None, "rounds": [], "won": False, "no_clash": True,
                 }))
             if e_uid is not None:
                 paired_actions.append((e_uid, queues[e_uid].pop(0), {
-                    "opponent_uid": None, "rounds": [], "won": True,
+                    "kind": "unopposed", "opponent_uid": None, "rounds": [], "won": False, "no_clash": True,
                 }))
             break
 
@@ -7851,7 +7863,7 @@ async def progress_turn(interaction: discord.Interaction):
             if uid is None:
                 break
             actions.append((uid, queues[uid].pop(0), {
-                "opponent_uid": None, "rounds": [], "won": True,
+                "kind": "unopposed", "opponent_uid": None, "rounds": [], "won": False, "no_clash": True,
             }))
     actions = paired_actions + actions;
     battle["player_cursor"] = p_cursor
@@ -8059,11 +8071,11 @@ async def progress_turn(interaction: discord.Interaction):
                         )
                         await update_progress()
                     contexts[p_uid] = {
-                        "rounds": clash_rounds, "won": p_won, "opponent_uid": e_uid,
+                        "kind": "clash", "rounds": clash_rounds, "won": p_won, "opponent_uid": e_uid,
                         "opponent_skill_name": e_action.get("skill"),
                     }
                     contexts[e_uid] = {
-                        "rounds": [{
+                        "kind": "clash", "rounds": [{
                             "attack": rd["defend"], "defend": rd["attack"],
                             "attack_rate": rd["defend_rate"], "defend_rate": rd["attack_rate"],
                             "attack_sum": rd["defend_sum"], "defend_sum": rd["attack_sum"],
@@ -8075,16 +8087,18 @@ async def progress_turn(interaction: discord.Interaction):
                     }
                 else:
                     contexts[p_uid] = {
-                        "rounds": [], "won": True, "no_clash": True, "opponent_uid": e_uid,
+                        "kind": "unopposed", "rounds": [], "won": False, "no_clash": True, "opponent_uid": e_uid,
                         "opponent_skill_name": e_action.get("skill"),
                     }
                     contexts[e_uid] = {
-                        "rounds": [], "won": True, "no_clash": True, "opponent_uid": p_uid,
+                        "kind": "unopposed", "rounds": [], "won": False, "no_clash": True, "opponent_uid": p_uid,
                         "opponent_skill_name": p_action.get("skill"),
                     }
                 clash_holder["contexts"] = contexts
                 clash_holder["resolved"] = True
-            clash_context = clash_holder["contexts"].get(uid, {"rounds": [], "won": True})
+            clash_context = clash_holder["contexts"].get(uid, {
+                "kind": "unopposed", "rounds": [], "won": False, "no_clash": True,
+            })
         else:
             clash_context = clash_holder
 
@@ -8110,7 +8124,7 @@ async def progress_turn(interaction: discord.Interaction):
                 break
             continue
 
-        if clash_context is not None and not clash_context["won"]:
+        if clash_context.get("kind") == "clash" and not clash_context["won"]:
             losing_skill = load_skills().get(action["skill"], {})
             for effect in losing_skill.get("enemy_effects", []):
                 if effect.get("trigger") == "clash_loss" and effect.get("target") == "opponent":
