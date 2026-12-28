@@ -4995,6 +4995,13 @@ def apply_received_hit_passive(defender: dict, lines: list[str], label: str,
 def apply_fate_sword_target_effects(attacker: dict, defender: dict, skill: dict,
                                     lines: list[str], label: str) -> None:
     skill_name = skill.get("base_name", skill.get("name"))
+    if (attacker.get("weapon") == "천살성도-아라야시키"
+            and weapon_effects_enabled(attacker)
+            and int(defender.setdefault("statuses", {}).get("검흔", 0)) > 0):
+        before = int(attacker.setdefault("statuses", {}).get("천살성도", 0))
+        add_keyword(attacker, "천살성도", 10, cap=50)
+        gained = int(attacker.setdefault("statuses", {}).get("천살성도", 0)) - before
+        lines.append(f"천살성도-아라야시키: 검흔 보유 대상 공격 — 천살성도 +{gained} (현재 {attacker['statuses'].get('천살성도', 0)}/50)")
     if skill_name == "절명":
         add_keyword(defender, "출혈", 2)
         grant_burn(attacker, defender, 2, lines, "절명")
