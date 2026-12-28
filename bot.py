@@ -6740,7 +6740,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             add_keyword(ch, "호흡", gained_breath)
             lines.append(f"制/獨 소모: {controls + independence} → 호흡 +{gained_breath}")
         spent_breath = int(ch.setdefault("statuses", {}).pop("호흡", 0))
-        found["critical_damage_bonus_percent"] = spent_breath * 3
+        found["critical_damage_bonus_percent"] = int(found.get("critical_damage_bonus_percent", 0)) + spent_breath * 3
         lines.append(f"호흡 전부 소모: {spent_breath} → 치명타 피해량 +{spent_breath * 3}%")
     attack_missed = False
     weapon_bonus = 0
