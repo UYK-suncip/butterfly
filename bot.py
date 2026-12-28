@@ -2871,20 +2871,24 @@ async def item_use_autocomplete(interaction: discord.Interaction, current: str):
     if not ch:
         return []
     usable = {e["name"] for e in load_items() if e.get("type") == "usable"}
-    return [
+    options = [
         app_commands.Choice(
             name=(name if item_is_non_stackable(name) else f"{name} ×{count}")[:100],
             value=name[:100],
         )
         for name, count in ch.setdefault("items", {}).items()
         if name in usable and count > 0 and current.lower() in name.lower()
-    ][:25]
+    ]
+    if (ch.get("artifact") == "e.g.o::밀랍날개 - 추락"
+            and ego_is_active(ch) and "활공".startswith(current.lower())):
+        options.append(app_commands.Choice(name="활공", value="활공"))
+    return options[:25]
 
 
-@bot.tree.command(name="아이템사용", description="보유한 사용 아이템을 사용합니다.")
-@app_commands.describe(item="사용할 아이템")
+@bot.tree.command(name="아이템사용", description="보유한 사용 아이템 또는 활공 효과를 사용합니다.")
+@app_commands.describe(item="사용할 아이템 또는 활공", amount="활공 시 소모할 정신력 (최대 20)")
 @app_commands.autocomplete(item=item_use_autocomplete)
-async def use_item(interaction: discord.Interaction, item: str):
+async def use_item(interaction: discord.Interaction, item: str, amount: Optional[int] = None):
     uid = str(interaction.user.id)
     ch = CHARACTERS.get(uid)
     if not ch:
@@ -2892,6 +2896,30 @@ async def use_item(interaction: discord.Interaction, item: str):
         return
     if not can_manage(interaction, uid):
         await reply_error(interaction, "본인 캐릭터만 아이템을 사용할 수 있습니다.")
+        return
+    if item == "활공":
+        if ch.get("artifact") != "e.g.o::밀랍날개 - 추락" or not ego_is_active(ch):
+            await reply_error(interaction, "밀랍날개 개화 상태에서만 활공을 사용할 수 있습니다.")
+            return
+        if amount is None or amount < 1 or amount > 20:
+            await reply_error(interaction, "소모할 정신력을 1~20 사이로 입력해주세요.")
+            return
+        current_mentality = int(ch.get("mentality", 0))
+        if current_mentality < amount:
+            await reply_error(interaction, f"정신력이 부족합니다. (필요 {amount} / 현재 {current_mentality})")
+            return
+        ch["mentality"] = current_mentality - amount
+        healed = apply_healing(ch, amount)
+        save_characters()
+        await refresh_sheet(uid)
+        await interaction.response.send_message(
+            f"**활공** 사용 완료 — 정신력 -{amount}, 체력 +{healed} "
+            f"({ch['hp']}/{ch.get('max_hp', 100)})",
+            ephemeral=True,
+        )
+        return
+    if amount is not None:
+        await reply_error(interaction, "정신력 소모량은 활공을 선택했을 때만 입력할 수 있습니다.")
         return
     catalog = next((e for e in load_items() if e.get("name") == item), None)
     if not catalog or catalog.get("type") != "usable":
