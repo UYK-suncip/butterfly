@@ -2202,14 +2202,15 @@ def find_battle_for_interaction(interaction: discord.Interaction, uid: Optional[
     if exact is not None:
         return channel_id, exact
 
-    candidates = []
-    for battle_key, battle in ACTIVE_BATTLES.items():
-        if uid is not None:
-            if str(uid) in battle.get("players", []) + battle.get("enemies", []):
-                candidates.append((battle_key, battle))
-        elif str(battle.get("parent_channel_id", "")) == channel_id:
-            candidates.append((battle_key, battle))
+    if uid is None:
+        # 턴 진행은 반드시 해당 전투 스레드 안에서 실행해 로그가 원본 채널에 쌓이지 않게 합니다.
+        return None, None
 
+    candidates = [
+        (battle_key, battle)
+        for battle_key, battle in ACTIVE_BATTLES.items()
+        if str(uid) in battle.get("players", []) + battle.get("enemies", [])
+    ]
     return candidates[0] if len(candidates) == 1 else (None, None)
 
 
