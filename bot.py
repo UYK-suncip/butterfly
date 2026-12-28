@@ -127,6 +127,10 @@ def load_characters() -> dict:
                 for n, expiry in old_expiry.items()
             }
             weapon_state = ch.setdefault("weapon_state", {})
+            # 사소취대는 구버전에서 무기로 저장되었으므로, 아티팩트 슬롯이 비어 있을 때 이전 장착 정보를 이전합니다.
+            if ch.get("weapon") == "사소취대(捨小取大)" and not ch.get("artifact"):
+                ch["artifact"] = "사소취대(捨小取大)"
+                ch["weapon"] = None
             if weapon_state.get("directive_marked_skill") == "푸리오소-레플리카":
                 weapon_state["directive_marked_skill"] = "Furioso-Replica"
             ch["skills"] = [name for name in previous_skills if name not in ("처분", "Furioso-Replica")][:4]
