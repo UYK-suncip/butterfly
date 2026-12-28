@@ -2975,7 +2975,7 @@ async def currency_exploration(
             and entry.get("tier") == tier
             and str(entry.get("name", "")).strip()
             and str(entry.get("name", "")).strip() not in {
-                "어느 변수", "제독검보(提督劒譜)", "미련 서린 칼끝",
+                "제독검보(提督劒譜)", "미련 서린 칼끝",
                 "제독살검(提督殺劍)", "제독비책",
             }
         ]
@@ -3345,13 +3345,17 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
             if weapon_state.get("naksang_unlocked"):
                 await reply_error(interaction, "제■검보 해석은 이미 성공했습니다. 관리자에게 낙상(落想) 1대1 보스전을 시작해 달라고 요청하세요.")
                 return
-            # 해독 장치와 최종 문서는 소모하지 않습니다. 최종 해석은 보스전 개방으로 이어집니다.
+            # 최종 문서는 보존하고, 일회용 해독 장치는 아래에서 사용 성공 시 1개 소모합니다.
             weapon_state["naksang_unlocked"] = True
         else:
-            # 해독 장치는 소모하지 않으며, 고서는 다음 단계 문서로 변환됩니다.
+            # 고서는 다음 단계 문서로 변환됩니다.
             inventory[current_doc] = int(inventory.get(current_doc, 0)) - 1
             if inventory[current_doc] <= 0:
                 inventory.pop(current_doc, None)
+        # 일회용 괴언어 해독 장치는 해독이 정상 진행된 경우에만 1개 소모합니다.
+        inventory[item] = int(inventory.get(item, 0)) - 1
+        if inventory[item] <= 0:
+            inventory.pop(item, None)
         reward_names = {"■■■■":["대적출검세"],"■■검■":["진전살적세","향우격적세"],"제■검■":["우회신향전","용약일자세"],"제■검보":["초퇴방적세"]}.get(next_doc, []) if next_doc else []
         overflow_rewards = []
         for skill_name in reward_names:
