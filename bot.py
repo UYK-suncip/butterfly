@@ -3158,7 +3158,7 @@ class SkillSelect(discord.ui.Select):
         owned = set(CHARACTERS[uid]["skills"])
         catalog = [
             (name, skill) for name, skill in load_skills().items()
-            if name != "타오르는 일격" and not skill.get("enemy_preset")
+            if not skill.get("enemy_preset")
         ]
         self.page_count = max(1, (len(catalog) + 24) // 25)
 
