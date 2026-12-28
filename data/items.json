@@ -75,7 +75,8 @@
           "name": "차원 파편",
           "amount": 2
         }
-      ]
+      ],
+      "consume_on_use": true
     },
     {
       "name": "알 수 없는 언어로 적힌 고서",
