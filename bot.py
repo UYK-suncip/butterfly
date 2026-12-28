@@ -2878,6 +2878,16 @@ async def skill_training(interaction: discord.Interaction, training: app_command
 
 
 
+async def item_skill_autocomplete(interaction: discord.Interaction, current: str):
+    if getattr(interaction.namespace, "item", None) != "제독비책":
+        return []
+    names = ["대적출검세","진전살적세","향우격적세","우회신향전","용약일자세","초퇴방적세","식검사적세","장검고용세"]
+    return [
+        app_commands.Choice(name=name, value=name)
+        for name in names if current.lower() in name.lower()
+    ][:25]
+
+
 async def item_use_autocomplete(interaction: discord.Interaction, current: str):
     ch = CHARACTERS.get(str(interaction.user.id))
     if not ch:
@@ -2898,9 +2908,9 @@ async def item_use_autocomplete(interaction: discord.Interaction, current: str):
 
 
 @bot.tree.command(name="아이템사용", description="보유한 사용 아이템 또는 활공 효과를 사용합니다.")
-@app_commands.describe(item="사용할 아이템 또는 활공", amount="활공 시 소모할 정신력 (최대 20)")
-@app_commands.autocomplete(item=item_use_autocomplete)
-async def use_item(interaction: discord.Interaction, item: str, amount: Optional[int] = None):
+@app_commands.describe(item="사용할 아이템 또는 활공", amount="활공 시 소모할 정신력 (최대 20)", skill="제독비책으로 다시 획득할 기술")
+@app_commands.autocomplete(item=item_use_autocomplete, skill=item_skill_autocomplete)
+async def use_item(interaction: discord.Interaction, item: str, amount: Optional[int] = None, skill: Optional[str] = None):
     uid = str(interaction.user.id)
     ch = CHARACTERS.get(uid)
     if not ch:
@@ -2932,6 +2942,32 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
         return
     if amount is not None:
         await reply_error(interaction, "정신력 소모량은 활공을 선택했을 때만 입력할 수 있습니다.")
+        return
+    if item != "제독비책" and skill is not None:
+        await reply_error(interaction, "기술 선택은 제독비책을 사용할 때만 입력할 수 있습니다.")
+        return
+    if item == "제독비책":
+        inventory = ch.setdefault("items", {})
+        if int(inventory.get(item, 0)) <= 0:
+            await reply_error(interaction, "제독비책을 보유하고 있지 않습니다.")
+            return
+        if skill not in ["대적출검세","진전살적세","향우격적세","우회신향전","용약일자세","초퇴방적세","식검사적세","장검고용세"]:
+            await reply_error(interaction, "제독비책으로 획득할 제독검술 기술을 선택해주세요.")
+            return
+        if len(ch.setdefault("skills", [])) >= 4:
+            await reply_error(interaction, "스킬 슬롯이 가득 찼습니다. 기존 기술을 정리한 뒤 사용해주세요. (최대 4개)")
+            return
+        if skill in ch["skills"]:
+            await reply_error(interaction, "이미 보유한 기술입니다.")
+            return
+        inventory[item] -= 1
+        if inventory[item] <= 0:
+            inventory.pop(item, None)
+        ch["skills"].append(skill)
+        ch.setdefault("skill_tiers", {})[skill] = "특급"
+        save_characters()
+        await refresh_sheet(uid)
+        await interaction.response.send_message(f"**제독비책** 사용 완료 — **{skill}** 획득.", ephemeral=True)
         return
     if item == "일회용 괴언어 해독 장치":
         inventory = ch.setdefault("items", {})
@@ -2969,7 +3005,7 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
             result_lines.append("획득 기술: " + ", ".join(f"**{n}**" for n in reward_names))
         save_characters()
         await refresh_sheet(uid)
-        await interaction.response.send_message("**일회용 괴언어 해독 장치** 사용 완료 — " + "\\n".join(result_lines), ephemeral=True)
+        await interaction.response.send_message("**일회용 괴언어 해독 장치** 사용 완료 — " + "\n".join(result_lines), ephemeral=True)
         return
     if item == "제독비책":
         await reply_error(interaction, "제독비책의 기술 선택 사용 기능은 별도 선택 항목으로 구현이 필요합니다.")
