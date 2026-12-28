@@ -1312,6 +1312,11 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
     if defender.get("artifact") == "당신의 이름은?" and chance_hit(5):
         lines.append(f"{label}: 흐려지는 정체성 발동 — 피해 무효 (5%)")
         return 0
+    if attacker.get("artifact") == "제독검보(提督劒譜)" and not skill.get("_admiral_revolving_power_applied"):
+        revolving = max(0, int(attacker.setdefault("statuses", {}).get("회(廻)", 0)))
+        if revolving // 3:
+            final_power += revolving // 3
+            lines.append(f"{label}: 제독검보 [회법] — 회(廻) {revolving}, 최종 위력 +{revolving // 3}")
     damage = calculate_damage(final_power, attacker, defender, skill)
     damage += int(skill.get("damage_flat_bonus", 0))
     if attacker.get("enemy_preset") == "낙상(落想)":
@@ -1403,6 +1408,13 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
             if attacker["statuses"]["호흡"] <= 0:
                 attacker["statuses"].pop("호흡", None)
         bonus_percent = max(0, int(skill.get("critical_damage_bonus_percent", 0)))
+        if attacker.get("artifact") == "제독검보(提督劒譜)" and not skill.get("_admiral_crit_passives_applied"):
+            heart = max(0, int(attacker.setdefault("statuses", {}).get("심검합일(心劍合一)", 0)))
+            bonus_percent += 25 + heart * 5
+        if (attacker.get("enemy_preset") == "낙상(落想)"
+                or (attacker.get("weapon") == "제독살검(提督殺劍)" and weapon_effects_enabled(attacker))):
+            if int(attacker.setdefault("statuses", {}).get("제독일검(提督一劍)", 0)) > 0:
+                bonus_percent += 20
         multiplier = 1.5 + bonus_percent / 100
         damage = int(damage * multiplier)
         lines.append(f"{label}: 크리티컬! 피해 {multiplier:.2f}배")
@@ -5815,6 +5827,7 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         special["admiral_blade_skill"] = "베기" in skill.get("props", [])
         special["admiral_sword_stance"] = int(statuses.get("제독검세(提督劍勢)", 0)) > 0
         special["heart_sword_bonus"] = heart_sword
+        skill["_admiral_crit_passives_applied"] = True
         if name == "식검사적세" and heart_sword >= 6:
             skill["weight"] = int(skill.get("weight", 0)) + 1
             special["admiral_heart_weight"] = 1
@@ -5870,6 +5883,8 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
             if int(ch.get("mentality", 0)) >= 25:
                 skill["value"] = int(skill.get("value", 0)) + 1
             special["mind_sword"] = True
+    if ch.get("artifact") == "제독검보(提督劒譜)":
+        special["admiral_blade_skill"] = "베기" in skill.get("props", [])
     return skill, special
 
 
@@ -6470,6 +6485,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         revolving = max(0, int(ch.setdefault("statuses", {}).get("회(廻)", 0)))
         if revolving // 3:
             special["flat_power"] += revolving // 3
+            found["_admiral_revolving_power_applied"] = True
             lines.append(f"제독검보 [회법]: 회(廻) {revolving} — 최종 위력 +{revolving // 3}")
     clash_rounds, clash_won = [], not no_clash_action
     if clash_context is not None and not no_clash_action:
@@ -6885,15 +6901,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             lines.append(f"우회신향전-殺: 호흡 +{breath_gain}, 이번 턴 위력 +{power_gain}")
     pandolligi_outcome = None
     pandolligi_power_fixed_zero = False
-    if (skill_activates and found.get("coins")
-            and ch.get("weapon") == "제독살검(提督殺劍)"
-            and weapon_effects_enabled(ch)
-            and int(ch.setdefault("statuses", {}).get("제독일검(提督一劍)", 0)) > 0):
-        found["critical_damage_bonus_percent"] = int(found.get("critical_damage_bonus_percent", 0)) + 20
-        lines.append("제독일검: 치명타 피해량 +20%")
     if ch.get("enemy_preset") == "낙상(落想)" and found.get("coins"):
-        if int(ch.setdefault("statuses", {}).get("제독일검(提督一劍)", 0)) > 0:
-            found["critical_damage_bonus_percent"] = int(found.get("critical_damage_bonus_percent", 0)) + 20
         if special["base_name"].endswith("향우격적세-殺"):
             found["critical_damage_bonus_percent"] = int(found.get("critical_damage_bonus_percent", 0)) + 3
         if special["base_name"].endswith("공간참 - 진(眞) 장검고용세"):
@@ -7341,6 +7349,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         if ch.get("artifact") == "제독검보(提督劒譜)":
                             revolving = max(0, int(ch.setdefault("statuses", {}).get("회(廻)", 0)))
                             follow_special["flat_power"] += revolving // 3
+                            if revolving // 3:
+                                follow_skill["_admiral_revolving_power_applied"] = True
                         if (ch.get("weapon") == "제독살검(提督殺劍)" and weapon_effects_enabled(ch)
                                 and int(ch.setdefault("statuses", {}).get("제독일검(提督一劍)", 0)) > 0):
                             ch["statuses"].pop("제독일검(提督一劍)", None)
@@ -7623,6 +7633,13 @@ async def progress_turn(interaction: discord.Interaction):
         player = CHARACTERS[player_uid]
         state = player.setdefault("weapon_state", {})
         if not state.pop("je_dok_sword_dance_pending", False):
+            continue
+        if (is_dead(player) or player.get("ego_corrosion_pending")
+                or state.get("staggered_next_turn") or state.get("staggered_this_turn")
+                or int(player.setdefault("statuses", {}).get("흐트러짐", 0)) > 0):
+            battle.setdefault("ai_setup_lines", []).append(
+                f"{player['name']}: 제독살검 칼춤 — 침식 또는 행동 불능 상태로 발동 취소"
+            )
             continue
         dance_name = "낙상 - 칼춤"
         dance_skill = load_skills().get(dance_name)
