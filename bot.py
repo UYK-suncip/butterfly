@@ -2193,6 +2193,7 @@ def load_active_battles() -> dict:
 
 
 ACTIVE_BATTLES: dict = load_active_battles()
+BATTLE_STARTING_PARTICIPANTS: set[str] = set()
 
 
 def find_battle_for_interaction(interaction: discord.Interaction, uid: Optional[str] = None):
@@ -4526,18 +4527,24 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
         for active in ACTIVE_BATTLES.values()
         for uid in active.get("players", []) + active.get("enemies", [])
     }
-    conflicts = [uid for uid in players + enemies if uid in already_fighting]
+    conflicts = [
+        uid for uid in players + enemies
+        if uid in already_fighting or uid in BATTLE_STARTING_PARTICIPANTS
+    ]
     if conflicts:
         for temporary_uid in temporary_enemies:
             CHARACTERS.pop(temporary_uid, None)
         names = ", ".join(CHARACTERS[uid].get("name", uid) for uid in conflicts if uid in CHARACTERS)
         await reply_error(interaction, f"이미 다른 전투에 참여 중인 캐릭터입니다: {names}")
         return
+    # 스레드 생성 중 다른 관리자가 같은 참가자를 편성하지 못하도록 선점합니다.
+    BATTLE_STARTING_PARTICIPANTS.update(players + enemies)
 
     parent_channel = interaction.channel
     if isinstance(parent_channel, discord.Thread):
         parent_channel = parent_channel.parent
     if parent_channel is None or not hasattr(parent_channel, "create_thread"):
+        BATTLE_STARTING_PARTICIPANTS.difference_update(players + enemies)
         for temporary_uid in temporary_enemies:
             CHARACTERS.pop(temporary_uid, None)
         await reply_error(interaction, "이 채널에서는 전투 로그 스레드를 생성할 수 없습니다. 일반 텍스트 채널에서 시작하세요.")
@@ -4545,22 +4552,26 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
     player_label = " · ".join(CHARACTERS[uid].get("name", uid) for uid in players[:3])
     if len(players) > 3:
         player_label += f" 외 {len(players) - 3}명"
-    starter_message = await parent_channel.send(f"⚔️ **전투 로그 — {player_label}**\n전투 진행 로그는 이 스레드에 기록됩니다.")
+    starter_message = None
     try:
+        starter_message = await parent_channel.send(f"⚔️ **전투 로그 — {player_label}**\n전투 진행 로그는 이 스레드에 기록됩니다.")
         battle_thread = await parent_channel.create_thread(
             name=f"전투 - {player_label}"[:100],
             message=starter_message,
             auto_archive_duration=1440,
         )
     except (discord.HTTPException, discord.Forbidden) as exc:
-        try:
-            await starter_message.delete()
-        except discord.HTTPException:
-            pass
+        BATTLE_STARTING_PARTICIPANTS.difference_update(players + enemies)
+        if starter_message is not None:
+            try:
+                await starter_message.delete()
+            except discord.HTTPException:
+                pass
         for temporary_uid in temporary_enemies:
             CHARACTERS.pop(temporary_uid, None)
         await reply_error(interaction, f"전투 로그 스레드를 만들지 못했습니다. 봇의 스레드 생성 권한을 확인하세요. ({type(exc).__name__})")
         return
+    BATTLE_STARTING_PARTICIPANTS.difference_update(players + enemies)
     key = str(battle_thread.id)
 
     start_effects = {}
