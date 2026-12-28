@@ -8160,9 +8160,12 @@ def build_skill_info_embed(ch: dict, skill: dict, cost_before: int, cost_paid: i
 
     gimmick_lines = []
     keyword_names = [str(entry.get("name", "")) for entry in load_status_keywords()]
-    relevant = [keyword for keyword in keyword_names if keyword and keyword in raw and int(statuses.get(keyword, 0)) > 0]
+    relevant = [
+        keyword for keyword in keyword_names
+        if keyword and keyword in raw and status_is_active(statuses.get(keyword, 0))
+    ]
     for keyword in relevant:
-        gimmick_lines.append(f"{keyword}: {int(statuses.get(keyword, 0))}")
+        gimmick_lines.append(f"{keyword}: {statuses.get(keyword, 0)}")
     if name == "츠루기리":
         bonus = int(statuses.get("송학", 0)) // 2 * 2
         gimmick_lines.append(f"송학: 최종 위력 +{bonus}")
