@@ -2195,6 +2195,24 @@ def load_active_battles() -> dict:
 ACTIVE_BATTLES: dict = load_active_battles()
 
 
+def find_battle_for_interaction(interaction: discord.Interaction, uid: Optional[str] = None):
+    """스레드에서는 해당 전투를, 상위 채널에서는 참가자 기준의 전투를 찾습니다."""
+    channel_id = str(getattr(interaction, "channel_id", "") or "")
+    exact = ACTIVE_BATTLES.get(channel_id)
+    if exact is not None:
+        return channel_id, exact
+
+    candidates = []
+    for battle_key, battle in ACTIVE_BATTLES.items():
+        if uid is not None:
+            if str(uid) in battle.get("players", []) + battle.get("enemies", []):
+                candidates.append((battle_key, battle))
+        elif str(battle.get("parent_channel_id", "")) == channel_id:
+            candidates.append((battle_key, battle))
+
+    return candidates[0] if len(candidates) == 1 else (None, None)
+
+
 def battle_team_for(ch: dict) -> list[str]:
     for battle in ACTIVE_BATTLES.values():
         for team in (battle.get("players", []), battle.get("enemies", [])):
@@ -4414,9 +4432,6 @@ async def start_battle(interaction: discord.Interaction):
     if interaction.guild is None:
         await reply_error(interaction, "서버 안에서만 사용할 수 있습니다.")
         return
-    if str(interaction.guild_id or interaction.channel_id) in ACTIVE_BATTLES:
-        await reply_error(interaction, "이미 진행 중인 전투가 있습니다.")
-        return
     view = BattleSetupView(interaction.user.id)
     await interaction.response.send_message(
         content=view.summary(),
@@ -4430,10 +4445,8 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
         await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
         return
 
-    key = str(interaction.guild_id or interaction.channel_id)
-    if key in ACTIVE_BATTLES:
-        await reply_error(interaction, "이미 진행 중인 전투가 있습니다.")
-        return
+    # 전투마다 독립적인 임시 식별자를 사용합니다. 실제 저장 키는 생성된 스레드 ID입니다.
+    key = f"pending:{interaction.guild_id or interaction.channel_id}:{time.time_ns()}"
     temporary_enemies = []
     try:
         players = parse_member_ids(player_ids)
@@ -4507,6 +4520,48 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
         await reply_error(interaction, "적 팀에 생존한 캐릭터가 없습니다.")
         return
 
+    already_fighting = {
+        uid
+        for active in ACTIVE_BATTLES.values()
+        for uid in active.get("players", []) + active.get("enemies", [])
+    }
+    conflicts = [uid for uid in players + enemies if uid in already_fighting]
+    if conflicts:
+        for temporary_uid in temporary_enemies:
+            CHARACTERS.pop(temporary_uid, None)
+        names = ", ".join(CHARACTERS[uid].get("name", uid) for uid in conflicts if uid in CHARACTERS)
+        await reply_error(interaction, f"이미 다른 전투에 참여 중인 캐릭터입니다: {names}")
+        return
+
+    parent_channel = interaction.channel
+    if isinstance(parent_channel, discord.Thread):
+        parent_channel = parent_channel.parent
+    if parent_channel is None or not hasattr(parent_channel, "create_thread"):
+        for temporary_uid in temporary_enemies:
+            CHARACTERS.pop(temporary_uid, None)
+        await reply_error(interaction, "이 채널에서는 전투 로그 스레드를 생성할 수 없습니다. 일반 텍스트 채널에서 시작하세요.")
+        return
+    player_label = " · ".join(CHARACTERS[uid].get("name", uid) for uid in players[:3])
+    if len(players) > 3:
+        player_label += f" 외 {len(players) - 3}명"
+    starter_message = await parent_channel.send(f"⚔️ **전투 로그 — {player_label}**\n전투 진행 로그는 이 스레드에 기록됩니다.")
+    try:
+        battle_thread = await parent_channel.create_thread(
+            name=f"전투 - {player_label}"[:100],
+            message=starter_message,
+            auto_archive_duration=1440,
+        )
+    except (discord.HTTPException, discord.Forbidden) as exc:
+        try:
+            await starter_message.delete()
+        except discord.HTTPException:
+            pass
+        for temporary_uid in temporary_enemies:
+            CHARACTERS.pop(temporary_uid, None)
+        await reply_error(interaction, f"전투 로그 스레드를 만들지 못했습니다. 봇의 스레드 생성 권한을 확인하세요. ({type(exc).__name__})")
+        return
+    key = str(battle_thread.id)
+
     start_effects = {}
     for uid in players + enemies:
         ch = CHARACTERS[uid]
@@ -4548,6 +4603,9 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
         "queues": {uid: [] for uid in players + enemies},
         "round": 1,
         "field_effects": {},
+        "thread_id": int(battle_thread.id),
+        "parent_channel_id": int(parent_channel.id),
+        "guild_id": int(interaction.guild_id) if interaction.guild_id else None,
     }
     for team in (players, enemies):
         dead_count = sum(1 for ally_uid in team if is_dead(CHARACTERS[ally_uid]))
@@ -4596,10 +4654,11 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
         description=clip("\n".join(desc)),
         color=discord.Color.dark_red(),
     )
+    await battle_thread.send(embed=battle_embed)
     if use_followup or interaction.response.is_done():
-        await interaction.followup.send(embed=battle_embed)
+        await interaction.followup.send(f"전투를 시작했습니다. 로그 및 진행은 {battle_thread.mention}에서 확인하세요.", ephemeral=True)
     else:
-        await interaction.response.send_message(embed=battle_embed)
+        await interaction.response.send_message(f"전투를 시작했습니다. 로그 및 진행은 {battle_thread.mention}에서 확인하세요.", ephemeral=True)
 
 
 
@@ -7224,10 +7283,9 @@ async def progress_turn(interaction: discord.Interaction):
         await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
         return
 
-    key = str(interaction.guild_id or interaction.channel_id)
-    battle = ACTIVE_BATTLES.get(key)
+    key, battle = find_battle_for_interaction(interaction)
     if not battle:
-        await reply_error(interaction, "진행 중인 전투가 없습니다. 먼저 `/전투시작`을 실행하세요.")
+        await reply_error(interaction, "이 스레드에서 진행 중인 전투가 없습니다. 각 전투의 스레드에서 `/턴진행`을 실행하세요.")
         return
 
     queues = battle["queues"]
@@ -8184,7 +8242,7 @@ def build_gimmick_embed(uid: str) -> discord.Embed:
 
 async def enemy_status_autocomplete(interaction: discord.Interaction, current: str):
     uid = str(interaction.user.id)
-    battle = ACTIVE_BATTLES.get(str(interaction.guild_id or interaction.channel_id))
+    _, battle = find_battle_for_interaction(interaction, uid)
     if not battle or uid not in battle.get("players", []) + battle.get("enemies", []):
         return []
     opposing = battle["enemies"] if uid in battle["players"] else battle["players"]
@@ -8212,8 +8270,7 @@ async def view_gimmicks(interaction: discord.Interaction):
 @app_commands.autocomplete(target=enemy_status_autocomplete)
 async def view_enemy_status(interaction: discord.Interaction, target: str):
     uid = str(interaction.user.id)
-    battle_key = str(interaction.guild_id or interaction.channel_id)
-    battle = ACTIVE_BATTLES.get(battle_key)
+    battle_key, battle = find_battle_for_interaction(interaction, uid)
     if not battle or uid not in battle.get("players", []) + battle.get("enemies", []):
         await reply_error(interaction, "현재 전투에 참여 중인 캐릭터만 사용할 수 있습니다.")
         return
@@ -8285,7 +8342,7 @@ async def skill_autocomplete(interaction: discord.Interaction, current: str):
     ch = CHARACTERS.get(uid)
     if not ch:
         return []
-    battle = ACTIVE_BATTLES.get(str(interaction.guild_id or interaction.channel_id))
+    _, battle = find_battle_for_interaction(interaction, uid)
     if not battle or uid not in battle["players"] + battle["enemies"]:
         return []
     if ego_is_active(ch):
@@ -8320,7 +8377,7 @@ async def skill_autocomplete(interaction: discord.Interaction, current: str):
 async def skill_target_autocomplete(interaction: discord.Interaction, current: str):
     selected_user = getattr(interaction.namespace, "user", None)
     uid = str(getattr(selected_user, "id", selected_user) or interaction.user.id)
-    battle = ACTIVE_BATTLES.get(str(interaction.guild_id or interaction.channel_id))
+    _, battle = find_battle_for_interaction(interaction, uid)
     if battle and uid in battle["players"] + battle["enemies"]:
         opposing = battle["enemies"] if uid in battle["players"] else battle["players"]
         candidates = [
@@ -8367,8 +8424,7 @@ async def use_skill(
         await reply_error(interaction, "본인 캐릭터이거나 서버 관리 권한이 있어야 합니다.")
         return
 
-    battle_key = str(interaction.guild_id or interaction.channel_id)
-    battle = ACTIVE_BATTLES.get(battle_key)
+    battle_key, battle = find_battle_for_interaction(interaction, uid)
     if not battle:
         await reply_error(interaction, "현재 진행 중인 전투가 없습니다. /전투시작으로 전투를 시작한 뒤 사용할 수 있습니다.")
         return
