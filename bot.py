@@ -2992,6 +2992,15 @@ NON_TRAINABLE_SKILLS = {
     "초퇴방적세",
     "식검사적세",
     "장검고용세",
+    "낙상 - 기법일검",
+    "낙상 - 제독검류 패검(佩劍)",
+    "낙상 - 칼춤",
+    "낙상 - 진전살적세-殺",
+    "낙상 - 향우격적세-殺",
+    "낙상 - 초퇴방적세-殺",
+    "낙상 - 우회신향전-殺",
+    "낙상 - 개안시세(開眼示世)",
+    "낙상 - 공간참 - 진(眞) 장검고용세",
 }
 
 
@@ -5782,8 +5791,11 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
             skill["clash_modifier_bonus"] = int(skill.get("clash_modifier_bonus", 0)) + heart_sword
             skill["critical_damage_bonus_percent"] = int(skill.get("critical_damage_bonus_percent", 0)) + heart_sword * 5
             special["admiral_blade_skill"] = True
-        special["admiral_sword_stance"] = heart_sword > 0 or int(statuses.get("제독검세(提督劍勢)", 0)) > 0
+        special["admiral_sword_stance"] = int(statuses.get("제독검세(提督劍勢)", 0)) > 0
         special["heart_sword_bonus"] = heart_sword
+        if name == "식검사적세" and heart_sword >= 6:
+            skill["weight"] = int(skill.get("weight", 0)) + 1
+            special["admiral_heart_weight"] = 1
     if name == "식검사적세":
         controls = int(ch.setdefault("statuses", {}).get("制", 0))
         independence = int(ch.setdefault("statuses", {}).get("獨", 0))
@@ -6850,6 +6862,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             lines.append(f"우회신향전-殺: 호흡 +{breath_gain}, 이번 턴 위력 +{power_gain}")
     pandolligi_outcome = None
     pandolligi_power_fixed_zero = False
+    if (skill_activates and found.get("coins")
+            and ch.get("weapon") == "제독살검(提督殺劍)"
+            and weapon_effects_enabled(ch)
+            and int(ch.setdefault("statuses", {}).get("제독일검(提督一劍)", 0)) > 0):
+        found["critical_damage_bonus_percent"] = int(found.get("critical_damage_bonus_percent", 0)) + 20
+        lines.append("제독일검: 치명타 피해량 +20%")
     if ch.get("enemy_preset") == "낙상(落想)" and found.get("coins"):
         if int(ch.setdefault("statuses", {}).get("제독일검(提督一劍)", 0)) > 0:
             found["critical_damage_bonus_percent"] = int(found.get("critical_damage_bonus_percent", 0)) + 20
@@ -7297,6 +7315,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     follow_base = load_skills().get("장검고용세")
                     if follow_base:
                         follow_skill, _ = prepare_effective_skill(follow_base, ch, uid, own_team)
+                        if (ch.get("weapon") == "제독살검(提督殺劍)" and weapon_effects_enabled(ch)
+                                and int(ch.setdefault("statuses", {}).get("제독일검(提督一劍)", 0)) > 0):
+                            ch["statuses"].pop("제독일검(提督一劍)", None)
+                            follow_skill["critical_damage_bonus_percent"] = int(follow_skill.get("critical_damage_bonus_percent", 0)) + 70
+                            lines.append("제독살검 [진(眞) 장검고용세]: 제독일검 소모 — 치명타 피해량 +70% (기본 20% + 추가 50%)")
                         follow_rolls, _, _ = roll_skill(follow_skill, ch["mentality"], ch["statuses"], artifact=ch.get("artifact"))
                         follow_power = sum(follow_rolls) + weapon_attack_bonus(ch, follow_skill, lines)
                         lines.append(f"식검사적세 후속 장검고용세: {follow_target['name']} (주사위 {' + '.join(map(str, follow_rolls))}, 위력 {follow_power})")
@@ -8072,8 +8095,31 @@ async def progress_turn(interaction: discord.Interaction):
                 boundary_lines.append(f"**{ch['name']}**: 임시 스킬 {name} 제거")
             expiry.pop(name, None)
 
+    reward_skill_overflow = []
     if battle_ended:
         outcome = battle_outcome(battle)
+        naksang_defeated = (
+            outcome == "players"
+            and any(CHARACTERS[enemy_uid].get("enemy_preset") == "낙상(落想)" for enemy_uid in enemies)
+        )
+        if naksang_defeated and len(players) == 1:
+            winner_uid = players[0]
+            winner = CHARACTERS[winner_uid]
+            gear_inventory = winner.setdefault("equipment_inventory", {})
+            gear_inventory["제독검보(提督劒譜)"] = int(gear_inventory.get("제독검보(提督劒譜)", 0)) + 1
+            gear_inventory["미련 서린 칼끝"] = int(gear_inventory.get("미련 서린 칼끝", 0)) + 1
+            item_inventory = winner.setdefault("items", {})
+            item_inventory["제독비책"] = int(item_inventory.get("제독비책", 0)) + 1
+            if "식검사적세" not in winner.setdefault("skills", []):
+                if len(winner["skills"]) >= 4:
+                    reward_skill_overflow.append(("식검사적세", "특급"))
+                else:
+                    winner["skills"].append("식검사적세")
+                    winner.setdefault("skill_tiers", {})["식검사적세"] = "특급"
+            progress_lines.append(
+                "낙상 격파 보상: 제독검보(提督劒譜) ×1, 미련 서린 칼끝 ×1, "
+                "제독비책 ×1" + (" / 식검사적세는 기술 대체 선택 필요" if reward_skill_overflow else " / 식검사적세 습득")
+            )
         for participant_uid in players + enemies:
             CHARACTERS[participant_uid]["statuses"] = {}
             CHARACTERS[participant_uid]["turn_defenses"] = []
@@ -8108,6 +8154,14 @@ async def progress_turn(interaction: discord.Interaction):
         final_embed.add_field(name="아군 체력", value=clip(battle_team_health_text(players), 1000), inline=True)
         final_embed.add_field(name="적 체력", value=clip(battle_team_health_text(enemies), 1000), inline=True)
         await interaction.edit_original_response(embed=final_embed)
+        if reward_skill_overflow and outcome == "players":
+            winner_uid = players[0]
+            view = SkillReplacementView(winner_uid, int(winner_uid), reward_skill_overflow)
+            await interaction.channel.send(
+                f"<@{winner_uid}> 낙상 격파 보상 기술 **식검사적세**를 습득할 수 있습니다. "
+                "보유 기술이 최대 4개이므로 대체할 기술을 선택하거나 습득하지 않을 수 있습니다.",
+                view=view,
+            )
         return
 
     for participant_uid in players + enemies:
