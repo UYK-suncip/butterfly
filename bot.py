@@ -127,9 +127,13 @@ def load_characters() -> dict:
                 for n, expiry in old_expiry.items()
             }
             weapon_state = ch.setdefault("weapon_state", {})
-            # 사소취대는 구버전에서 무기로 저장되었으므로, 아티팩트 슬롯이 비어 있을 때 이전 장착 정보를 이전합니다.
-            if ch.get("weapon") == "사소취대(捨小取大)" and not ch.get("artifact"):
-                ch["artifact"] = "사소취대(捨小取大)"
+            # 사소취대는 구버전에서 무기로 저장되었으므로 아티팩트로 이전합니다.
+            if ch.get("weapon") == "사소취대(捨小取大)":
+                if not ch.get("artifact"):
+                    ch["artifact"] = "사소취대(捨小取大)"
+                else:
+                    gear_inventory = ch.setdefault("equipment_inventory", {})
+                    gear_inventory["사소취대(捨小取大)"] = int(gear_inventory.get("사소취대(捨小取大)", 0)) + 1
                 ch["weapon"] = None
             if weapon_state.get("directive_marked_skill") == "푸리오소-레플리카":
                 weapon_state["directive_marked_skill"] = "Furioso-Replica"
@@ -2421,7 +2425,7 @@ def prepare_naksang_turn(uid: str, battle: dict) -> list[str]:
             state.pop(k, None)
         lines.append("최후종일섬: 흐트러짐 해제, 개안시세 발동")
     elif not int(st.get("제독일검(提督一劍)", 0)):
-        hp_cost = max(1, int(ch.get("max_hp", 1)) // 100)
+        hp_cost = max(1, (int(ch.get("max_hp", 1)) + 99) // 100)
         actual_hp = apply_damage(ch, hp_cost, can_stagger=False, ignore_naksang_bonus=True)
         state["낙상_강제행동"] = "낙상 - 제독검류 패검(佩劍)"
         ch["cost"] = max(6, int(ch.get("cost", 0)))
@@ -4582,14 +4586,17 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
             for temporary_uid in temporary_enemies:
                 CHARACTERS.pop(temporary_uid, None)
             return
-        challenger = CHARACTERS[players[0]]
-        challenger_state = challenger.setdefault("weapon_state", {})
-        if not challenger_state.get("naksang_unlocked"):
+        challenger = CHARACTERS.get(players[0])
+        if challenger is not None:
+            challenger_state = challenger.setdefault("weapon_state", {})
+        else:
+            challenger_state = {}
+        if challenger is not None and not challenger_state.get("naksang_unlocked"):
             await reply_error(interaction, "제■검보를 먼저 해석해야 낙상(落想) 보스전에 도전할 수 있습니다.")
             for temporary_uid in temporary_enemies:
                 CHARACTERS.pop(temporary_uid, None)
             return
-        if challenger_state.get("naksang_battle_completed"):
+        if challenger is not None and challenger_state.get("naksang_battle_completed"):
             await reply_error(interaction, "이미 낙상(落想)을 격파한 캐릭터입니다.")
             for temporary_uid in temporary_enemies:
                 CHARACTERS.pop(temporary_uid, None)
@@ -8156,15 +8163,18 @@ async def progress_turn(interaction: discord.Interaction):
             gear_inventory["미련 서린 칼끝"] = int(gear_inventory.get("미련 서린 칼끝", 0)) + 1
             item_inventory = winner.setdefault("items", {})
             item_inventory["제독비책"] = int(item_inventory.get("제독비책", 0)) + 1
-            if "식검사적세" not in winner.setdefault("skills", []):
-                if len(winner["skills"]) >= 4:
-                    reward_skill_overflow.append(("식검사적세", "특급"))
-                else:
-                    winner["skills"].append("식검사적세")
-                    winner.setdefault("skill_tiers", {})["식검사적세"] = "특급"
+            if "식검사적세" in winner.setdefault("skills", []):
+                skill_reward_text = "이미 보유"
+            elif len(winner["skills"]) >= 4:
+                reward_skill_overflow.append(("식검사적세", "특급"))
+                skill_reward_text = "기술 대체 선택 필요"
+            else:
+                winner["skills"].append("식검사적세")
+                winner.setdefault("skill_tiers", {})["식검사적세"] = "특급"
+                skill_reward_text = "습득"
             progress_lines.append(
                 "낙상 격파 보상: 제독검보(提督劒譜) ×1, 미련 서린 칼끝 ×1, "
-                "제독비책 ×1" + (" / 식검사적세는 기술 대체 선택 필요" if reward_skill_overflow else " / 식검사적세 습득")
+                f"제독비책 ×1 / 식검사적세 {skill_reward_text}"
             )
         for participant_uid in players + enemies:
             CHARACTERS[participant_uid]["statuses"] = {}
