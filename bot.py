@@ -3367,6 +3367,7 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
             result_lines.append(f"해독 결과: **{next_doc}**")
         else:
             result_lines.append("제■검보 해석 성공 — **낙상(落想) 1대1 보스전 개방**")
+            result_lines.append("관리자에게 /전투시작으로 도전을 시작해 달라고 요청하세요.")
             result_lines.append("제독검보와 나머지 보상은 낙상 격파 후 획득합니다.")
         if reward_names:
             result_lines.append("획득 기술: " + ", ".join(f"**{n}**" for n in reward_names))
