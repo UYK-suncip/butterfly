@@ -559,7 +559,7 @@ def new_character(name: str) -> dict:
 # ==================================
 
 SKILL_HEAD_RE = re.compile(r"^\s*([^:：]+?)\s*[:：]\s*(.+?)\s*$")
-SKILL_COINS_RE = re.compile(r"(\d+)\s*코인")
+SKILL_COINS_RE = re.compile(r"(?:(\d+)\s*\+\s*)?(\d+)\s*코인")
 SKILL_VALUE_RE = re.compile(r"코인값\s*([+-]?\s*\d+)")
 BRACKET_RE = re.compile(r"\[([^\]]*)\]")
 STAT_EFFECT_RE = re.compile(r"(체력|정신력|코스트)\s*([+-]\s*\d+)")
@@ -600,10 +600,11 @@ def parse_skill(text: str) -> dict:
     if brackets and re.fullmatch(r"\d+", brackets[-1]):
         cost = int(brackets.pop())
 
-    coins = value = 0
+    coins = value = flat_power = 0
     coin_m = SKILL_COINS_RE.search(plain)
     if coin_m:
-        coins = int(coin_m.group(1))
+        flat_power = int(coin_m.group(1) or 0)
+        coins = int(coin_m.group(2))
         value_m = SKILL_VALUE_RE.search(plain)
         value = int(value_m.group(1).replace(" ", "")) if value_m else 1
         if not 1 <= coins <= 100 or not -1000 <= value <= 1000:
@@ -732,7 +733,7 @@ def parse_skill(text: str) -> dict:
         support = True
 
     return {
-        "name": name, "raw": text.strip(), "coins": coins, "value": value,
+        "name": name, "raw": text.strip(), "coins": coins, "value": value, "flat_power": flat_power,
         "sum": "합산값" in body or "합값으로 계산" in body,
         "cost": cost, "props": props, "requires": requires, "effects": effects,
         "multiplier": multiplier, "keyword_defs": keyword_defs, "stat_effects": stat_effects,
@@ -783,6 +784,11 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
     statuses = statuses or {}
     value = int(skill["value"]) + int(statuses.get("신속", 0)) + 2 * int(statuses.get("질풍", 0)) + 6 * int(statuses.get("낭랑검법", 0)) - int(statuses.get("둔화", 0)) + skill_group_power_bonus(skill, statuses)
     value += int(statuses.get("금강초롱 아귀 위력", 0))
+    if statuses.get("기법") == "격법(擊法)" and ({"베기", "타격"} & set(skill.get("props", []))):
+        value += 1
+    elif statuses.get("기법") == "세법(勢法)" and "베기" in skill.get("props", []):
+        value += 2
+    value += max(0, int(statuses.get("이번턴_위력", 0)))
     value -= (max(0, int(statuses.get("서리", 0))) // 3) * 2
     value -= int(statuses.get("주는 위력 감소", 0))
     value += 5 * int(statuses.get("절연", 0))
@@ -804,7 +810,8 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
         artifact_coin_count = int(skill.get("artifact_coin_count_override", skill.get("coins", 0)))
         if artifact_coin_count:
             value += int(skill.get("artifact_coin_bonus", 10 if artifact_coin_count == 1 else -5))
-    value = max(0, value)
+    if value < 0 and not skill.get("allow_negative_coin_value", False):
+        value = 0
     value_magnitude = value
     results, omitted = [], 0
     eat_omissions = max(0, int(statuses.get("먹", 0)))
@@ -821,6 +828,8 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
             omitted += 1
         elif random.random() < rate / 100:
             results.append(value_magnitude)
+        elif value_magnitude < 0:
+            results.append(random.randint(value_magnitude + 1, 0))
         else:
             results.append(random.randint(0, max(0, value_magnitude - 1)))
     return results, rate, omitted
@@ -1145,6 +1154,8 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True) -> int:
                 )
                 return 0
     ch["hp"] = current_hp - damage
+    if damage > 0 and ch.get("enemy_preset") == "낙상(落想)" and int(ch.setdefault("statuses", {}).get("공간시_활성", 0)) > 0:
+        ch["statuses"]["공간시_획득량"] = max(0, int(ch["statuses"].get("공간시_획득량", 3)) - 1)
     if damage > 0 and ch.get("weapon") == "티비아":
         state = ch.setdefault("weapon_state", {})
         state["티비아 잃은 체력 누적"] = max(0, int(state.get("티비아 잃은 체력 누적", 0))) + damage
@@ -1243,6 +1254,11 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     reduction += 2 * int(defender.setdefault("statuses", {}).get("레바테인 절연", 0))
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
     damage = max(0, int(final_power) - reduction - outgoing)
+    if defender.get("enemy_preset") == "낙상(落想)":
+        st = defender.setdefault("statuses", {})
+        damage += max(0, int(st.get("애(埃)", 0))) // 2
+        if st.get("기법") == "세법(勢法)":
+            damage += 2
     if int(defender.setdefault("statuses", {}).get("새어나가는 달빛", 0)) > 0:
         damage += 4
     if int(defender.setdefault("statuses", {}).get("푸른 달빛", 0)) > 0:
@@ -1283,6 +1299,9 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         lines.append(f"{label}: 흐려지는 정체성 발동 — 피해 무효 (5%)")
         return 0
     damage = calculate_damage(final_power, attacker, defender, skill)
+    if attacker.get("enemy_preset") == "낙상(落想)":
+        damage //= 2
+    damage += int(skill.get("damage_flat_bonus", 0))
     attacker_statuses = attacker.setdefault("statuses", {})
     defender_statuses = defender.setdefault("statuses", {})
     if int(attacker_statuses.get("늑대", 0)) > 0 and int(defender_statuses.get("개", 0)) > 0:
@@ -1424,6 +1443,15 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         if repentance_damage:
             actual = apply_damage(ch, repentance_damage, can_stagger=False)
             lines.append(f"원죄 [참회]: 체력 -{actual} (턴당 최대 체력의 0.5%)")
+    if ch.get("enemy_preset") == "낙상(落想)":
+        statuses.pop("이번턴_위력", None)
+    if ch.get("enemy_preset") == "낙상(落想)" and int(statuses.get("공간시_활성", 0)) > 0:
+        gained = max(0, int(statuses.get("공간시_획득량", 3)))
+        if gained:
+            add_keyword(ch, "空間示", gained)
+        statuses.pop("공간시_활성", None)
+        statuses.pop("공간시_획득량", None)
+        lines.append(f"개안시세: 공간시(空間示) +{gained}")
     if ch.get("weapon") == "레바테인" and weapon_effects_enabled(ch):
         removed = min(2, max(0, int(statuses.get("출혈", 0))))
         if removed:
@@ -1985,6 +2013,7 @@ def load_skills() -> dict:
                 print(f"적 스킬 건너뜀: {line!r} ({e})")
                 continue
             skill["enemy_preset"] = preset_name
+            skill["allow_negative_coin_value"] = True
             skill["enemy_effects"] = copy.deepcopy(entry.get("effects", []))
             if entry.get("defense"):
                 skill["defense"].update(entry["defense"])
@@ -2290,6 +2319,80 @@ def randomize_combat_cost(uid: str) -> int:
     wish_bonus = 1 if ch.setdefault("weapon_state", {}).pop("small_wish_bonus_next_cost", False) else 0
     ch["cost"] = max(0, base_cost + modifier + wish_bonus)
     return ch["cost"]
+
+
+def prepare_naksang_turn(uid: str, battle: dict) -> list[str]:
+    ch = CHARACTERS.get(uid)
+    if not ch or ch.get("enemy_preset") != "낙상(落想)" or is_dead(ch):
+        return []
+    state, st = ch.setdefault("weapon_state", {}), ch.setdefault("statuses", {})
+    rnd = int(battle.get("round", 1))
+    if int(state.get("낙상_준비라운드", 0)) == rnd:
+        return []
+    state["낙상_준비라운드"] = rnd
+    lines = []
+    if state.pop("낙상_다음턴_제독일검", False):
+        st["제독일검(提督一劍)"] = 1
+        lines.append("제독일검(提督一劍) 획득: 치명타 피해량 +20%")
+    if rnd == 1 or (rnd - 1) % 4 == 0:
+        st["기법"] = random.choice(("격법(擊法)", "자법(刺法)", "세법(勢法)"))
+        lines.append(f"형세 벼리기: {st['기법']} 선택")
+    loss = random.randint(1, 5)
+    actual = apply_mental_damage(ch, loss, lines, "추풍낙엽")
+    lines.append(f"추풍낙엽: 정신력 -{actual}")
+    if state.pop("낙상_극의_예약", False):
+        ch["cost"] = 20
+        state["낙상_강제행동"] = "낙상 - 공간참 - 진(眞) 장검고용세"
+    elif not state.get("낙상_최후종일섬_발동") and (rnd >= 20 or int(ch["hp"]) * 2 <= int(ch.get("max_hp", 1))):
+        state["낙상_최후종일섬_발동"] = True
+        state["낙상_극의_예약"] = True
+        state["낙상_강제행동"] = "낙상 - 개안시세(開眼示世)"
+        st.pop("흐트러짐", None)
+        for k in ("flow_line_broken", "staggered_this_turn", "staggered_next_turn"):
+            state.pop(k, None)
+        lines.append("최후종일섬: 흐트러짐 해제, 개안시세 발동")
+    elif not int(st.get("제독일검(提督一劍)", 0)):
+        hp_cost = max(1, int(ch.get("max_hp", 1)) // 100)
+        actual_hp = apply_damage(ch, hp_cost, can_stagger=False)
+        state["낙상_강제행동"] = "낙상 - 제독검류 패검(佩劍)"
+        ch["cost"] = max(6, int(ch.get("cost", 0)))
+        lines.append(f"불안정: 제독일검 부재, 체력 -{actual_hp}, 패검 사용")
+    elif rnd % 3 == 0:
+        state["낙상_강제행동"] = "낙상 - 칼춤"
+        lines.append("기예검무: 3턴 주기 칼춤 사용")
+    return lines
+
+
+def prepare_naksang_clash(ch: dict, skill: dict, lines: list[str]) -> None:
+    if ch.get("enemy_preset") != "낙상(落想)":
+        return
+    st = ch.setdefault("statuses", {})
+    if chance_hit(20) and st.pop("제독일검(提督一劍)", None):
+        lines.append("불안정: 제독일검 상실 (20%)")
+    if st.get("기법") == "자법(刺法)":
+        gained = add_keyword(ch, "호흡", 2)
+        lines.append(f"자법: 합 시작 호흡 +{gained}")
+    if skill.get("name", "").endswith("공간참 - 진(眞) 장검고용세") and int(ch.get("mentality", 0)) <= 0:
+        a, b = min(2, int(st.get("制", 0))), min(2, int(st.get("獨", 0)))
+        st["制"] = max(0, int(st.get("制", 0)) - a)
+        st["獨"] = max(0, int(st.get("獨", 0)) - b)
+        before = int(ch.get("mentality", 0))
+        ch["mentality"] = clamp_mentality(before + 20)
+        lines.append(f"제독검식 극의: 정신력 {before}→{ch['mentality']}, 制 -{a}, 獨 -{b}")
+
+
+def resolve_naksang_clash(winner: dict, loser: dict, lines: list[str]) -> None:
+    if winner.get("enemy_preset") == "낙상(落想)":
+        gained = add_keyword(winner, "호흡", 3)
+        lines.append(f"기예검무: 합 승리, 호흡 +{gained}")
+    if loser.get("enemy_preset") == "낙상(落想)":
+        st = loser.setdefault("statuses", {})
+        bleed, dust = add_keyword(loser, "출혈", 2), add_keyword(loser, "애(埃)", 1)
+        lines.append(f"추풍낙엽: 합 패배, 출혈 +{bleed}, 애(埃) +{dust}")
+        if int(st.get("애(埃)", 0)) >= 10:
+            spent = int(st.pop("애(埃)", 0))
+            loser.setdefault("weapon_state", {})["staggered_this_turn"] = True
+            lines.append(f"애(埃) {spent} 소모: 1턴 행동 불능")
 
 
 def next_actor(team: list[str], queues: dict, cursor: int) -> tuple[Optional[str], int]:
@@ -5015,6 +5118,8 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
     props = skill.get("props", [])
     if ch.get("enemy_preset"):
         bonus = weapon_property_power_bonus(ch.get("enemy_weapon_bonus", {}), props)
+        if ch.get("enemy_preset") == "낙상(落想)" and ch.setdefault("statuses", {}).get("기법") == "격법(擊法)" and ({"베기", "타격"} & set(props)):
+            bonus += 1
         if bonus:
             lines.append(f"{weapon}: 무기 위력 {bonus:+d}")
         return bonus
@@ -5586,6 +5691,12 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     if (is_attacker and ch.get("weapon") == "사소취대(捨小取大)"
             and base_name == "이대도강(李代桃僵)"):
         modifier -= 2
+    if ch.get("enemy_preset") == "낙상(落想)" and statuses.get("기법") == "세법(勢法)" and "베기" in skill.get("props", []):
+        modifier += 1
+    if ch.get("enemy_preset") == "낙상(落想)" and skill.get("name", "").endswith("초퇴방적세-殺") and int(statuses.get("출혈", 0)) >= 10:
+        modifier += 2
+    if ch.get("enemy_preset") == "낙상(落想)" and skill.get("name", "").endswith("공간참 - 진(眞) 장검고용세"):
+        modifier += int(statuses.get("空間示", 0))
     if base_name == "육참":
         if int(statuses.get("새어나가는 달빛", 0)) > 0:
             modifier -= 2
@@ -5654,6 +5765,26 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
                     touched.add(target_id)
                     break
             lines.append(f"{target_ch['name']}에게 {keyword} {amount} 부여")
+    if ch.get("enemy_preset") == "낙상(落想)":
+        if name.endswith("제독검류 패검(佩劍)"):
+            self_kw("제독검세(提督劍勢)")
+            ch.setdefault("weapon_state", {})["낙상_다음턴_제독일검"] = True
+        elif name.endswith("칼춤"):
+            self_kw("호흡", 2)
+        elif name.endswith("진전살적세-殺"):
+            target_kw("출혈", 1)
+            self_kw("호흡", 3)
+        elif name.endswith("기법일검"):
+            if statuses.get("기법") == "격법(擊法)":
+                target_kw("침잠", 2)
+            elif statuses.get("기법") == "자법(刺法)":
+                target_kw("출혈", 2)
+                self_kw("호흡", 1)
+        elif name.endswith("개안시세(開眼示世)"):
+            statuses["공간시_활성"] = 1
+            statuses["공간시_획득량"] = 3
+        if target_ch is not None and target_ch is not ch and statuses.get("기법") == "자법(刺法)" and coin_count > 0:
+            target_kw("출혈", 1)
     if name in ("섬동참", "뇌격", "극광파쇄권", "위진참(位進斬)") or (name == "청린화" and special.get("variant") == "도깨비팔") or (name == "신속선" and special.get("variant") == "seotive"):
         self_kw("신속")
     if name == "열원차단":
@@ -5903,6 +6034,18 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     other_team = enemy_team if uid in player_team else player_team
     living_enemy_uids_before = [enemy_uid for enemy_uid in other_team if not is_dead(CHARACTERS[enemy_uid])]
     found, special = prepare_effective_skill(base, ch, uid, own_team)
+    if ch.get("enemy_preset") == "낙상(落想)":
+        special["flat_power"] += int(ch.setdefault("statuses", {}).get("이번턴_위력", 0))
+        if special["base_name"].endswith("기법일검"):
+            technique = ch["statuses"].get("기법")
+            if technique == "격법(擊法)":
+                found["props"] = ["타격"]
+                found["effects"].append({"chance": 100.0, "target": "상대", "keyword": "침잠", "amount": 2})
+            elif technique == "자법(刺法)":
+                found["effects"].append({"chance": 100.0, "target": "상대", "keyword": "출혈", "amount": 2})
+                add_keyword(ch, "호흡", 1)
+            elif technique == "세법(勢法)":
+                found["attack_value_bonus"] = int(found.get("attack_value_bonus", 0)) + 3
     if special.get("tibia_gallery_trigger"):
         ch.setdefault("weapon_state", {})["티비아 폐장 발동"] = True
         lines.append("티비아의 멜로디 대신 폐장 발동 (전투당 1회)")
@@ -6361,6 +6504,14 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             lines.append("광기: 피아식별불가 발동")
         if skill_activates:
             weapon_bonus += weapon_attack_bonus(ch, found, lines)
+    if skill_activates and ch.get("enemy_preset") == "낙상(落想)" and special["base_name"].endswith("초퇴방적세-殺"):
+        st = ch.setdefault("statuses", {})
+        spent = max(0, int(st.pop("호흡", 0)))
+        gained = spent // 3
+        if gained:
+            add_keyword(ch, "制", gained)
+            add_keyword(ch, "獨", gained)
+        lines.append(f"초퇴방적세-殺: 호흡 {spent} 소모, 制/獨 각각 +{gained}")
     if skill_activates:
         attack_state = ch.setdefault("weapon_state", {})
         attack_state["current_attack_token"] = int(attack_state.get("current_attack_token", 0)) + 1
@@ -6463,8 +6614,27 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         results.append(reused)
         lines.append(f"무리의 주먹 [일섬]: 단일 코인 재사용 ({reused})")
     total = sum(results)
+    if skill_activates and ch.get("enemy_preset") == "낙상(落想)":
+        special["flat_power"] += int(found.get("flat_power", 0))
+        if special["base_name"].endswith("우회신향전-殺"):
+            breath_gain, power_gain = random.randint(1, 7), random.randint(1, 3)
+            add_keyword(ch, "호흡", breath_gain)
+            ch.setdefault("statuses", {})["이번턴_위력"] = int(ch["statuses"].get("이번턴_위력", 0)) + power_gain
+            lines.append(f"우회신향전-殺: 호흡 +{breath_gain}, 이번 턴 위력 +{power_gain}")
     pandolligi_outcome = None
     pandolligi_power_fixed_zero = False
+    if ch.get("enemy_preset") == "낙상(落想)" and found.get("coins"):
+        if int(ch.setdefault("statuses", {}).get("제독일검(提督一劍)", 0)) > 0:
+            found["critical_damage_bonus_percent"] = int(found.get("critical_damage_bonus_percent", 0)) + 20
+        if special["base_name"].endswith("향우격적세-殺"):
+            found["critical_damage_bonus_percent"] = int(found.get("critical_damage_bonus_percent", 0)) + 3
+        if special["base_name"].endswith("공간참 - 진(眞) 장검고용세"):
+            st = ch.setdefault("statuses", {})
+            special["flat_power"] += 10 + int(st.get("空間示", 0))
+            found["damage_bonus_percent"] = int(found.get("damage_bonus_percent", 0)) + (
+                max(0, int(target_ch.get("max_hp", 1)) - int(target_ch.get("hp", 0))) * 100 // max(1, int(target_ch.get("max_hp", 1))) if target_ch else 0
+            )
+            found["damage_flat_bonus"] = int(st.get("制", 0)) + int(st.get("獨", 0)) // 2
     if special["base_name"] == "판돌리기" and skill_activates and clash_won and not no_clash_action:
         pandolligi_outcome = total
         if 13 <= pandolligi_outcome <= 13:
@@ -7046,8 +7216,16 @@ async def progress_turn(interaction: discord.Interaction):
         preset = load_enemy_presets().get(ai.get("preset"), {})
         skills = load_skills()
         pattern = preset.get("pattern", [])
+        boss_lines = prepare_naksang_turn(enemy_uid, battle)
+        if boss_lines:
+            battle.setdefault("ai_setup_lines", []).extend(f"{enemy['name']}: {x}" for x in boss_lines)
         planned = []
-        if pattern:
+        forced = enemy.setdefault("weapon_state", {}).pop("낙상_강제행동", None)
+        if forced:
+            planned = [forced]
+            if forced.endswith("공간참 - 진(眞) 장검고용세"):
+                enemy["cost"] = 20
+        elif pattern:
             # 패턴은 턴별 행동 목록이며, 4턴 이후에는 처음부터 반복합니다.
             turn_actions = pattern[(int(battle.get("round", 1)) - 1) % len(pattern)]
             for skill_name, count in turn_actions:
@@ -7272,6 +7450,8 @@ async def progress_turn(interaction: discord.Interaction):
                             actor.setdefault("weapon_state", {})["test_overclock_clash_bonus"] = 3 if stronger else 2
                     p_char, e_char = CHARACTERS[p_uid], CHARACTERS[e_uid]
                     p_status, e_status = p_char.setdefault("statuses", {}), e_char.setdefault("statuses", {})
+                    prepare_naksang_clash(p_char, p_found, progress_lines)
+                    prepare_naksang_clash(e_char, e_found, progress_lines)
                     if int(p_status.get("개", 0)) > 0 and int(e_status.get("늑대", 0)) > 0:
                         mental_loss = apply_mental_damage(p_char, 2, progress_lines, "개와 늑대의 시간")
                         progress_lines.append(f"개와 늑대의 시간 [개]: 늑대와 합 시작 — 정신력 -{mental_loss}")
@@ -7313,7 +7493,7 @@ async def progress_turn(interaction: discord.Interaction):
                         p_coin_count = max(1, min(100, int(p_clash_settings.get("coins", 6))))
                         e_coin_count = max(1, min(100, int(e_clash_settings.get("coins", 6))))
                         p_coin_value = max(0, min(1000, int(p_clash_settings.get("coin_value", 1))))
-                        e_coin_value = max(0, min(1000, int(e_clash_settings.get("coin_value", 1))))
+                        e_coin_value = max(-1000, min(1000, int(e_clash_settings.get("coin_value", 1))))
                         for die_index in range(max(p_coin_count, e_coin_count)):
                             if die_index < p_coin_count:
                                 p_rolls.append(p_coin_value if random.random() < p_rate / 100 else 0)
@@ -7374,6 +7554,7 @@ async def progress_turn(interaction: discord.Interaction):
 
                     p_won = p_total > e_total
                     winner_uid = p_uid if p_won else e_uid
+                    resolve_naksang_clash(CHARACTERS[winner_uid], CHARACTERS[e_uid if p_won else p_uid], progress_lines)
                     winner = CHARACTERS[winner_uid]
                     before_mentality = int(winner.get("mentality", 0))
                     winner["mentality"] = clamp_mentality(before_mentality + 7)
@@ -7487,6 +7668,10 @@ async def progress_turn(interaction: discord.Interaction):
         )
         touched.update(changed)
         output.append(embed)
+        if action.get("skill") == "낙상 - 공간참 - 진(眞) 장검고용세" and CHARACTERS[uid].get("enemy_preset") == "낙상(落想)" and any(not is_dead(CHARACTERS[x]) for x in players):
+            CHARACTERS[uid]["hp"] = 0
+            progress_lines.append("…: 플레이어가 최후의 일섬을 버텨냈다. 낙상 격파!")
+            touched.add(uid)
         result_lines = [f"**{embed.title}**"]
         if embed.description:
             result_lines.append(embed.description)
