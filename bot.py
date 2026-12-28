@@ -7307,7 +7307,7 @@ async def progress_turn(interaction: discord.Interaction):
                 label = " · ".join(CHARACTERS[uid].get("name", uid) for uid in legacy_players[:3] if uid in CHARACTERS) or "기존 전투"
                 starter = None
                 try:
-                    starter = await parent_channel.send(f"⚔️ **전투 로그 — {label}**\\n기존 전투 로그를 이 스레드에서 이어갑니다.")
+                    starter = await parent_channel.send(f"⚔️ **전투 로그 — {label}**\n기존 전투 로그를 이 스레드에서 이어갑니다.")
                     thread = await parent_channel.create_thread(
                         name=f"전투 - {label}"[:100], message=starter, auto_archive_duration=1440
                     )
