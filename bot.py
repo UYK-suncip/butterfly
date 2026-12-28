@@ -2346,7 +2346,7 @@ def prepare_naksang_turn(uid: str, battle: dict) -> list[str]:
         state["낙상_극의_예약"] = True
         state["낙상_강제행동"] = "낙상 - 개안시세(開眼示世)"
         st.pop("흐트러짐", None)
-        for k in ("flow_line_broken", "staggered_this_turn", "staggered_next_turn"):
+        for k in ("flow_line_broken", "flow_line_notice", "staggered_this_turn", "staggered_next_turn"):
             state.pop(k, None)
         lines.append("최후종일섬: 흐트러짐 해제, 개안시세 발동")
     elif not int(st.get("제독일검(提督一劍)", 0)):
@@ -6627,7 +6627,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             found["critical_damage_bonus_percent"] = int(found.get("critical_damage_bonus_percent", 0)) + 3
         if special["base_name"].endswith("공간참 - 진(眞) 장검고용세"):
             st = ch.setdefault("statuses", {})
-            special["flat_power"] += 10 + int(st.get("空間示", 0))
+            special["flat_power"] += 10 * int(st.get("空間示", 0))
             found["damage_bonus_percent"] = int(found.get("damage_bonus_percent", 0)) + (
                 max(0, int(target_ch.get("max_hp", 1)) - int(target_ch.get("hp", 0))) * 100 // max(1, int(target_ch.get("max_hp", 1))) if target_ch else 0
             )
