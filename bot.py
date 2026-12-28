@@ -1408,7 +1408,8 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
             attacker["statuses"]["호흡"] = reduced_breath
             if attacker.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)":
                 restored = lost_breath // 2
-                attacker["statuses"]["호흡"] += restored
+                if restored:
+                    restored = add_keyword(attacker, "호흡", restored, lines=lines)
             if attacker["statuses"]["호흡"] <= 0:
                 attacker["statuses"].pop("호흡", None)
         bonus_percent = max(0, int(skill.get("critical_damage_bonus_percent", 0)))
