@@ -1132,10 +1132,15 @@ def adjust_combat_event_mentality(ch: dict, amount: int, reason: str) -> None:
     )
 
 
-def apply_damage(ch: dict, amount: int, can_stagger: bool = True) -> int:
+def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang_bonus: bool = False) -> int:
     """피해 적용. 화상 외 피해가 흐트러짐선을 넘으면 행동 불가를 발생시킵니다."""
     current_hp = max(0, int(ch.get("hp", 0)))
     requested = max(0, int(amount))
+    if requested > 0 and not ignore_naksang_bonus and ch.get("enemy_preset") == "낙상(落想)":
+        incoming = max(0, int(ch.setdefault("statuses", {}).get("애(埃)", 0))) // 2
+        if ch.setdefault("statuses", {}).get("기법") == "세법(勢法)":
+            incoming += 2
+        requested += incoming
     damage = min(current_hp, requested)
     # 인연: 사망에 이를 피해를 가장 체력이 많은 아군에게 절반 전가합니다.
     if current_hp > 0 and damage >= current_hp and ch.get("weapon") == "천살성도-아라야시키":
@@ -1252,11 +1257,6 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     reduction += 2 * int(defender.setdefault("statuses", {}).get("레바테인 절연", 0))
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
     damage = max(0, int(final_power) - reduction - outgoing)
-    if defender.get("enemy_preset") == "낙상(落想)":
-        st = defender.setdefault("statuses", {})
-        damage += max(0, int(st.get("애(埃)", 0))) // 2
-        if st.get("기법") == "세법(勢法)":
-            damage += 2
     if int(defender.setdefault("statuses", {}).get("새어나가는 달빛", 0)) > 0:
         damage += 4
     if int(defender.setdefault("statuses", {}).get("푸른 달빛", 0)) > 0:
@@ -2354,7 +2354,7 @@ def prepare_naksang_turn(uid: str, battle: dict) -> list[str]:
         lines.append("최후종일섬: 흐트러짐 해제, 개안시세 발동")
     elif not int(st.get("제독일검(提督一劍)", 0)):
         hp_cost = max(1, int(ch.get("max_hp", 1)) // 100)
-        actual_hp = apply_damage(ch, hp_cost, can_stagger=False)
+        actual_hp = apply_damage(ch, hp_cost, can_stagger=False, ignore_naksang_bonus=True)
         state["낙상_강제행동"] = "낙상 - 제독검류 패검(佩劍)"
         ch["cost"] = max(6, int(ch.get("cost", 0)))
         lines.append(f"불안정: 제독일검 부재, 체력 -{actual_hp}, 패검 사용")
