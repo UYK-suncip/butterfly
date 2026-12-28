@@ -3273,10 +3273,21 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
         document_stages = ["알 수 없는 언어로 적힌 고서", "■■■■", "■■검■", "제■검■", "제■검보"]
         current_index = document_stages.index(current_doc)
         next_doc = document_stages[current_index + 1] if current_index < len(document_stages) - 1 else None
-        # 해독 장치는 소모하지 않으며, 고서는 다음 단계 문서로 변환됩니다.
-        inventory[current_doc] = int(inventory.get(current_doc, 0)) - 1
-        if inventory[current_doc] <= 0:
-            inventory.pop(current_doc, None)
+        if current_doc == "제■검보":
+            weapon_state = ch.setdefault("weapon_state", {})
+            if weapon_state.get("naksang_battle_completed"):
+                await reply_error(interaction, "이미 낙상(落想)을 격파했습니다. 제독검보 해석은 완료된 상태입니다.")
+                return
+            if weapon_state.get("naksang_unlocked"):
+                await reply_error(interaction, "제■검보 해석은 이미 성공했습니다. 관리자에게 낙상(落想) 1대1 보스전을 시작해 달라고 요청하세요.")
+                return
+            # 해독 장치와 최종 문서는 소모하지 않습니다. 최종 해석은 보스전 개방으로 이어집니다.
+            weapon_state["naksang_unlocked"] = True
+        else:
+            # 해독 장치는 소모하지 않으며, 고서는 다음 단계 문서로 변환됩니다.
+            inventory[current_doc] = int(inventory.get(current_doc, 0)) - 1
+            if inventory[current_doc] <= 0:
+                inventory.pop(current_doc, None)
         reward_names = {"■■■■":["대적출검세"],"■■검■":["진전살적세","향우격적세"],"제■검■":["우회신향전","용약일자세"],"제■검보":["초퇴방적세"]}.get(next_doc, []) if next_doc else []
         overflow_rewards = []
         for skill_name in reward_names:
@@ -3292,8 +3303,8 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
             inventory[next_doc] = int(inventory.get(next_doc, 0)) + 1
             result_lines.append(f"해독 결과: **{next_doc}**")
         else:
-            inventory["제독검보(提督劒譜)"] = int(ch.setdefault("equipment_inventory", {}).get("제독검보(提督劒譜)", 0)) + 1
-            result_lines.append("해독 결과: **제독검보(提督劒譜)** 획득")
+            result_lines.append("제■검보 해석 성공 — **낙상(落想) 1대1 보스전 개방**")
+            result_lines.append("제독검보와 나머지 보상은 낙상 격파 후 획득합니다.")
         if reward_names:
             result_lines.append("획득 기술: " + ", ".join(f"**{n}**" for n in reward_names))
         save_characters()
@@ -4556,6 +4567,18 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
     if any(CHARACTERS[uid].get("enemy_preset") == "낙상(落想)" for uid in enemies):
         if len(players) != 1 or len(enemies) != 1:
             await reply_error(interaction, "낙상(落想)은 플레이어 1명과 낙상 1명만 참여하는 1대1 전투로 진행해야 합니다.")
+            for temporary_uid in temporary_enemies:
+                CHARACTERS.pop(temporary_uid, None)
+            return
+        challenger = CHARACTERS[players[0]]
+        challenger_state = challenger.setdefault("weapon_state", {})
+        if not challenger_state.get("naksang_unlocked"):
+            await reply_error(interaction, "제■검보를 먼저 해석해야 낙상(落想) 보스전에 도전할 수 있습니다.")
+            for temporary_uid in temporary_enemies:
+                CHARACTERS.pop(temporary_uid, None)
+            return
+        if challenger_state.get("naksang_battle_completed"):
+            await reply_error(interaction, "이미 낙상(落想)을 격파한 캐릭터입니다.")
             for temporary_uid in temporary_enemies:
                 CHARACTERS.pop(temporary_uid, None)
             return
@@ -8108,6 +8131,9 @@ async def progress_turn(interaction: discord.Interaction):
         if naksang_defeated and len(players) == 1:
             winner_uid = players[0]
             winner = CHARACTERS[winner_uid]
+            winner_state = winner.setdefault("weapon_state", {})
+            winner_state["naksang_battle_completed"] = True
+            winner_state.pop("naksang_unlocked", None)
             gear_inventory = winner.setdefault("equipment_inventory", {})
             gear_inventory["제독검보(提督劒譜)"] = int(gear_inventory.get("제독검보(提督劒譜)", 0)) + 1
             gear_inventory["미련 서린 칼끝"] = int(gear_inventory.get("미련 서린 칼끝", 0)) + 1
