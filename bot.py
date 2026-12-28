@@ -2444,9 +2444,9 @@ def crafting_recipes() -> list[dict]:
     equipment = load_equipment()
     recipes = []
     for group in ("weapons", "armors", "artifacts"):
-        recipes.extend(e for e in equipment.get(group, []) if e.get("materials"))
-    recipes.extend(e for e in load_items() if e.get("materials"))
-    recipes.extend(e for e in load_currencies() if e.get("materials"))
+        recipes.extend(e for e in equipment.get(group, []) if e.get("materials") and not e.get("special_acquisition"))
+    recipes.extend(e for e in load_items() if e.get("materials") and not e.get("special_acquisition"))
+    recipes.extend(e for e in load_currencies() if e.get("materials") and not e.get("special_acquisition"))
     return recipes
 
 
@@ -2810,6 +2810,14 @@ NON_TRAINABLE_SKILLS = {
     "태양의섬광",
     "태양빛검",
     "양력일참",
+    "대적출검세",
+    "진전살적세",
+    "향우격적세",
+    "우회신향전",
+    "용약일자세",
+    "초퇴방적세",
+    "식검사적세",
+    "장검고용세",
 }
 
 
@@ -2924,6 +2932,47 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
         return
     if amount is not None:
         await reply_error(interaction, "정신력 소모량은 활공을 선택했을 때만 입력할 수 있습니다.")
+        return
+    if item == "일회용 괴언어 해독 장치":
+        inventory = ch.setdefault("items", {})
+        if int(inventory.get(item, 0)) <= 0:
+            await reply_error(interaction, "해독 장치를 보유하고 있지 않습니다.")
+            return
+        current_doc = next((name for name in ["알 수 없는 언어로 적힌 고서","■■■■","■■검■","제■검■","제■검보"] if int(inventory.get(name, 0)) > 0), None)
+        if not current_doc:
+            await reply_error(interaction, "해독할 고서 또는 해독 단계 문서를 보유하고 있지 않습니다.")
+            return
+        next_doc = ["알 수 없는 언어로 적힌 고서","■■■■","■■검■","제■검■","제■검보"][["알 수 없는 언어로 적힌 고서","■■■■","■■검■","제■검■","제■검보"].index(current_doc) + 1] if current_doc != ["알 수 없는 언어로 적힌 고서","■■■■","■■검■","제■검■","제■검보"][-1] else None
+        inventory[item] -= 1
+        if inventory[item] <= 0:
+            inventory.pop(item, None)
+        inventory[current_doc] -= 1
+        if inventory[current_doc] <= 0:
+            inventory.pop(current_doc, None)
+        reward_names = {"■■■■":["대적출검세"],"■■검■":["진전살적세","향우격적세"],"제■검■":["우회신향전","용약일자세"],"제■검보":["초퇴방적세"]}.get(next_doc, []) if next_doc else []
+        for skill_name in reward_names:
+            if skill_name not in ch.setdefault("skills", []):
+                if len(ch["skills"]) >= 4:
+                    # The book still advances; the skill remains available via the final manual skill choice.
+                    ch.setdefault("unclaimed_special_skills", []).append(skill_name)
+                else:
+                    ch["skills"].append(skill_name)
+                    ch.setdefault("skill_tiers", {})[skill_name] = "특급"
+        result_lines = []
+        if next_doc:
+            inventory[next_doc] = int(inventory.get(next_doc, 0)) + 1
+            result_lines.append(f"해독 결과: **{next_doc}**")
+        else:
+            inventory["제독검보(提督劒譜)"] = int(ch.setdefault("equipment_inventory", {}).get("제독검보(提督劒譜)", 0)) + 1
+            result_lines.append("해독 결과: **제독검보(提督劒譜)** 획득")
+        if reward_names:
+            result_lines.append("획득 기술: " + ", ".join(f"**{n}**" for n in reward_names))
+        save_characters()
+        await refresh_sheet(uid)
+        await interaction.response.send_message("**일회용 괴언어 해독 장치** 사용 완료 — " + "\\n".join(result_lines), ephemeral=True)
+        return
+    if item == "제독비책":
+        await reply_error(interaction, "제독비책의 기술 선택 사용 기능은 별도 선택 항목으로 구현이 필요합니다.")
         return
     catalog = next((e for e in load_items() if e.get("name") == item), None)
     if not catalog or catalog.get("type") != "usable":
