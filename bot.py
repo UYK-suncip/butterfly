@@ -743,6 +743,13 @@ def parse_skill(text: str) -> dict:
         if km:
             defense["incoming_power_reduction"] = max(defense["incoming_power_reduction"], int(km.group(1)))
 
+    ammo_cost_match = re.search(r"탄환\s*(\d+)\s*소모", body)
+    ammo_cost = int(ammo_cost_match.group(1)) if ammo_cost_match else 0
+    ammo_penalty_match = re.search(
+        r"탄환\s*부족\s*시\s*(?:부족분만큼\s*)?코인\s*위력\s*[-−]\s*(\d+)", body
+    )
+    ammo_shortage_power_penalty = int(ammo_penalty_match.group(1)) if ammo_penalty_match else 0
+
     weight_match = re.search(r"가중치\s*\+\s*(\d+)", body)
     weight = int(weight_match.group(1)) if weight_match else 0
     support = ("합값으로 계산" not in body and "상대 위력" not in body) and (any(x in body for x in ("아군 전체", "자신에게", "본인에게", "자신의 정신력", "자신의 체력", "자신에게 질풍", "자신에게 용의 기운")) or defense["incoming_power_reduction"] > 0 or defense["incoming_damage_reduction"] > 0 or defense["counter_damage"] > 0)
@@ -758,6 +765,8 @@ def parse_skill(text: str) -> dict:
         "no_clash": any(n in ("합 불가", "합 불가능", "상대의 합을 무시하고 발동") for n in notes) or ("상대 위력" in body and coins == 0),
         "notes": notes, "defense": defense, "support": support,
         "clash_modifier_bonus": clash_modifier_bonus,
+        "ammo_cost": ammo_cost,
+        "ammo_shortage_power_penalty": ammo_shortage_power_penalty,
         "conditional_no_clash_status": conditional_no_clash_status,
         "conditional_defenses": conditional_defenses,
         "curse": "저주" in notes,
@@ -5242,35 +5251,51 @@ def prepare_new_skill_costs(ch: dict, skill: dict, special: dict, lines: list[st
             f"난사: 탄환 {spent}발 소모, 스킬 {spent // 2}회 재사용"
             + (" — 2 가중치 광역 난사" if spent >= 5 else "")
         )
-    if name in ("삶의 마침표", "연계:타겟 지정", "한 점만 노린다", "응사"):
-        needed = 1 if name == "한 점만 노린다" else 3
-        penalty = {"삶의 마침표": 2, "연계:타겟 지정": 1, "한 점만 노린다": 12, "응사": 2}[name]
+
+    # 스킬 원문에 고정 탄환 소모량이 적혀 있으면 이름과 무관하게 공통 처리합니다.
+    # 고속분쇄탄으로 변환된 경우에는 일반 탄환 소모 효과가 대체되므로 제외합니다.
+    ammo_cost = max(0, int(skill.get("ammo_cost", 0)))
+    if ammo_cost and name != "로직 아틀리에제 고속분쇄탄":
         available = max(0, int(statuses.get("탄환", 0)))
-        spent = min(needed, available)
+        spent = min(ammo_cost, available)
+        missing = ammo_cost - spent
         if spent:
-            statuses["탄환"] = available - spent
-            if statuses["탄환"] <= 0:
+            remaining = available - spent
+            if remaining:
+                statuses["탄환"] = remaining
+            else:
                 statuses.pop("탄환", None)
-        missing = needed - spent
+
         if ch.get("artifact") == "마탄" and missing > 0:
             mental_cost = missing * 3
             actual_mental = apply_mental_damage(ch, mental_cost, lines, "마탄 [필연적인 탄환]")
             spent += missing
+            lines.append(
+                f"마탄 [필연적인 탄환]: 부족한 탄환 {missing}발 보충 — 정신력 {actual_mental} 소모"
+            )
             missing = 0
-            lines.append(f"마탄 [필연적인 탄환]: 부족한 탄환 {mental_cost // 3}발을 정신력 {actual_mental} 소모로 대체")
+
         if missing:
-            skill["value"] = max(0, int(skill.get("value", 0)) - penalty * missing)
-            lines.append(f"탄환 부족: {missing}발 부족, 코인값 -{penalty * missing}")
+            penalty = max(0, int(skill.get("ammo_shortage_power_penalty", 0)))
+            if penalty:
+                skill["value"] = max(0, int(skill.get("value", 0)) - penalty * missing)
+                lines.append(f"탄환 부족: {missing}발 부족, 코인값 -{penalty * missing}")
+            else:
+                lines.append(f"탄환 부족: {missing}발 부족")
         else:
             lines.append(f"탄환 {spent} 소모")
         skill["ammo_spent"] = spent
+
         if spent and ch.get("artifact") == "블루투스 무전기":
             special["flat_power"] = int(special.get("flat_power", 0)) + spent
             skill["post_breath_gain"] = int(skill.get("post_breath_gain", 0)) + 1
             lines.append(f"블루투스 무전기 [격발]: 탄환 {spent} 소모에 따라 최종 위력 +{spent}, 호흡 +1")
-        breath = {"삶의 마침표": 5, "연계:타겟 지정": 3, "한 점만 노린다": 8, "응사": 2}[name]
-        skill["post_breath_gain"] = int(skill.get("post_breath_gain", 0)) + breath
-        lines.append(f"호흡 +{breath} (적중 후 획득)")
+
+        breath_gains = {"삶의 마침표": 5, "연계:타겟 지정": 3, "한 점만 노린다": 8, "응사": 2}
+        breath = breath_gains.get(name, 0)
+        if breath:
+            skill["post_breath_gain"] = int(skill.get("post_breath_gain", 0)) + breath
+            lines.append(f"호흡 +{breath} (적중 후 획득)")
         if name == "응사":
             skill["post_haste_gain"] = 1
             lines.append("신속 1 (적중 후 획득)")
