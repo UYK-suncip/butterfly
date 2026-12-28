@@ -3724,7 +3724,7 @@ class ManageView(discord.ui.View):
             view=ManageView(self.uid, self.page, self.skill_page, min(page_count - 1, self.weapon_page + 1), self.status_page),
         )
 
-    @discord.ui.button(label="수치 수정", style=discord.ButtonStyle.primary, row=4)
+    @discord.ui.button(label="수치 수정", style=discord.ButtonStyle.primary, row=3)
     async def edit_stats(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.send_modal(StatsModal(self.uid, self.page, self.status_page))
 
