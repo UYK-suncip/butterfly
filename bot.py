@@ -6583,7 +6583,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         touched.add(special["linked_uid"])
 
     is_opponent = is_opponent or bool(special.get("ego_all_targets"))
-    no_clash_action = bool(clash_context and clash_context.get("no_clash"))
+    # 합 여부와 합 승리 여부를 분리합니다. 합 정보가 없는 행동은 일방 공격이며,
+    # 스킬 자체가 무합 판정인 경우도 합 승리로 취급하지 않습니다.
+    no_clash_action = (
+        clash_context is None
+        or bool(clash_context.get("no_clash"))
+        or bool(found.get("no_clash", False))
+    )
     if ch.get("artifact") == "제독검보(提督劒譜)":
         if clash_context is not None and not no_clash_action and not found.get("no_clash", False):
             gained = add_keyword(ch, "회(廻)", 1, lines=lines)
@@ -6593,7 +6599,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             special["flat_power"] += revolving // 3
             found["_admiral_revolving_power_applied"] = True
             lines.append(f"제독검보 [회법]: 회(廻) {revolving} — 최종 위력 +{revolving // 3}")
-    clash_rounds, clash_won = [], not no_clash_action
+    # 기본값은 패배가 아니라 '합 없음'입니다. 합 승리는 실제 합 결과에서만 설정합니다.
+    clash_rounds, clash_won = [], False
     if clash_context is not None and not no_clash_action:
         clash_rounds = clash_context.get("rounds", [])
         clash_won = bool(clash_context.get("won", True))
