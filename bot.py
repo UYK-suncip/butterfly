@@ -5071,11 +5071,17 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
     if is_dead(defender):
         lines.append(f"{label}: {defender['name']}은(는) 이미 사망해 공격을 건너뜀")
         return 0
+    fate_mark_stacks = max(0, int(defender.setdefault("statuses", {}).get("검흔", 0)))
+    fate_mark_bonus = (
+        fate_mark_stacks // 2
+        if attacker.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(attacker)
+        else 0
+    )
+    if fate_mark_bonus:
+        power += fate_mark_bonus
+        lines.append(f"천살성도-아라야시키 [삼생연분]: 상대 검흔 {fate_mark_stacks} — 위력 +{fate_mark_bonus}")
     damage = calculate_attack_damage(power, attacker, defender, skill, lines, label, unopposed=True)
     hp_before = int(defender.get("hp", 0))
-    if attacker.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(attacker) and int(defender.setdefault("statuses", {}).get("검흔", 0)) > 0:
-        add_keyword(attacker, "천살성도", 10, cap=50)
-        lines.append("검흔 발동: 천살성도 +10")
     actual = apply_damage(defender, damage)
     if power > hp_before and damage < hp_before and not is_dead(defender):
         try_first_ego_awakening(defender, "survived_overkill", lines)
@@ -5989,10 +5995,8 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier -= int(ch.setdefault("weapon_state", {}).get("mi_reon_clash_penalty", 0))
     if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
         modifier += 1
-    if int(statuses.get("잔", 0)) > 0:
-        modifier += 3
-    if int(statuses.get("극", 0)) > 0:
-        modifier += 3
+        if skill.get("base_name", skill.get("name")) in ("공간참-잔", "극공간참-절연"):
+            modifier += 3
     modifier += 2 * int(statuses.get("예지안", 0))
     modifier += 2 * int(statuses.get("용의 기운", 0))
     modifier += int(statuses.get("월광", 0))
@@ -7125,6 +7129,14 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     found["critical_damage_bonus_percent"] = int(found.get("critical_damage_bonus_percent", 0)) + 25
                     if lost_hp_bonus:
                         lines.append(f"이대도강: 잃은 체력 비례 피해량 +{lost_hp_bonus}%")
+                fate_mark_stacks = max(0, int(target_ch.setdefault("statuses", {}).get("검흔", 0)))
+                if (ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch)
+                        and fate_mark_stacks >= 2):
+                    fate_mark_bonus = fate_mark_stacks // 2
+                    final_total += fate_mark_bonus
+                    lines.append(
+                        f"천살성도-아라야시키 [삼생연분]: 상대 검흔 {fate_mark_stacks} — 위력 +{fate_mark_bonus}"
+                    )
                 damage = calculate_attack_damage(
                     final_total, ch, target_ch, found, lines, "공격",
                     unopposed=(no_clash_action or bool(found.get("no_clash", False))),
@@ -7205,9 +7217,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 if skill_activates:
                     if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
                         apply_fate_sword_self_effects(ch, found, lines)
-                    if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch) and int(target_ch.setdefault("statuses", {}).get("검흔", 0)) > 0:
-                        add_keyword(ch, "천살성도", 10, cap=50)
-                        lines.append("검흔 발동: 천살성도 +10")
                     if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
                         grant_burn(ch, target_ch, 2, lines, "삼생연분")
                         add_keyword(target_ch, "출혈", 2)
