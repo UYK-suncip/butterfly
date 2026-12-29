@@ -1141,7 +1141,7 @@ def process_field_effects(battle: dict) -> tuple[list[str], set[str]]:
                 for player_uid in players:
                     player = CHARACTERS[player_uid]
                     amount = max(1, int(max(1, int(player.get("max_hp", 100))) * 0.4))
-                    dealt = apply_damage(player, amount, can_stagger=False)
+                    dealt = apply_damage(player, amount)
                     lines.append(f"{player['name']}: 최대 체력 40% 피해 ({dealt})")
                     touched.add(player_uid)
             for member_uid in battle.get("players", []) + enemy_ids:
@@ -1176,6 +1176,9 @@ def process_field_effects(battle: dict) -> tuple[list[str], set[str]]:
     for uid in battle.get("players", []) + battle.get("enemies", []):
         ch = CHARACTERS.get(uid)
         if not ch or is_dead(ch):
+            continue
+        if ch.get("enemy_preset") == "놀아줄래":
+            ch["mentality"] = 25
             continue
         before = int(ch.get("mentality", 0))
         ch["mentality"] = clamp_mentality(before + gained)
@@ -1372,8 +1375,6 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     defender_statuses = defender.setdefault("statuses", {})
     if int(defender_statuses.get("깍두기", 0)) > 0:
         return 0
-    if int(defender_statuses.get("술래", 0)) > 0:
-        damage = int(damage * 1.8)
     if int(defender_statuses.get("새어나가는 달빛", 0)) > 0:
         damage += 4
     if int(defender.setdefault("statuses", {}).get("푸른 달빛", 0)) > 0:
@@ -1406,6 +1407,8 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         damage = int(damage * (1 + withdrawal / 100))
     if int(attacker.setdefault("statuses", {}).get("찜", 0)) > 0:
         damage = int(damage * 0.5)
+    if int(defender.setdefault("statuses", {}).get("술래", 0)) > 0:
+        damage = int(damage * 1.8)
     return max(0, damage)
 
 
@@ -4756,6 +4759,8 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
                 CHARACTERS[child_uid]=child
                 enemies.append(child_uid)
                 temporary_enemies.append(child_uid)
+            if len(enemies) > 20:
+                raise ValueError("놀아줄래의 아이 5명이 추가되어 적 팀은 최대 20명을 초과할 수 없습니다. 적을 15명 이하로 편성하세요.")
     except (ValueError, KeyError) as exc:
         for temporary_uid in temporary_enemies:
             CHARACTERS.pop(temporary_uid, None)
