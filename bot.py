@@ -1113,16 +1113,65 @@ def field_damage_bonus(attacker: dict) -> int:
 
 
 def process_field_effects(battle: dict) -> tuple[list[str], set[str]]:
+    lines, touched = [], set()
+    enemy_ids = battle.get("enemies", [])
+    for boss_uid in [uid for uid in enemy_ids if CHARACTERS.get(uid, {}).get("enemy_preset") == "놀아줄래"]:
+        children = [(uid, CHARACTERS[uid]) for uid in enemy_ids
+                    if uid in CHARACTERS and str(CHARACTERS[uid].get("enemy_preset", "")).startswith("놀아줄래 - ")]
+        tagged = [(uid, child) for uid, child in children
+                  if not is_dead(child) and int(child.setdefault("statuses", {}).get("술래", 0)) > 0]
+        expired = False
+        for uid, child in tagged:
+            remaining = max(0, int(child["statuses"].get("술래", 0)) - 1)
+            if remaining:
+                child["statuses"]["술래"] = remaining
+            else:
+                child["statuses"].pop("술래", None)
+                child["hp"] = 0
+                expired = True
+                lines.append(f"{child['name']}: 술래 0 — 탈락!")
+            touched.add(uid)
+        if expired:
+            players = [uid for uid in battle.get("players", []) if uid in CHARACTERS and not is_dead(CHARACTERS[uid])]
+            if players:
+                chosen = random.choice(players)
+                CHARACTERS[chosen]["mentality"] = -30
+                touched.add(chosen)
+                lines.append(f"{CHARACTERS[chosen]['name']}: 정신력 -100 (최저치 -30 적용)")
+                for player_uid in players:
+                    player = CHARACTERS[player_uid]
+                    amount = max(1, int(max(1, int(player.get("max_hp", 100))) * 0.4))
+                    dealt = apply_damage(player, amount, can_stagger=False)
+                    lines.append(f"{player['name']}: 최대 체력 40% 피해 ({dealt})")
+                    touched.add(player_uid)
+            for member_uid in battle.get("players", []) + enemy_ids:
+                if member_uid in CHARACTERS:
+                    CHARACTERS[member_uid].setdefault("statuses", {}).pop("깍두기", None)
+                    touched.add(member_uid)
+            lines.append("술래 폭발: 모든 깍두기 제거")
+        living = [(uid, child) for uid, child in children if not is_dead(child)]
+        if living and not any(int(child.setdefault("statuses", {}).get("술래", 0)) > 0 for _, child in living):
+            ordered = sorted(living, key=lambda pair: int(pair[1].get("hp", 0)))
+            selected = {uid for uid, _ in ordered[:2]}
+            for uid, child in living:
+                child.setdefault("statuses", {}).pop("깍두기", None)
+                if uid in selected:
+                    child["statuses"]["술래"] = 2
+                else:
+                    child["statuses"]["깍두기"] = 1
+                touched.add(uid)
+            lines.append("놀이: 다음 술래 2명 지정, 나머지 아이는 깍두기")
     field = battle.get("field_effects", {}).get("작열 지대")
     if not field:
-        return [], set()
+        return lines, touched
     total = max(0, int(field.get("burn_total", 0)))
     tiers = total // 30
     previous = max(0, int(field.get("applied_tiers", 0)))
     field["tiers"] = tiers
     gained = max(0, tiers - previous)
     if not gained:
-        return [f"작열 지대: 누적 화상 발동량 {total}/30 — 피해량 증가 +{tiers}%"], set()
+        lines.append(f"작열 지대: 누적 화상 발동량 {total}/30 — 피해량 증가 +{tiers}%")
+        return lines, touched
     touched = set()
     lines = [f"작열 지대: 누적 화상 발동량 {total} → 단계 {tiers} (+{gained})"]
     for uid in battle.get("players", []) + battle.get("enemies", []):
@@ -1156,6 +1205,9 @@ def deactivate_wax_ego(ch: dict, lines: Optional[list[str]] = None) -> bool:
 
 def adjust_combat_event_mentality(ch: dict, amount: int, reason: str) -> None:
     """아군 사망 및 적 처치에 따른 공통 정신력 변동을 적용합니다."""
+    if ch.get("enemy_preset") == "놀아줄래":
+        ch["mentality"] = 25
+        return
     if is_dead(ch):
         return
     before = int(ch.get("mentality", 0))
@@ -1189,6 +1241,16 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
             f"보호막: 피해 {absorbed} 흡수 (잔여 {ch['shield']})"
         )
     damage = min(current_hp, requested)
+    if ch.get("enemy_preset") == "놀아줄래" and current_hp > 0:
+        _, active_battle = find_battle_for_character(ch)
+        alive_children = [
+            CHARACTERS.get(member_uid) for member_uid in (active_battle or {}).get("enemies", [])
+            if CHARACTERS.get(member_uid)
+            and str(CHARACTERS[member_uid].get("enemy_preset", "")).startswith("놀아줄래 - ")
+            and not is_dead(CHARACTERS[member_uid])
+        ]
+        if alive_children:
+            damage = min(damage, max(0, current_hp - 1))
     # 인연: 사망에 이를 피해를 가장 체력이 많은 아군에게 절반 전가합니다.
     if current_hp > 0 and damage >= current_hp and ch.get("weapon") == "천살성도-아라야시키":
         _, uid, own_team, _ = fate_team(ch)
@@ -1212,7 +1274,8 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
     try_first_ego_awakening(ch, "hp_change")
     if damage > 0 and ch.get("weapon") in ("티비아", "파시아"):
         adjust_weapon_durability(ch, damage, reason="사용자 체력 손실에 따른 공명 회복")
-    if can_stagger and damage > 0 and ch["hp"] <= flow_line_threshold(ch):
+    if (can_stagger and ch.get("enemy_preset") != "놀아줄래"
+            and damage > 0 and ch["hp"] <= flow_line_threshold(ch)):
         mark_flow_line_stagger(ch)
     if current_hp > 0 and ch["hp"] <= 0:
         death_lines = trigger_ring_on_ally_death(ch)
@@ -1237,6 +1300,9 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
 def apply_mental_damage(ch: dict, amount: int, lines: list[str], source: str) -> int:
     """정신력 피해를 적용하고 십자가의 첫 턴 보호를 처리합니다."""
     requested = max(0, int(amount))
+    if ch.get("enemy_preset") == "놀아줄래":
+        ch["mentality"] = 25
+        return 0
     if requested <= 0:
         return 0
     state = ch.setdefault("weapon_state", {})
@@ -1304,7 +1370,12 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     reduction += 2 * int(defender.setdefault("statuses", {}).get("레바테인 절연", 0))
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
     damage = max(0, int(final_power) - reduction - outgoing)
-    if int(defender.setdefault("statuses", {}).get("새어나가는 달빛", 0)) > 0:
+    defender_statuses = defender.setdefault("statuses", {})
+    if int(defender_statuses.get("깍두기", 0)) > 0:
+        return 0
+    if int(defender_statuses.get("술래", 0)) > 0:
+        damage = int(damage * 1.8)
+    if int(defender_statuses.get("새어나가는 달빛", 0)) > 0:
         damage += 4
     if int(defender.setdefault("statuses", {}).get("푸른 달빛", 0)) > 0:
         damage = max(0, damage - 2)
@@ -1334,6 +1405,8 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     withdrawal = int(attacker.setdefault("statuses", {}).get("금단증상", 0))
     if withdrawal:
         damage = int(damage * (1 + withdrawal / 100))
+    if int(attacker.setdefault("statuses", {}).get("찜", 0)) > 0:
+        damage = int(damage * 0.5)
     return max(0, damage)
 
 
@@ -1497,6 +1570,8 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
     if is_dead(ch):
         return []
     statuses = ch.setdefault("statuses", {})
+    if str(ch.get("enemy_preset", "")).startswith("놀아줄래 - "):
+        ch.setdefault("weapon_state", {})["toy_counter_charges"] = 2
     defenses = ch.setdefault("turn_defenses", [])
     for effect in list(defenses):
         effect["turns"] = int(effect.get("turns", 1)) - 1
@@ -4671,6 +4746,17 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
                 if uid in enemies:
                     raise ValueError(f"같은 캐릭터를 중복 편성할 수 없습니다: {token}")
                 enemies.append(uid)
+        if any(CHARACTERS[uid].get("enemy_preset") == "놀아줄래" for uid in enemies):
+            specs = [("작은 아이",30,5),("작은 아이",30,5),("큰 아이",40,10),("큰 아이",40,10),("큰 형님",50,20)]
+            for idx,(nm,hp,counter) in enumerate(specs):
+                child_uid = f"enemy:{key}:toy:{time.time_ns()}:{idx}"
+                child = new_character(nm)
+                child.update({"hp":hp,"max_hp":hp,"min_cost":0,"max_cost":0,"cost":0,
+                              "enemy_preset":f"놀아줄래 - {nm}","toy_counter_damage":counter,
+                              "weapon_state":{"toy_counter_charges":2}})
+                CHARACTERS[child_uid]=child
+                enemies.append(child_uid)
+                temporary_enemies.append(child_uid)
     except (ValueError, KeyError) as exc:
         for temporary_uid in temporary_enemies:
             CHARACTERS.pop(temporary_uid, None)
@@ -4816,6 +4902,22 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
         "parent_channel_id": int(parent_channel.id),
         "guild_id": int(interaction.guild_id) if interaction.guild_id else None,
     }
+    toy_children = [(uid, CHARACTERS[uid]) for uid in enemies
+                    if str(CHARACTERS[uid].get("enemy_preset", "")).startswith("놀아줄래 - ")]
+    if toy_children:
+        low = min(int(child.get("hp", 0)) for _, child in toy_children)
+        first_uid = random.choice([uid for uid, child in toy_children if int(child.get("hp", 0)) == low])
+        for uid, child in toy_children:
+            child.setdefault("weapon_state", {})["toy_counter_charges"] = 2
+            if uid == first_uid:
+                child.setdefault("statuses", {})["술래"] = 2
+                start_effects.setdefault(uid, []).append("놀이: 술래 2")
+            else:
+                child.setdefault("statuses", {})["깍두기"] = 1
+                start_effects.setdefault(uid, []).append("놀이: 깍두기")
+    for uid in enemies:
+        if CHARACTERS[uid].get("enemy_preset") == "놀아줄래":
+            CHARACTERS[uid]["mentality"] = 25
     for team in (players, enemies):
         dead_count = sum(1 for ally_uid in team if is_dead(CHARACTERS[ally_uid]))
         for ally_uid in team:
@@ -6034,6 +6136,8 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
             modifier += 3
     modifier += 2 * int(statuses.get("예지안", 0))
     modifier += 2 * int(statuses.get("용의 기운", 0))
+    modifier += 2 * int(ch.setdefault("items", {}).get("저주 인형", 0))
+    modifier -= 3 * int(statuses.get("찜", 0))
     modifier += int(statuses.get("월광", 0))
     if ch.get("artifact") == "시계태엽 오렌지":
         modifier -= 1
@@ -6413,6 +6517,15 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     other_team = enemy_team if uid in player_team else player_team
     living_enemy_uids_before = [enemy_uid for enemy_uid in other_team if not is_dead(CHARACTERS[enemy_uid])]
     found, special = prepare_effective_skill(base, ch, uid, own_team)
+    if ch.get("enemy_preset") == "놀아줄래":
+        dead_children = sum(1 for member_uid in battle.get("enemies", [])
+            if member_uid in CHARACTERS
+            and str(CHARACTERS[member_uid].get("enemy_preset", "")).startswith("놀아줄래 - ")
+            and is_dead(CHARACTERS[member_uid]))
+        if special["base_name"] in ("이얍!", "놀아줘!", "인형 좋아해?"):
+            special["flat_power"] += 2 * dead_children
+            if special["base_name"] in ("이얍!", "놀아줘!"):
+                found.setdefault("effects", []).append({"keyword":"찜","chance":100.0,"target":"상대","amount":1})
     if ch.get("enemy_preset") == "낙상(落想)":
         special["flat_power"] += int(ch.setdefault("statuses", {}).get("이번턴_위력", 0))
         if special["base_name"].endswith("기법일검"):
@@ -7014,6 +7127,29 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     lines.append("판돌리기 14~15: 코스트가 부족하여 추가 효과 발동 실패")
     total = sum(results)
     final_total = 0 if pandolligi_power_fixed_zero else total + int(special.get("flat_power", 0)) + weapon_bonus
+    if ch.get("enemy_preset") == "놀아줄래":
+        base_name = special["base_name"]
+        actual_clash = clash_context.get("kind") == "clash"
+        won_clash = actual_clash and bool(clash_won)
+        if base_name in ("이얍!", "놀아줘!", "인형 좋아해?") and actual_clash and not won_clash:
+            final_total = max(0, final_total - 8)
+            lines.append(f"{base_name}: 합 패배 — 위력 -8")
+        if base_name == "난 가위를 낼게, 넌?" and (not actual_clash or not won_clash):
+            final_total *= 51
+            lines.append("난 가위를 낼게, 넌?: 합 패배/일방공격 — 위력 +5000%")
+        if base_name == "난 가위를 낼게, 넌?" and won_clash:
+            special["toy_skip_attack"] = True
+        if base_name == "영원히 같이 놀자~!":
+            if won_clash:
+                final_total *= 6
+                ch.setdefault("weapon_state", {})["toy_repeat_next_turn"] = True
+                lines.append("영원히 같이 놀자~!: 합 승리 — 위력 +500%, 다음 턴에도 계속")
+            else:
+                final_total = 0
+                special["toy_skip_attack"] = True
+                ch.setdefault("weapon_state", {})["toy_repeat_next_turn"] = False
+                ch.setdefault("turn_defenses", []).append({"kind":"incoming_power_reduction","amount":-5000,"turns":2})
+                lines.append("영원히 같이 놀자~!: 합 패배 — 공격 종료, 다음 턴 받는 위력 +5000%")
     if (skill_activates and clash_context is not None and not clash_won
             and not no_clash_action and special["base_name"] == "이대도강(李代桃僵)"):
         final_total *= 3
@@ -7065,7 +7201,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             ch["mentality"] = clamp_mentality(ch["mentality"] + int(special["mental_gain"]))
             lines.append(f"정신력 +{special['mental_gain']} → {ch['mentality']}")
 
-        if is_opponent and (found["coins"] or "합값으로 계산" in found["raw"]):
+        if is_opponent and (found["coins"] or "합값으로 계산" in found["raw"]) and not special.get("toy_skip_attack")
             taunter_uid = None if int(target_ch.setdefault("statuses", {}).get("도발", 0)) > 0 else next((x for x in other_team if x != target_uid and int(CHARACTERS[x].get("statuses", {}).get("초롱", 0)) > 0), None)
             if taunter_uid:
                 target_uid, target_ch = taunter_uid, CHARACTERS[taunter_uid]
@@ -7155,6 +7291,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     if counter_damage:
                         counter_actual = apply_damage(ch, counter_damage)
                         lines.append(f"{target_ch['name']} 반격: {ch['name']} 체력 -{counter_actual}")
+                    if str(target_ch.get("enemy_preset", "")).startswith("놀아줄래 - "):
+                        state = target_ch.setdefault("weapon_state", {})
+                        charges = max(0, int(state.get("toy_counter_charges", 0)))
+                        if charges:
+                            state["toy_counter_charges"] = charges - 1
+                            counter_actual = apply_damage(ch, int(target_ch.get("toy_counter_damage", 0)))
+                            lines.append(f"{target_ch['name']} 반격: {ch['name']} 체력 -{counter_actual} (잔여 {charges-1}/2)")
                     if counter_mental:
                         counter_actual = apply_mental_damage(ch, counter_mental, lines, f"{target_ch['name']} 반격")
                         lines.append(f"{target_ch['name']} 반격: {ch['name']} 정신력 -{counter_actual}")
@@ -7307,6 +7450,17 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             else:
                 lines.append(f"갈고리 사출: 둔화 미부여 ({10 * hook_coins}%)")
 
+        if (skill_activates and ch.get("enemy_preset") == "놀아줄래"
+                and special["base_name"] == "난 가위를 낼게, 넌?"
+                and clash_won and not no_clash_action and target_ch is not None):
+            add_keyword(target_ch, "신속", 1, lines=lines)
+            healed = apply_healing(target_ch, max(1, int(target_ch.get("max_hp", 100)) // 10))
+            lines.append(f"네가 이겼어: {target_ch['name']} 신속 +1, 체력 +{healed}")
+            for member_uid in battle.get("players", []) + battle.get("enemies", []):
+                if member_uid in CHARACTERS:
+                    CHARACTERS[member_uid].setdefault("statuses", {}).pop("찜", None)
+                    touched.add(member_uid)
+            lines.append("네가 이겼어: 필드의 모든 찜 제거")
         if skill_activates and special.get("ego_all_targets"):
             all_targets = [x for x in player_team | enemy_team if x != uid and x != target_uid and not is_dead(CHARACTERS[x])]
             lines.append(f"E.G.O 침식: 피아식별 없이 추가 대상 {len(all_targets)}명 공격")
@@ -7691,6 +7845,12 @@ async def progress_turn(interaction: discord.Interaction):
                 budget -= effective_skill_cost(enemy, skills[chosen])
                 if not skills[chosen].get("repeatable"):
                     candidates.remove(chosen)
+        if enemy.get("enemy_preset") == "놀아줄래":
+            kids_alive = any(CHARACTERS.get(member_uid)
+                and str(CHARACTERS[member_uid].get("enemy_preset", "")).startswith("놀아줄래 - ")
+                and not is_dead(CHARACTERS[member_uid]) for member_uid in enemies)
+            if not kids_alive or enemy.setdefault("weapon_state", {}).pop("toy_repeat_next_turn", False):
+                planned = ["영원히 같이 놀자~!"]
         exclusive_planned = next(
             (name for name in planned if name in EXCLUSIVE_CURRENT_COST_SKILLS),
             None,
