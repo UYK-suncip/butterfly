@@ -6764,6 +6764,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             lines.append(f"식검사적세-극: 남은 가중치 {unused_weight} — 피해량 +{unused_weight * 50}%")
     is_opponent = bool(target_uid and target_ch is not None and (target_uid in other_team or ch.get("weapon") == "혈겁마도-업(業)"))
     is_ally = bool(target_uid and target_uid in own_team and target_ch is not None)
+    evaded = False
     touched = {uid}
     if special.get("dog_wolf_field"):
         field_lines = []
@@ -7263,7 +7264,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             ch["mentality"] = clamp_mentality(ch["mentality"] + int(special["mental_gain"]))
             lines.append(f"정신력 +{special['mental_gain']} → {ch['mentality']}")
 
-        evaded = False
         if is_opponent and (found["coins"] or "합값으로 계산" in found["raw"]) and not special.get("toy_skip_attack"):
             taunter_uid = None if int(target_ch.setdefault("statuses", {}).get("도발", 0)) > 0 else next((x for x in other_team if x != target_uid and int(CHARACTERS[x].get("statuses", {}).get("초롱", 0)) > 0), None)
             if taunter_uid:
@@ -7490,7 +7490,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             if target_ch["hp"] <= 0 and target_uid in other_team and ch.get("weapon") == "혈겁마도-업(業)":
                 healed = apply_healing(ch, max(1, int(ch.get("max_hp", 100) * 0.20)))
                 lines.append(f"피를 마시는 검: 적 처치, 체력 +{healed}")
-            if (clash_context is not None and clash_won and not no_clash_action
+            if (not evaded and clash_context is not None and clash_won and not no_clash_action
                     and ch.get("weapon") == "인튀티오스(intuítĭos)" and weapon_effects_enabled(ch)):
                 resolve_stipamen(target_ch, lines, "스티파멘")
             touched.add(target_uid)
@@ -7726,7 +7726,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         grant_skill_keywords(special["base_name"], ch, None if evaded else target_ch, own_team, uid, special,
                              lines, touched, found["coins"], clash_won,
                              clash_context is not None and not no_clash_action and not found.get("no_clash", False))
-        if (skill_activates and ch.get("ego_state", {}).get("name") == "집행권고"
+        if (skill_activates and not evaded and ch.get("ego_state", {}).get("name") == "집행권고"
                 and special["base_name"] in ("심판선고", "재판진행", "죄형집행", "사형집행")
                 and target_uid):
             verdict_targets = ch["ego_state"].setdefault("verdict_targets", [])
