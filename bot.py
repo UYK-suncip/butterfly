@@ -6210,7 +6210,8 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
 def evasion_modifier(ch: dict) -> int:
     """회피 판정에만 적용되는 보정값."""
     statuses = ch.setdefault("statuses", {})
-    modifier = 2 * int(statuses.get("잔영", 0))
+    modifier = 2 * int(statuses.get("예지안", 0))
+    modifier += 2 * int(statuses.get("잔영", 0))
     modifier += int(statuses.get("회피값", 0))
     modifier += int(ch.setdefault("weapon_state", {}).get("turn_evasion_bonus", 0))
     if ch.get("name") == "seotive" and ch.get("weapon") == "물병":
@@ -8821,9 +8822,9 @@ def build_skill_info_embed(ch: dict, skill: dict, cost_before: int, cost_paid: i
         power_lines.append("검영: 합 위력 +1")
     if ch.get("artifact") == "혈서" and int(ch.get("hp", 0)) < int(ch.get("max_hp", 100)) * 0.5:
         power_lines.append("결심: 합 위력 +1")
-    evasion_bonus = int(ch.setdefault("weapon_state", {}).get("turn_evasion_bonus", 0))
+    evasion_bonus = evasion_modifier(ch)
     if evasion_bonus:
-        power_lines.append(f"다음 턴 회피 위력 보정: +{evasion_bonus}")
+        power_lines.append(f"회피 합산값 보정: +{evasion_bonus}")
 
     if int(skill.get("coins", 0)):
         artifact_bonus = 10 if int(skill["coins"]) == 1 else -5
