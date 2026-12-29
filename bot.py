@@ -1173,6 +1173,14 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
     """피해 적용. 화상 외 피해가 흐트러짐선을 넘으면 행동 불가를 발생시킵니다."""
     current_hp = max(0, int(ch.get("hp", 0)))
     requested = max(0, int(amount))
+    shield = max(0, int(ch.get("shield", 0)))
+    if requested > 0 and shield:
+        absorbed = min(shield, requested)
+        ch["shield"] = shield - absorbed
+        requested -= absorbed
+        ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", []).append(
+            f"보호막: 피해 {absorbed} 흡수 (잔여 {ch['shield']})"
+        )
     if requested > 0 and not ignore_naksang_bonus:
         incoming = 0
         if ch.get("enemy_preset") == "낙상(落想)":
@@ -1332,7 +1340,17 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
 def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
                             skill: dict, lines: list[str], label: str, unopposed: bool = False) -> int:
     """아티팩트 피해 보정과 호흡/확정 크리티컬을 적용합니다."""
-    if defender.get("artifact") == "당신의 이름은?" and chance_hit(5):
+    identity_stacks = max(0, int(defender.setdefault("statuses", {}).get("흐려지는 정체성", 0)))
+    if identity_stacks:
+        enhanced = defender.get("enemy_preset") == "네임리스"
+        reduction = 3 if enhanced else 2
+        evasion = 10 if enhanced else 5
+        if chance_hit(evasion):
+            lines.append(f"{label}: 흐려지는 정체성 발동 — 피해 무효 ({evasion}%)")
+            return 0
+        final_power = max(0, int(final_power) - reduction)
+        lines.append(f"{label}: 흐려지는 정체성 — 받는 피해량 -{reduction}")
+    if defender.get("artifact") == "당신의 이름은?" and not identity_stacks and chance_hit(5):
         lines.append(f"{label}: 흐려지는 정체성 발동 — 피해 무효 (5%)")
         return 0
     if attacker.get("artifact") == "제독검보(提督劒譜)" and not skill.get("_admiral_revolving_power_applied"):
@@ -7424,11 +7442,30 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             verdict_targets = ch["ego_state"].setdefault("verdict_targets", [])
             if target_uid not in verdict_targets:
                 verdict_targets.append(target_uid)
+        if (skill_activates and target_ch is not None
+                and ch.get("enemy_preset") == "네임리스"
+                and special.get("base_name") == "그날의 기억"):
+            sinking = max(0, int(target_ch.setdefault("statuses", {}).get("침잠", 0)))
+            if sinking:
+                bonus = sinking * 2
+                special["flat_power"] = int(special.get("flat_power", 0)) + bonus
+                lines.append(f"그날의 기억: 대상 침잠 {sinking} 비례 추가 위력 +{bonus}")
         if skill_activates and target_ch is not None:
             for enemy_effect in found.get("enemy_effects", []):
                 if enemy_effect.get("trigger"):
                     continue
-                if enemy_effect.get("target") == "opponent":
+                if enemy_effect.get("target") == "self":
+                    if enemy_effect.get("status"):
+                        status_name = str(enemy_effect["status"])
+                        status_amount = int(enemy_effect.get("amount", 1))
+                        add_keyword(ch, status_name, status_amount, lines=lines)
+                        lines.append(f"{found['name']}: {ch['name']} {status_name} +{status_amount}")
+                    if enemy_effect.get("shield") is not None:
+                        shield_gain = max(0, int(enemy_effect.get("shield", 0)))
+                        ch["shield"] = max(0, int(ch.get("shield", 0))) + shield_gain
+                        lines.append(f"{found['name']}: 보호막 +{shield_gain} (현재 {ch['shield']})")
+                    touched.add(uid)
+                elif enemy_effect.get("target") == "opponent":
                     if enemy_effect.get("status"):
                         status_name = str(enemy_effect["status"])
                         status_amount = int(enemy_effect.get("amount", 1))
@@ -8185,6 +8222,7 @@ async def progress_turn(interaction: discord.Interaction):
         for participant_uid in players + enemies:
             CHARACTERS[participant_uid]["statuses"] = {}
             CHARACTERS[participant_uid]["turn_defenses"] = []
+            CHARACTERS[participant_uid]["shield"] = 0
             weapon_state = CHARACTERS[participant_uid].setdefault("weapon_state", {})
             weapon_state.pop("next_turn_evasion_bonus", None)
             weapon_state.pop("turn_evasion_bonus", None)
@@ -8200,6 +8238,21 @@ async def progress_turn(interaction: discord.Interaction):
         for participant_uid in players + enemies:
             if participant_uid not in temporary_ids:
                 await refresh_sheet(participant_uid)
+        if outcome == "players" and any(
+                CHARACTERS.get(uid, {}).get("enemy_preset") == "네임리스"
+                for uid in enemies):
+            winner_uid = players[0]
+            winner = CHARACTERS.get(winner_uid)
+            if winner:
+                gear_inventory = winner.setdefault("equipment_inventory", {})
+                gear_inventory["당신의 이름은?"] = int(gear_inventory.get("당신의 이름은?", 0)) + 1
+                item_inventory = winner.setdefault("items", {})
+                item_inventory["헌 종이"] = int(item_inventory.get("헌 종이", 0)) + 1
+                winner["max_hp"] = max(1, int(winner.get("max_hp", 100))) + 1
+                winner["hp"] = min(int(winner.get("hp", 0)), winner["max_hp"])
+                progress_lines.append("네임리스 격파 보상: **당신의 이름은? ×1**, **헌 종이 ×1** (최대 체력 +1)")
+                touched.add(winner_uid)
+                save_characters()
         if outcome == "players":
             result_text = "플레이어 팀 승리!"
         elif outcome == "enemies":
