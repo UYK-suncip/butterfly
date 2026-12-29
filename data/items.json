@@ -118,6 +118,17 @@
       "desc": "사용 시 원하는 제독검술 스킬 하나를 다시 획득합니다.",
       "type": "usable",
       "special_acquisition": true
+    },
+    {
+      "name": "헌 종이",
+      "type": "special",
+      "desc": "비소모 아이템. 보유 시 최대 체력 +1.",
+      "passives": [
+        {
+          "name": "남겨진 이름",
+          "description": "최대 체력 +1."
+        }
+      ]
     }
   ]
 }
