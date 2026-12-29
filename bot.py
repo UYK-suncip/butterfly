@@ -7200,7 +7200,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             ch["mentality"] = clamp_mentality(ch["mentality"] + int(special["mental_gain"]))
             lines.append(f"정신력 +{special['mental_gain']} → {ch['mentality']}")
 
-        if is_opponent and (found["coins"] or "합값으로 계산" in found["raw"]) and not special.get("toy_skip_attack")
+        if is_opponent and (found["coins"] or "합값으로 계산" in found["raw"]) and not special.get("toy_skip_attack"):
             taunter_uid = None if int(target_ch.setdefault("statuses", {}).get("도발", 0)) > 0 else next((x for x in other_team if x != target_uid and int(CHARACTERS[x].get("statuses", {}).get("초롱", 0)) > 0), None)
             if taunter_uid:
                 target_uid, target_ch = taunter_uid, CHARACTERS[taunter_uid]
