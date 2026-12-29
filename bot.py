@@ -6820,10 +6820,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             found["_admiral_revolving_power_applied"] = True
             lines.append(f"제독검보 [회법]: 회(廻) {revolving} — 최종 위력 +{revolving // 3}")
     # 합 승패는 실제 합 판정 결과에서만 읽습니다. 일방 행동은 승패가 없습니다.
-    clash_rounds, clash_won = [], False
+    clash_rounds, clash_won, actual_clash_won = [], False, False
     if clash_context.get("kind") == "clash" and not no_clash_action:
         clash_rounds = clash_context.get("rounds", [])
         clash_won = bool(clash_context.get("won", False))
+        actual_clash_won = clash_won
         removed_by_attacker = sum(int(r.get("removed_defend", 0)) for r in clash_rounds)
         removed_by_defender = sum(int(r.get("removed_attack", 0)) for r in clash_rounds)
         removed_total = removed_by_attacker + removed_by_defender
@@ -7283,7 +7284,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 touched.add(guard_uid)
                 lines.append(f"원호방어 — {guard['name']} 피격 전 합 판정: " + ("방어 성공" if guard_won else "방어 실패"))
                 guarded = guard_won
-            if not guarded and clash_won and not no_clash_action and not found.get("no_clash", False):
+            if (not guarded and skill_activates and actual_clash_won
+                    and not no_clash_action and not found.get("no_clash", False)):
                 original_attack_total = (
                     int(clash_rounds[-1].get("attack_sum", 0)) if clash_rounds else 0
                 )
