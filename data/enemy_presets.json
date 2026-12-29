@@ -488,7 +488,7 @@
           "effects": [
             {
               "target": "self",
-              "status": "흐려지는 정체성",
+              "next_turn_status": "흐려지는 정체성",
               "amount": 1
             },
             {
