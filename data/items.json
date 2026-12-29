@@ -129,6 +129,18 @@
           "description": "최대 체력 +1."
         }
       ]
+    },
+    {
+      "name": "저주 인형",
+      "type": "special",
+      "stackable": false,
+      "desc": "비소모 아이템. 보유 시 합 위력 +2.",
+      "passives": [
+        {
+          "name": "저주의 놀이",
+          "description": "합 위력 +2."
+        }
+      ]
     }
   ]
 }
