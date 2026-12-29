@@ -7461,6 +7461,52 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     CHARACTERS[member_uid].setdefault("statuses", {}).pop("찜", None)
                     touched.add(member_uid)
             lines.append("네가 이겼어: 필드의 모든 찜 제거")
+        if (skill_activates and ch.get("enemy_preset") == "놀아줄래"
+                and special["base_name"] == "영원히 같이 놀자~!"
+                and clash_won and not no_clash_action and target_ch is not None):
+            # 첫 합 승리로 공격한 뒤, 다음 합도 이기는 동안 같은 스킬을 연속 사용합니다.
+            for repeat_index in range(100):
+                if is_dead(ch) or is_dead(target_ch):
+                    break
+                repeat_rounds, repeat_won = roll_decisive_clash(
+                    ch["mentality"], target_ch["mentality"],
+                    clash_modifier(ch, True, found),
+                    clash_modifier(target_ch, False, found),
+                )
+                repeat_total = repeat_rounds[-1]["attack_sum"] if repeat_rounds else 0
+                repeat_enemy_total = repeat_rounds[-1]["defend_sum"] if repeat_rounds else 0
+                lines.append(
+                    f"영원히 같이 놀자~! 재합 {repeat_index + 1}: "
+                    f"{repeat_total} 대 {repeat_enemy_total} — "
+                    f"{'승리' if repeat_won else '패배'}"
+                )
+                if not repeat_won:
+                    ch.setdefault("turn_defenses", []).append({
+                        "kind": "incoming_power_reduction", "amount": -5000, "turns": 2
+                    })
+                    lines.append("연속 합 패배: 공격 종료, 다음 턴 받는 위력 +5000%")
+                    break
+                repeat_rolls, _, _ = roll_skill(
+                    found, ch["mentality"], ch.setdefault("statuses", {}),
+                    artifact=ch.get("artifact"),
+                )
+                repeat_power = (sum(repeat_rolls) + int(special.get("flat_power", 0))
+                                + weapon_attack_bonus(ch, found, lines)) * 6
+                repeat_damage = calculate_attack_damage(
+                    repeat_power, ch, target_ch, found, lines, "영원히 같이 놀자~! 재사용"
+                )
+                repeat_actual = apply_damage(target_ch, repeat_damage)
+                lines.append(
+                    f"영원히 같이 놀자~! 재사용 {repeat_index + 1}: "
+                    f"{' + '.join(map(str, repeat_rolls))} → 피해 {repeat_actual}"
+                )
+                apply_received_hit_passive(target_ch, lines, "영원히 같이 놀자~! 재사용", ch)
+                touched.add(target_uid)
+            else:
+                ch.setdefault("turn_defenses", []).append({
+                    "kind": "incoming_power_reduction", "amount": -5000, "turns": 2
+                })
+                lines.append("영원히 같이 놀자~!: 연속 사용 한도 도달")
         if skill_activates and special.get("ego_all_targets"):
             all_targets = [x for x in player_team | enemy_team if x != uid and x != target_uid and not is_dead(CHARACTERS[x])]
             lines.append(f"E.G.O 침식: 피아식별 없이 추가 대상 {len(all_targets)}명 공격")
