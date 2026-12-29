@@ -7909,6 +7909,14 @@ async def progress_turn(interaction: discord.Interaction):
                     e_mod = (clash_modifier(e_char, True, e_found)
                              + int(e_char.get("clash_settings", {}).get("power_bonus", 0)) + e_wolf_bonus
                              - 2 * int(p_status.get("신체관극", 0) > 0))
+                    if (e_char.get("enemy_preset") == "놀아줄래"
+                            and e_found.get("base_name") == "난 가위를 낼게, 넌?"
+                            and int(p_status.get("찜", 0)) > 0):
+                        e_mod += 3
+                    if (p_char.get("enemy_preset") == "놀아줄래"
+                            and p_found.get("base_name") == "난 가위를 낼게, 넌?"
+                            and int(e_status.get("찜", 0)) > 0):
+                        p_mod += 3
                     p_char.setdefault("weapon_state", {}).pop("mi_reon_clash_penalty", None)
                     e_char.setdefault("weapon_state", {}).pop("mi_reon_clash_penalty", None)
                     if p_wolf_bonus:
@@ -8265,6 +8273,18 @@ async def progress_turn(interaction: discord.Interaction):
                 winner["hp"] = min(int(winner.get("hp", 0)), winner["max_hp"])
                 touched.add(winner_uid)
             progress_lines.append("네임리스 격파 보상: 모든 승리자에게 **당신의 이름은? ×1**, **헌 종이 ×1** (최대 체력 +1)")
+            save_characters()
+        if outcome == "players" and any(
+                CHARACTERS.get(uid, {}).get("enemy_preset") == "놀아줄래" for uid in enemies):
+            for winner_uid in players:
+                winner = CHARACTERS.get(winner_uid)
+                if not winner:
+                    continue
+                inventory = winner.setdefault("items", {})
+                if int(inventory.get("저주 인형", 0)) <= 0:
+                    inventory["저주 인형"] = 1
+                touched.add(winner_uid)
+            progress_lines.append("놀아줄래 격파 보상: 승리자에게 비소모 아이템 **저주 인형 ×1** (합 위력 +2)")
             save_characters()
         if outcome == "players":
             result_text = "플레이어 팀 승리!"
