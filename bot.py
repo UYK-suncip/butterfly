@@ -1172,8 +1172,7 @@ def process_field_effects(battle: dict) -> tuple[list[str], set[str]]:
     if not gained:
         lines.append(f"작열 지대: 누적 화상 발동량 {total}/30 — 피해량 증가 +{tiers}%")
         return lines, touched
-    touched = set()
-    lines = [f"작열 지대: 누적 화상 발동량 {total} → 단계 {tiers} (+{gained})"]
+    lines.append(f"작열 지대: 누적 화상 발동량 {total} → 단계 {tiers} (+{gained})")
     for uid in battle.get("players", []) + battle.get("enemies", []):
         ch = CHARACTERS.get(uid)
         if not ch or is_dead(ch):
