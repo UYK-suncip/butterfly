@@ -7477,9 +7477,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             for repeat_index in range(100):
                 if is_dead(ch) or is_dead(target_ch):
                     break
+                repeat_attack_modifier = clash_modifier(ch, True, found)
+                if int(target_ch.setdefault("statuses", {}).get("찜", 0)) > 0:
+                    repeat_attack_modifier += 3
                 repeat_rounds, repeat_won = roll_decisive_clash(
                     ch["mentality"], target_ch["mentality"],
-                    clash_modifier(ch, True, found),
+                    repeat_attack_modifier,
                     clash_modifier(target_ch, False, found),
                 )
                 repeat_total = repeat_rounds[-1]["attack_sum"] if repeat_rounds else 0
