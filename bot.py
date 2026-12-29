@@ -6143,7 +6143,6 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier += 1
         if skill.get("base_name", skill.get("name")) in ("공간참-잔", "극공간참-절연"):
             modifier += 3
-    modifier += 2 * int(statuses.get("예지안", 0))
     modifier += 2 * int(statuses.get("용의 기운", 0))
     modifier += 2 * int(ch.setdefault("items", {}).get("저주 인형", 0))
     modifier -= 3 * int(statuses.get("찜", 0))
@@ -6201,19 +6200,73 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier -= 2
     modifier -= 3 * int(statuses.get("과부하", 0))
     modifier += int(ch.setdefault("weapon_state", {}).get("test_overclock_clash_bonus", 0))
-    if int(ch.setdefault("weapon_state", {}).get("turn_evasion_bonus", 0)) > 0:
-        modifier += int(ch["weapon_state"]["turn_evasion_bonus"])
     if ch.get("artifact") == "일격시(一擊弑)" and int(skill.get("coins", 0)) == 1:
         modifier += 3
-    if not is_attacker and skill.get("name") != "회격":
-        modifier += 2 * int(statuses.get("잔영", 0)) + int(statuses.get("회피값", 0))
-        if ch.get("name") == "seotive" and ch.get("weapon") == "물병":
-            modifier += 2
-        elif ch.get("name") == "seotive" and ch.get("weapon") == "물?병":
-            modifier += 3
     modifier -= 2 * int(statuses.get("빙결", 0))
     modifier -= 2 * int(statuses.get("실명", 0))
     return modifier
+
+
+def evasion_modifier(ch: dict) -> int:
+    """회피 판정에만 적용되는 보정값."""
+    statuses = ch.setdefault("statuses", {})
+    modifier = 2 * int(statuses.get("잔영", 0))
+    modifier += int(statuses.get("회피값", 0))
+    modifier += int(ch.setdefault("weapon_state", {}).get("turn_evasion_bonus", 0))
+    if ch.get("name") == "seotive" and ch.get("weapon") == "물병":
+        modifier += 2
+    elif ch.get("name") == "seotive" and ch.get("weapon") == "물?병":
+        modifier += 3
+    return modifier
+
+
+def attempt_evasion(defender: dict, attacker_clash_total: int, incoming_skill: dict,
+                    battle: dict, lines: list[str]) -> bool:
+    """합 패배자가 별도 회피 합을 굴려, 상대의 기존 합산값보다 높으면 피격을 무효화합니다."""
+    raw = str(incoming_skill.get("raw", ""))
+    if "상대의 회피 무시" in raw:
+        return False
+
+    statuses = defender.setdefault("statuses", {})
+    charges = max(0, int(statuses.get("예지안", 0)))
+    bonus = evasion_modifier(defender)
+    if charges <= 0 and bonus <= 0:
+        return False
+
+    rolls, rate = roll_clash(int(defender.get("mentality", 0)))
+    evasion_total = sum(rolls) + bonus
+    dice_text = " + ".join(map(str, rolls)) or "주사위 없음"
+    lines.append(
+        f"{defender['name']} 회피 판정: ({dice_text}) + 보정 {bonus} "
+        f"= {evasion_total} / 기존 합 {attacker_clash_total}"
+    )
+    if evasion_total <= int(attacker_clash_total):
+        lines.append(f"회피 실패: {evasion_total} ≤ {attacker_clash_total}")
+        return False
+
+    lines.append(f"회피 성공: {evasion_total} > {attacker_clash_total} — 공격의 피해와 대상 효과 무효")
+    if charges > 0:
+        charges -= 1
+        if charges:
+            statuses["예지안"] = charges
+            lines.append(f"예지안 소모: 잔여 {charges}")
+        else:
+            statuses.pop("예지안", None)
+            if defender.get("artifact") == "예지안":
+                defender["artifact"] = None
+                inventory = defender.setdefault("equipment_inventory", {})
+                owned = max(0, int(inventory.get("예지안", 0)))
+                if owned:
+                    if owned <= 1:
+                        inventory.pop("예지안", None)
+                    else:
+                        inventory["예지안"] = owned - 1
+            add_keyword(defender, "예지안 과열", 1, lines=lines)
+            if add_temporary_skill(defender, "처분", battle):
+                lines.append("예지안 소진: 장비 제거, 예지안 과열 +1, 처분 습득")
+            else:
+                lines.append("예지안 소진: 장비 제거, 예지안 과열 +1")
+    return True
 
 
 def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_team: set[str],
@@ -7218,6 +7271,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 lines.append(f"초롱 발동: 공격 대상이 {target_ch['name']}으로 변경")
             guard_uid = next((x for x in other_team if x != target_uid and int(CHARACTERS[x].get("statuses", {}).get("원호방어", 0)) > 0), None)
             guarded = False
+            evaded = False
             if guard_uid and clash_won:
                 guard = CHARACTERS[guard_uid]
                 guard_rounds, guard_won = roll_decisive_clash(
@@ -7227,8 +7281,14 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 touched.add(guard_uid)
                 lines.append(f"원호방어 — {guard['name']} 피격 전 합 판정: " + ("방어 성공" if guard_won else "방어 실패"))
                 guarded = guard_won
-            if guarded or not skill_activates:
-                lines.append(f"{target_ch['name']} 피격 없음")
+            if not guarded and clash_won and not no_clash_action and not found.get("no_clash", False):
+                original_attack_total = (
+                    int(clash_rounds[-1].get("attack_sum", 0)) if clash_rounds else 0
+                )
+                evaded = attempt_evasion(target_ch, original_attack_total, found, battle, lines)
+            if guarded or evaded or not skill_activates:
+                reason = "원호방어" if guarded else ("회피" if evaded else "합 판정")
+                lines.append(f"{target_ch['name']} 피격 없음 ({reason})")
             else:
                 if special["base_name"] == "이대도강(李代桃僵)":
                     max_hp = max(1, int(ch.get("max_hp", 100)))
@@ -7417,11 +7477,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     apply_mirror_passive(ch, target_ch, lines, "공격자")
                     apply_mirror_passive(target_ch, ch, lines, "피격자")
             bleed_multiplier = 2 if target_ch.get("weapon") == "매화첨" else 1
-            bleed = 0 if guarded or not skill_activates else int(target_ch.setdefault("statuses", {}).get("출혈", 0)) * int(found["coins"]) * bleed_multiplier
+            bleed = 0 if guarded or evaded or not skill_activates else int(target_ch.setdefault("statuses", {}).get("출혈", 0)) * int(found["coins"]) * bleed_multiplier
             if bleed:
                 actual = apply_damage(target_ch, bleed)
                 lines.append(f"출혈 발동: {actual}")
-            ruin = 0 if guarded or not skill_activates else int(target_ch.setdefault("statuses", {}).get("괴괴(怪壞)", 0))
+            ruin = 0 if guarded or evaded or not skill_activates else int(target_ch.setdefault("statuses", {}).get("괴괴(怪壞)", 0))
             if ruin:
                 extra = (int(found["coins"]) // 2) * ruin
                 actual = apply_damage(target_ch, extra)
@@ -7433,7 +7493,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     and ch.get("weapon") == "인튀티오스(intuítĭos)" and weapon_effects_enabled(ch)):
                 resolve_stipamen(target_ch, lines, "스티파멘")
             touched.add(target_uid)
-        if (skill_activates and is_opponent and found.get("coins")
+        if (skill_activates and not evaded and is_opponent and found.get("coins")
                 and ch.get("armor") == "생체 적응형 자가 호흡 산소 포집 반 자율 동적형 갈고리 의수 - 트루디스(trŭdis)"
                 and found.get("name") != "갈고리 사출 - 적대 개체내 에너지 흡수/전환(자율)"
                 and target_ch is not None and not is_dead(target_ch) and chance_hit(30)):
@@ -7459,7 +7519,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             else:
                 lines.append(f"갈고리 사출: 둔화 미부여 ({10 * hook_coins}%)")
 
-        if (skill_activates and ch.get("enemy_preset") == "놀아줄래"
+        if (skill_activates and not evaded and ch.get("enemy_preset") == "놀아줄래"
                 and special["base_name"] == "난 가위를 낼게, 넌?"
                 and clash_won and not no_clash_action and target_ch is not None):
             add_keyword(target_ch, "신속", 1, lines=lines)
@@ -7470,7 +7530,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     CHARACTERS[member_uid].setdefault("statuses", {}).pop("찜", None)
                     touched.add(member_uid)
             lines.append("네가 이겼어: 필드의 모든 찜 제거")
-        if (skill_activates and ch.get("enemy_preset") == "놀아줄래"
+        if (skill_activates and not evaded and ch.get("enemy_preset") == "놀아줄래"
                 and special["base_name"] == "영원히 같이 놀자~!"
                 and clash_won and not no_clash_action and target_ch is not None):
             # 첫 합 승리로 공격한 뒤, 다음 합도 이기는 동안 같은 스킬을 연속 사용합니다.
@@ -7543,7 +7603,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 touched.add(extra_uid)
             lines.append("가중치: " + ", ".join(weight_results))
 
-        if (weapon == "유운잔영검" and skill_activates and is_opponent and found.get("coins")
+        if (weapon == "유운잔영검" and skill_activates and not evaded and is_opponent and found.get("coins")
                 and target_ch is not None and not is_dead(target_ch)):
             support_skill = {
                 "name": "어검 지원 공격", "base_name": "어검 지원 공격",
@@ -7557,6 +7617,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
 
         for kind, amount in found.get("defense", {}).items():
             if amount:
+                if evaded and kind == "outgoing_power_reduction" and is_opponent:
+                    continue
                 if kind == "outgoing_power_reduction" and is_opponent:
                     applied_to, applied_uid = target_ch, target_uid
                 elif is_ally:
@@ -7575,6 +7637,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 touched.add(uid)
 
         for eff in found["effects"]:
+            if evaded and eff.get("target") != "본인":
+                continue
             kw, pct = eff["keyword"], eff["chance"]
             if not chance_hit(pct):
                 lines.append(f"{kw} 부여 실패 ({pct:g}%)")
@@ -7658,7 +7722,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             lines.append(f"진전살적세-殺 재사용: {' + '.join(map(str, rolls))} / 위력 {power}")
             apply_unopposed_hit(ch, target_ch, found, power, lines, "진전살적세-殺 재사용")
             touched.add(target_uid)
-        grant_skill_keywords(special["base_name"], ch, target_ch, own_team, uid, special,
+        grant_skill_keywords(special["base_name"], ch, None if evaded else target_ch, own_team, uid, special,
                              lines, touched, found["coins"], clash_won,
                              clash_context is not None and not no_clash_action and not found.get("no_clash", False))
         if (skill_activates and ch.get("ego_state", {}).get("name") == "집행권고"
@@ -7669,6 +7733,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 verdict_targets.append(target_uid)
         if skill_activates and target_ch is not None:
             for enemy_effect in found.get("enemy_effects", []):
+                if evaded and enemy_effect.get("target") == "opponent":
+                    continue
                 if enemy_effect.get("trigger"):
                     continue
                 if enemy_effect.get("target") == "self":
