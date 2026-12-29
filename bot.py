@@ -4925,6 +4925,11 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
     for uid in players + enemies:
         ch = CHARACTERS[uid]
         start_effects[uid] = []
+        if str(ch.get("enemy_preset", "")).startswith("놀아줄래 - "):
+            if int(ch.setdefault("statuses", {}).get("술래", 0)) > 0:
+                start_effects[uid].append("놀이: 술래 2")
+            elif int(ch.setdefault("statuses", {}).get("깍두기", 0)) > 0:
+                start_effects[uid].append("놀이: 깍두기")
         if ch.get("armor") == "쿠로후쿠":
             for card in HAND_CARD_KEYWORDS:
                 add_keyword(ch, card, lines=start_effects[uid])
