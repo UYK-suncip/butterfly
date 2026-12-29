@@ -7676,7 +7676,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 ch[effect["stat"]] = clamp_mentality(ch[effect["stat"]] + effect["amount"]) if effect["stat"] == "mentality" else ch[effect["stat"]] + effect["amount"]
                 lines.append(f"{effect['label']} {effect['amount']:+d} → {ch[effect['stat']]}")
 
-        if skill_activates and special["base_name"] == "식검사적세":
+        if skill_activates and not evaded and special["base_name"] == "식검사적세":
             killed_any = any(is_dead(CHARACTERS[enemy_uid]) for enemy_uid in living_enemy_uids_before)
             if not killed_any:
                 living_targets = [enemy_uid for enemy_uid in other_team if not is_dead(CHARACTERS[enemy_uid])]
@@ -7705,7 +7705,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         lines.append(f"식검사적세 후속 장검고용세: {follow_target['name']} (주사위 {' + '.join(map(str, follow_rolls))}, 위력 {follow_power})")
                         apply_unopposed_hit(ch, follow_target, follow_skill, follow_power, lines, "장검고용세")
                         touched.add(follow_uid)
-        if (skill_activates
+        if (skill_activates and not evaded
                 and (ch.get("enemy_preset") == "낙상(落想)"
                      or (ch.get("weapon") == "제독살검(提督殺劍)" and weapon_effects_enabled(ch)))
                 and target_ch is not None and is_opponent
@@ -7717,7 +7717,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 lines.append(f"칼춤 재사용 {reuse_index + 1}/3: {' + '.join(map(str, rolls))} / 위력 {power}")
                 apply_unopposed_hit(ch, target_ch, found, power, lines, "칼춤 재사용")
             touched.add(target_uid)
-        if (skill_activates and ch.get("enemy_preset") == "낙상(落想)" and target_ch is not None
+        if (skill_activates and not evaded and ch.get("enemy_preset") == "낙상(落想)" and target_ch is not None
                 and is_opponent and (no_clash_action or clash_won)
                 and special["base_name"].endswith("진전살적세-殺")
                 and ch.setdefault("statuses", {}).get("기법") == "세법(勢法)"):
