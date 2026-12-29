@@ -6497,8 +6497,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         sinking = max(0, int(target_ch.setdefault("statuses", {}).get("침잠", 0)))
         if sinking:
             bonus = sinking * 2
-            special["flat_power"] = int(special.get("flat_power", 0)) + bonus
-            lines.append(f"그날의 기억: 대상 침잠 {sinking} 비례 추가 위력 +{bonus}")
+            found["damage_flat_bonus"] = int(found.get("damage_flat_bonus", 0)) + bonus
+            lines.append(f"그날의 기억: 대상 침잠 {sinking} 비례 추가 피해 +{bonus}")
     if special["base_name"] == "깃털 방패" and target_ch is not None:
         special["feather_target_had_burn"] = int(target_ch.setdefault("statuses", {}).get("화상", 0)) > 0
     if (special["base_name"] == "삼연" and target_ch is not None
