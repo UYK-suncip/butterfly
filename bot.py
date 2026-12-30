@@ -1439,8 +1439,6 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     fruit = max(0, int(defender.setdefault("statuses", {}).get("첫 죄의 과실", 0)))
     if fruit:
         damage = int(damage * (1 + 0.10 * fruit))
-    if attacker.get("enemy_preset") == "지혜의 뱀" and "마법" in skill.get("props", []):
-        damage = int(damage * 1.5)
     if defender.get("enemy_preset") == "지혜의 뱀" and "마법" in skill.get("props", []):
         damage = int(damage * 0.5)
     defender_statuses = defender.setdefault("statuses", {})
@@ -8103,27 +8101,34 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                                 lines.append(f"샛별: {enemy['name']} 화상 {burn} → 유황불 {burn}")
                     elif snake_skill == "죽음이 다가오겠지":
                         add_keyword(target_ch, "죽음의 먹잇감", 1, cap=1)
+                        target_ch.setdefault("weapon_state", {})["죽음의 먹잇감_대기"] = 1
                         pull = max(0, int(actual) * 100 // max(1, int(target_ch.get("max_hp", 100))))
+                        if "흐트선 당김" not in target_ch.setdefault("statuses", {}):
+                            pull = max(1, pull)
                         if pull:
                             add_keyword(target_ch, "흐트선 당김", pull)
                         lines.append(f"죽음이 다가오겠지: 다음 턴 죽음의 먹잇감, 흐트선 {pull}% 당김")
                     elif snake_skill == "이 꼴 좀 보라지":
-                        sin = max(0, int(target_ch.setdefault("statuses", {}).get("죄", 0)))
-                        lost = apply_mental_damage(target_ch, sin // 2, lines, "이 꼴 좀 보라지")
                         before_mental = int(ch.get("mentality", 0))
                         ch["mentality"] = clamp_mentality(before_mental + 10)
+                        lost = 0
+                        if clash_won:
+                            sin = max(0, int(target_ch.setdefault("statuses", {}).get("죄", 0)))
+                            lost = apply_mental_damage(target_ch, sin // 2, lines, "이 꼴 좀 보라지")
                         lines.append(f"이 꼴 좀 보라지: 대상 정신력 -{lost}, 자신 정신력 +{ch['mentality'] - before_mental}")
-                    elif snake_skill == "죄는 나눌수록 편해지지":
+                    elif snake_skill == "죄는 나눌수록 편해지지" and clash_won:
                         add_keyword(target_ch, "이기심", 1, cap=1)
-                        target_ch.setdefault("weapon_state", {})["이기심_남은턴"] = 2
+                        target_state = target_ch.setdefault("weapon_state", {})
+                        target_state["이기심_남은턴"] = 2
+                        target_state["이기심_적용턴"] = int(battle.get("round", 1))
                         sin = max(0, int(target_ch.setdefault("statuses", {}).get("죄", 0)))
                         transfer = int(sin * 0.2)
-                        allies = [x for x in own_team if x != target_uid and x in CHARACTERS and not is_dead(CHARACTERS[x])]
+                        allies = [x for x in other_team if x != target_uid and x in CHARACTERS and not is_dead(CHARACTERS[x])]
                         if transfer and allies:
                             recipient = CHARACTERS[random.choice(allies)]
                             add_keyword(recipient, "죄", int(transfer * 1.5))
                             target_ch["statuses"]["죄"] = max(0, sin - transfer)
-                            lines.append(f"죄는 나눌수록 편해지지: 죄 {transfer}를 {recipient['name']}에게 1.5배 전가")
+                            lines.append(f"죄는 나눌수록 편해지지: 죄 {transfer}를 아군 {recipient['name']}에게 1.5배 전가")
                     elif snake_skill == "모두 지옥으로 오라" and clash_won:
                         total_fruit = 0
                         for member_uid in other_team:
@@ -8713,7 +8718,7 @@ async def progress_turn(interaction: discord.Interaction):
             for skill_name, count in turn_actions:
                 planned.extend([skill_name] * int(count))
             if enemy.get("enemy_preset") == "지혜의 뱀":
-                total_fruit = sum(max(0, int(CHARACTERS[x].setdefault("statuses", {}).get("첫 죄의 과실", 0))) for x in players if x in CHARACTERS and not is_dead(CHARACTERS[x]))
+                total_fruit = sum(max(0, int(CHARACTERS[x].setdefault("statuses", {}).get("첫 죄의 과실", 0))) for x in players + enemies if x in CHARACTERS and not is_dead(CHARACTERS[x]))
                 selected = preset.get("alternate_pattern", []) if total_fruit >= 6 else pattern
                 if selected:
                     actions = selected[(int(battle.get("round", 1)) - 1) % len(selected)]
@@ -9979,7 +9984,7 @@ async def view_enemy_status(interaction: discord.Interaction, target: str):
                     actions = phase_pattern[(phase_round - 1) % len(phase_pattern)]
                     current_turn_skills = [str(name) for name, count in actions for _ in range(int(count))]
             elif enemy.get("enemy_preset") == "지혜의 뱀":
-                total_fruit = sum(max(0, int(CHARACTERS[x].setdefault("statuses", {}).get("첫 죄의 과실", 0))) for x in battle.get("players", []) if x in CHARACTERS and not is_dead(CHARACTERS[x]))
+                total_fruit = sum(max(0, int(CHARACTERS[x].setdefault("statuses", {}).get("첫 죄의 과실", 0))) for x in battle.get("players", []) + battle.get("enemies", []) if x in CHARACTERS and not is_dead(CHARACTERS[x]))
                 selected = preset.get("alternate_pattern", []) if total_fruit >= 6 else pattern
                 if selected:
                     actions = selected[(int(battle.get("round", 1)) - 1) % len(selected)]
