@@ -7103,6 +7103,16 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     other_team = enemy_team if uid in player_team else player_team
     living_enemy_uids_before = [enemy_uid for enemy_uid in other_team if not is_dead(CHARACTERS[enemy_uid])]
     found, special = prepare_effective_skill(base, ch, uid, own_team)
+    if int(ch.setdefault("statuses", {}).get("유혹", 0)) > 0:
+        special["flat_power"] = int(special.get("flat_power", 0)) + 3
+        if chance_hit(66):
+            fruit_line = "선과 악을 알게하는 열매: 1코인/코인값+1 [성질:타격/베기] [자신에게 첫 죄의 과실 1 부여] [합 불가능] [0]"
+            found = parse_skill(fruit_line)
+            found["base_name"] = "선과 악을 알게하는 열매"
+            special["base_name"] = "선과 악을 알게하는 열매"
+            lines.append("유혹: 66% 발동 — 사용 스킬이 선과 악을 알게하는 열매로 변경")
+    if ch.get("enemy_preset") == "지혜의 뱀" and "마법" in found.get("props", []):
+        special["flat_power"] = int(special.get("flat_power", 0)) + 6
     if ch.get("enemy_preset") == "놀아줄래":
         dead_children = sum(1 for member_uid in battle.get("enemies", [])
             if member_uid in CHARACTERS
