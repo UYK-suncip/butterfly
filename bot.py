@@ -9148,11 +9148,17 @@ async def progress_turn(interaction: discord.Interaction):
                     prepare_naksang_clash(p_char, p_found, progress_lines)
                     prepare_naksang_clash(e_char, e_found, progress_lines)
                     if e_char.get("enemy_preset") == "지혜의 뱀" and e_found.get("base_name") == "모두 지옥으로 오라":
+                        target_was_alive = not is_dead(p_char)
                         trigger_burn_once(e_char, p_char, progress_lines, "모두 지옥으로 오라 — 합 시작")
                         trigger_special_burn_once(e_char, p_char, progress_lines, "모두 지옥으로 오라 — 합 시작")
+                        if target_was_alive and is_dead(p_char):
+                            clash_holder["_snake_hell_kill_uid"] = p_uid
                     if p_char.get("enemy_preset") == "지혜의 뱀" and p_found.get("base_name") == "모두 지옥으로 오라":
+                        target_was_alive = not is_dead(e_char)
                         trigger_burn_once(p_char, e_char, progress_lines, "모두 지옥으로 오라 — 합 시작")
                         trigger_special_burn_once(p_char, e_char, progress_lines, "모두 지옥으로 오라 — 합 시작")
+                        if target_was_alive and is_dead(e_char):
+                            clash_holder["_snake_hell_kill_uid"] = e_uid
                     if e_char.get("enemy_preset") == "벽새" and int(p_status.get("찢어진 날개", 0)) > 0 and e_found.get("base_name") in ("새의 발버둥", "모조된 날개"):
                         e_found["_target_torn_wing"] = int(p_status.get("찢어진 날개", 0))
                     if p_char.get("enemy_preset") == "벽새" and int(e_status.get("찢어진 날개", 0)) > 0 and p_found.get("base_name") in ("새의 발버둥", "모조된 날개"):
@@ -9351,6 +9357,25 @@ async def progress_turn(interaction: discord.Interaction):
                 output.append(followup)
                 touched.update(followup_changed)
                 await add_progress(f"**{followup.title}**\n{followup.description}")
+            if (CHARACTERS[uid].get("enemy_preset") == "지혜의 뱀"
+                    and str(action.get("skill", "")).endswith("모두 지옥으로 오라")
+                    and clash_holder and clash_holder.get("_snake_hell_kill_uid") == target_uid):
+                reuse_candidates = [
+                    member_uid for member_uid in (enemies if uid in players else players)
+                    if member_uid in CHARACTERS and not is_dead(CHARACTERS[member_uid])
+                ]
+                charmed_reuse = [member_uid for member_uid in reuse_candidates
+                                 if int(CHARACTERS[member_uid].setdefault("statuses", {}).get("유혹", 0)) > 0]
+                if charmed_reuse:
+                    reuse_candidates = charmed_reuse
+                if reuse_candidates:
+                    reuse_target = random.choice(reuse_candidates)
+                    reuse_action = {"skill": action["skill"], "target_uid": reuse_target, "_snake_reuse": True}
+                    actions.insert(action_index + 1, (uid, reuse_action, {
+                        "kind": "unopposed", "rounds": [], "won": False,
+                        "no_clash": True, "opponent_uid": reuse_target,
+                    }))
+                    await add_progress(f"모두 지옥으로 오라: 합 시작 화상으로 적 처치 — 스킬 재사용, 대상 {CHARACTERS[reuse_target]['name']}")
             if battle_outcome(battle) is not None:
                 battle_ended = True
                 break
