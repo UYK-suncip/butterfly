@@ -1499,6 +1499,14 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         final_power += awakened_stacks * 3
         lines.append(f"{label}: 강제 각성 {awakened_stacks} — 주는 위력 +{awakened_stacks * 3}")
     damage = calculate_damage(final_power, attacker, defender, skill)
+    bird_skill = str(skill.get("base_name", skill.get("name", "")))
+    if attacker.get("enemy_preset") == "벽새" and bird_skill in ("새의 발버둥", "모조된 날개"):
+        sinking = max(0, int(defender.setdefault("statuses", {}).get("침잠", 0)))
+        multiplier = 1.5 if bird_skill == "새의 발버둥" else 5
+        bonus = int(sinking * multiplier)
+        damage += bonus
+        if bonus:
+            lines.append(f"벽새 [{bird_skill}]: 침잠 {sinking} 비례 추가 피해 +{bonus}")
     damage += int(skill.get("damage_flat_bonus", 0))
     if attacker.get("enemy_preset") == "낙상(落想)":
         before_trial = damage
@@ -5718,6 +5726,12 @@ def trigger_sinking_on_hit(target: dict, lines: list[str], label: str) -> None:
     stacks = max(0, int(statuses.get("침잠", 0)))
     if stacks <= 0:
         return
+    torn_wing = max(0, int(statuses.get("찢어진 날개", 0)))
+    if torn_wing:
+        extra = int(stacks * 1.5) * torn_wing
+        actual_extra = apply_damage(target, extra, can_stagger=False)
+        if actual_extra:
+            lines.append(f"찢어진 날개: 침잠 {stacks} 비례 추가 피해 {actual_extra}")
     mental_damage = stacks // 2
     if mental_damage > 0 and not (int(statuses.get("자의식", 0)) > 0 and ego_is_active(target)):
         actual = apply_mental_damage(target, mental_damage, lines, f"{label}: 침잠 {stacks}")
@@ -7870,6 +7884,15 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     target_ch["statuses"]["늑대"] = 1
                     lines.append(f"개와 늑대의 시간: {target_ch['name']} — 늑대에게 처치되어 늑대로 변경")
                 apply_received_hit_passive(target_ch, lines, "공격", ch)
+                if (target_ch.get("enemy_preset") == "벽새"
+                        and not (clash_context is not None and clash_context.get("kind") == "clash" and not clash_won)):
+                    bird_state = target_ch.setdefault("weapon_state", {})
+                    current_round = int(battle.get("round", 1))
+                    if int(bird_state.get("벽새_거울_발동턴", 0)) != current_round:
+                        gained = add_keyword(ch, "찢어진 날개", 1, cap=1)
+                        bird_state["벽새_거울_발동턴"] = current_round
+                        if gained:
+                            lines.append(f"꾸며진 거울: {ch['name']}에게 찢어진 날개 부여")
                 if int(target_ch.setdefault("statuses", {}).pop("변덕스러운자비", 0)) > 0:
                     lines.append("변덕스러운자비: 공격을 받아 효과 제거")
                 apply_fate_sword_target_effects(ch, target_ch, found, lines, "공격")
