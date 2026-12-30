@@ -1179,6 +1179,8 @@ def process_field_effects(battle: dict) -> tuple[list[str], set[str]]:
             continue
         if ch.get("enemy_preset") == "놀아줄래":
             ch["mentality"] = 25
+        if ch.get("enemy_preset") == "응룡":
+            ch["mentality"] = 15
             continue
         before = int(ch.get("mentality", 0))
         ch["mentality"] = clamp_mentality(before + gained)
@@ -1279,6 +1281,17 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
     if (can_stagger and ch.get("enemy_preset") != "놀아줄래"
             and damage > 0 and ch["hp"] <= flow_line_threshold(ch)):
         mark_flow_line_stagger(ch)
+    if current_hp > 0 and ch["hp"] <= 0 and ch.get("enemy_preset") == "응룡":
+        state = ch.setdefault("weapon_state", {})
+        if int(state.get("응룡_phase", 1)) == 1:
+            state["응룡_phase"] = 2
+            ch["max_hp"] = 1600
+            ch["hp"] = 1600
+            ch["statuses"] = {}
+            ch["mentality"] = 15
+            state["응룡_maehwacheom"] = 0
+            state.pop("응룡_pending_maehwacheom", None)
+            state["응룡_phase_transition"] = True
     if current_hp > 0 and ch["hp"] <= 0:
         death_lines = trigger_ring_on_ally_death(ch)
         _, _, own_team, other_team = fate_team(ch)
@@ -1376,6 +1389,9 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     reduction += 2 * int(defender.setdefault("statuses", {}).get("레바테인 절연", 0))
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
     damage = max(0, int(final_power) - reduction - outgoing)
+    if defender.get("enemy_preset") == "응룡":
+        scale = max(0, min(20, int(defender.setdefault("statuses", {}).get("뒤덮은비늘", 20))))
+        damage = int(damage * (2.0 - scale * 0.05))
     defender_statuses = defender.setdefault("statuses", {})
     if int(defender_statuses.get("깍두기", 0)) > 0:
         return 0
@@ -4884,6 +4900,12 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
         ch.setdefault("weapon_state", {}).pop("레바테인 누적 화상", None)
         for tibia_key in ("티비아 잃은 체력 누적", "티비아 폐장 발동"):
             ch.setdefault("weapon_state", {}).pop(tibia_key, None)
+        if ch.get("enemy_preset") == "응룡":
+            ch.setdefault("weapon_state", {})["응룡_phase"] = 1
+            ch.setdefault("weapon_state", {})["응룡_maehwacheom"] = 0
+            ch.setdefault("statuses", {})["뒤덮은비늘"] = 20
+            ch["mentality"] = 15
+            start_effects.setdefault(uid, []).append("뒤덮은비늘 20, 정신력 15 고정")
         if ch.get("armor") == "하얀 베일":
             gained = add_keyword(ch, "시간 결손", 1)
             start_effects.setdefault(uid, []).append(f"하얀 베일: 전투 시작 시 시간 결손 +{gained}")
@@ -8010,6 +8032,12 @@ async def progress_turn(interaction: discord.Interaction):
                     and (int(enemy.setdefault("statuses", {}).get("잔", 0)) > 0
                          or int(enemy.setdefault("statuses", {}).get("극", 0)) > 0)):
                 planned.append("소지 아비 마리 - 공간참")
+            if enemy.get("enemy_preset") == "응룡":
+                phase = int(enemy.setdefault("weapon_state", {}).get("응룡_phase", 1))
+                phase_pattern = preset.get("phase2_pattern", []) if phase >= 2 else pattern
+                if phase_pattern:
+                    turn_actions = phase_pattern[(int(battle.get("round", 1)) - 1) % len(phase_pattern)]
+                    planned = [skill_name for skill_name, count in turn_actions for _ in range(int(count))]
         else:
             budget = max(0, int(enemy.get("cost", 0)))
             candidates = [
