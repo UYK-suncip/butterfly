@@ -7144,8 +7144,10 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
             target_ch.setdefault("weapon_state", {}).setdefault("turn_start_timers", []).append({"status": "대상", "amount": 3, "remaining": 1, "label": "파열탄"})
             lines.append("파열탄: 합 승리 — 다음 턴 대상 3 예약")
         if name.endswith("망설임 없는 일격"):
-            self_kw("호흡", 2)
-            self_kw("힘", 1)
+            hit_count = max(1, int(special.get("wolf_hunt_area_hit_count", 1)))
+            ch.setdefault("weapon_state", {}).setdefault("turn_start_timers", []).append({"status": "호흡", "amount": 2 * hit_count, "remaining": 1, "label": "망설임 없는 일격"})
+            ch.setdefault("weapon_state", {}).setdefault("turn_start_timers", []).append({"status": "힘", "amount": hit_count, "remaining": 1, "label": "망설임 없는 일격"})
+            lines.append(f"망설임 없는 일격: 적중 대상 {hit_count}명 — 다음 턴 호흡 +{2 * hit_count}, 힘 +{hit_count}")
     if ch.get("enemy_preset") == "커다랗고 나쁠 늑대" and target_ch is not None:
         if target_ch.get("enemy_preset") == "붉은 두건의 용병":
             anger_gain = 2 if name.endswith("포효") else 1
@@ -7558,17 +7560,31 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         area_attack_weight = 3
     elif ch.get("enemy_preset") == "그리운 얼굴의 죽음" and special["base_name"] == "한 그리움이 다른 그리움에게":
         area_attack_weight = sum(1 for x in other_team if not is_dead(CHARACTERS[x]) and int(CHARACTERS[x].setdefault("statuses", {}).get("그리움", 0)) >= 4)
+    elif ch.get("enemy_preset") == "붉은 두건의 용병" and special["base_name"] in ("광분", "망설임 없는 일격"):
+        area_attack_weight = 5
+    elif ch.get("enemy_preset") == "커다랗고 나쁠 늑대" and special["base_name"] == "포효":
+        area_attack_weight = 5
     elif "광역 난사" in found.get("notes", []) or special.get("spray_area"):
         area_attack_weight = 2
     area_attack_target_uids = []
     if area_attack_weight > 0 and int(found.get("coins", 0)) > 0:
         area_candidates = [x for x in other_team if not is_dead(CHARACTERS[x])]
+        if (ch.get("enemy_preset") == "붉은 두건의 용병"
+                and int(ch.setdefault("statuses", {}).get("갈 곳 잃은 분노", 0)) > 0):
+            area_candidates = [x for x in (player_team | enemy_team) if x != uid and not is_dead(CHARACTERS[x])]
         if ch.get("enemy_preset") == "그리운 얼굴의 죽음" and special["base_name"] == "한 그리움이 다른 그리움에게":
             area_candidates = [x for x in area_candidates if int(CHARACTERS[x].setdefault("statuses", {}).get("그리움", 0)) >= 4]
         if area_candidates:
             target_count = random.randint(1, min(area_attack_weight, len(area_candidates)))
             area_attack_target_uids = random.sample(area_candidates, target_count)
             target_uid = area_attack_target_uids[0]
+    if ch.get("enemy_preset") == "붉은 두건의 용병" and special["base_name"] == "광분":
+        remaining_weight = max(0, 5 - len(area_attack_target_uids))
+        if remaining_weight:
+            found["damage_flat_bonus"] = int(found.get("damage_flat_bonus", 0)) + remaining_weight * 2
+            lines.append(f"광분: 남은 가중치 {remaining_weight} — 추가 피해 +{remaining_weight * 2}")
+    if ch.get("enemy_preset") == "붉은 두건의 용병" and special["base_name"] == "망설임 없는 일격":
+        special["wolf_hunt_area_hit_count"] = len(area_attack_target_uids)
     target_ch = CHARACTERS.get(target_uid) if target_uid else None
     if (ch.get("enemy_preset") == "네임리스"
             and special.get("base_name") == "그날의 기억" and target_ch is not None):
