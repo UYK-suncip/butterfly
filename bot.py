@@ -4995,7 +4995,7 @@ class BattleEnemySelect(discord.ui.Select):
             max_values=max(1, min(25, len(options))),
             options=options,
             disabled=not owner_view.enemy_entries,
-            row=1,
+            row=2,
         )
 
     async def callback(self, interaction: discord.Interaction):
@@ -5081,13 +5081,13 @@ class BattleSetupView(discord.ui.View):
         previous = discord.ui.Button(
             label="◀ 이전 적 목록",
             style=discord.ButtonStyle.secondary,
-            row=2,
+            row=3,
             disabled=self.enemy_page <= 0,
         )
         following = discord.ui.Button(
             label="다음 적 목록 ▶",
             style=discord.ButtonStyle.secondary,
-            row=2,
+            row=3,
             disabled=self.enemy_page >= self.enemy_page_count - 1,
         )
         previous.callback = self.previous_page
