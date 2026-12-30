@@ -2525,6 +2525,59 @@ def battle_team_for(ch: dict) -> list[str]:
     return []
 
 
+async def close_battle_thread(battle: dict, reason: str = "전투가 종료되었습니다.") -> None:
+    """전투 로그 스레드를 잠그고 보관합니다."""
+    thread_id = battle.get("thread_id")
+    if not thread_id:
+        return
+    thread = bot.get_channel(int(thread_id))
+    if thread is None:
+        try:
+            thread = await bot.fetch_channel(int(thread_id))
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            return
+    if isinstance(thread, discord.Thread):
+        try:
+            if not thread.archived:
+                await thread.send(reason)
+            await thread.edit(locked=True, archived=True, reason="전투 종료")
+        except (discord.Forbidden, discord.HTTPException):
+            pass
+
+
+async def force_end_battle(interaction: discord.Interaction, key: str, battle: dict) -> None:
+    """관리자 강제 종료. 승패 판정과 보상 없이 전투 상태만 정리합니다."""
+    players = list(battle.get("players", []))
+    enemies = list(battle.get("enemies", []))
+    temporary_ids = set(battle.get("temporary_participants", []))
+    for uid in players + enemies:
+        ch = CHARACTERS.get(uid)
+        if ch is None:
+            continue
+        ch["statuses"] = {}
+        ch["turn_defenses"] = []
+        ch["shield"] = 0
+        state = ch.setdefault("weapon_state", {})
+        for state_key in (
+            "next_turn_evasion_bonus", "turn_evasion_bonus",
+            "staggered_this_turn", "staggered_next_turn",
+            "flow_line_broken", "flow_line_notice",
+        ):
+            state.pop(state_key, None)
+    ACTIVE_BATTLES.pop(key, None)
+    for uid in temporary_ids:
+        CHARACTERS.pop(uid, None)
+    save_characters()
+    for uid in players + enemies:
+        if uid not in temporary_ids and uid in CHARACTERS:
+            await refresh_sheet(uid)
+    await interaction.response.send_message(
+        "관리자에 의해 전투가 강제 종료되었습니다. 승패 판정 및 전투 보상은 적용되지 않았습니다.",
+        ephemeral=False,
+    )
+    await close_battle_thread(battle, "🛑 관리자가 전투를 강제 종료했습니다. 이 스레드는 잠금 및 보관됩니다.")
+
+
 def special_vibration_keywords(statuses: dict) -> list[str]:
     return [
         keyword for keyword, value in statuses.items()
@@ -4958,6 +5011,23 @@ async def start_battle_from_selection(interaction: discord.Interaction, player_i
         ",".join(enemy_tokens),
         use_followup=True,
     )
+
+
+@bot.tree.command(name="전투강제종료", description="현재 전투를 보상 없이 강제로 종료합니다. (관리자용)")
+@app_commands.default_permissions(administrator=True)
+async def force_end_battle_command(interaction: discord.Interaction):
+    if not is_server_admin(interaction):
+        await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
+        return
+    if not isinstance(interaction.channel, discord.Thread):
+        await reply_error(interaction, "강제 종료할 전투 스레드 안에서 명령어를 사용하세요.")
+        return
+    key = str(interaction.channel.id)
+    battle = ACTIVE_BATTLES.get(key)
+    if not battle:
+        await reply_error(interaction, "이 스레드에는 진행 중인 전투가 없습니다.")
+        return
+    await force_end_battle(interaction, key, battle)
 
 
 @bot.tree.command(name="전투시작", description="플레이어와 적을 다중 선택해 전투를 시작합니다.")
@@ -9146,6 +9216,7 @@ async def progress_turn(interaction: discord.Interaction):
                 "보유 기술이 최대 4개이므로 대체할 기술을 선택하거나 습득하지 않을 수 있습니다.",
                 view=view,
             )
+        await close_battle_thread(battle, "🏁 전투가 종료되어 이 스레드는 잠금 및 보관됩니다.")
         return
 
     for participant_uid in players + enemies:
