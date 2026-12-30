@@ -19,6 +19,8 @@ jobs:
       - name: Compile bot
         run: python -m py_compile bot.py
       - name: Load Wisdom Serpent skills
+        env:
+          DISCORD_BOT_TOKEN: validation-placeholder
         run: |
           python - <<'PY'
           import bot
