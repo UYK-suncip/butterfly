@@ -6913,7 +6913,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         lines.append(f"사소취대 [기회 포착]: 이대도강 사용 — 호흡 +{gained_breath}, 최종 위력 +5")
     if (skill_activates and ch.get("enemy_preset") == "소지 아비 마리"
             and special["base_name"] == "미래를 막지 못했군-잔흔참"):
-        ch.setdefault("weapon_state", {})["last_resolved_skill_base"] = "미래를 막지 못했군-잔흔참"
+        ch.setdefault("weapon_state", {})["future_mental15_pending"] = True
     if skill_activates and special["base_name"] == "단악(斷惡)":
         statuses = ch.setdefault("statuses", {})
         spent_sin = max(0, int(statuses.pop("죄", 0)))
@@ -8539,7 +8539,7 @@ async def progress_turn(interaction: discord.Interaction):
                 boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: " + " / ".join(effects))
             boundary_ch = CHARACTERS[participant_uid]
             if (boundary_ch.get("enemy_preset") == "소지 아비 마리"
-                    and boundary_ch.get("weapon_state", {}).get("last_resolved_skill_base") == "미래를 막지 못했군-잔흔참"
+                    and boundary_ch.setdefault("weapon_state", {}).pop("future_mental15_pending", False)
                     and int(boundary_ch.get("mentality", 0)) < 15):
                 before_mental = int(boundary_ch.get("mentality", 0))
                 boundary_ch["mentality"] = 15
