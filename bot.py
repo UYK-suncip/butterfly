@@ -2083,7 +2083,7 @@ def apply_turn_start_effects(uid: str) -> list[str]:
                 add_keyword(CHARACTERS[chosen], "유혹", 1, cap=1)
                 CHARACTERS[chosen]["cost"] = max(int(CHARACTERS[chosen].get("cost", 0)), int(CHARACTERS[chosen].get("max_cost", 10)))
                 lines.append(f"뱀의 유혹: {CHARACTERS[chosen]['name']}에게 유혹 부여, 코스트 최댓값 고정")
-            total_fruit = sum(max(0, int(CHARACTERS[x].setdefault("statuses", {}).get("첫 죄의 과실", 0))) for x in active_battle.get("players", []) + active_battle.get("enemies", []) if x in CHARACTERS and not is_dead(CHARACTERS[x]))
+            total_fruit = sum(max(0, int(CHARACTERS[x].setdefault("statuses", {}).get("첫 죄의 과실", 0))) for x in active_battle.get("players", []) + active_battle.get("enemies", []) if x in CHARACTERS)
             for x in living:
                 add_keyword(CHARACTERS[x], "죄", 1 + total_fruit)
             if living:
@@ -7566,8 +7566,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             member = CHARACTERS.get(member_uid)
             if member and not is_dead(member):
                 add_keyword(member, "첫 죄의 과실", 1)
-        all_targets = [CHARACTERS[x] for x in (player_team | enemy_team) if x in CHARACTERS and not is_dead(CHARACTERS[x])]
-        total_fruit = sum(max(0, int(member.setdefault("statuses", {}).get("첫 죄의 과실", 0))) for member in all_targets)
+        all_members = [CHARACTERS[x] for x in (player_team | enemy_team) if x in CHARACTERS]
+        all_targets = [member for member in all_members if not is_dead(member)]
+        total_fruit = sum(max(0, int(member.setdefault("statuses", {}).get("첫 죄의 과실", 0))) for member in all_members)
         for member in all_targets:
             grant_burn(ch, member, total_fruit, lines, "모두 지옥으로 오라")
         lines.append(f"모두 지옥으로 오라: 전투 내 첫 죄의 과실 합계 {total_fruit}, 모든 전투원에게 화상 부여")
@@ -8779,7 +8780,7 @@ async def progress_turn(interaction: discord.Interaction):
             for skill_name, count in turn_actions:
                 planned.extend([skill_name] * int(count))
             if enemy.get("enemy_preset") == "지혜의 뱀":
-                total_fruit = sum(max(0, int(CHARACTERS[x].setdefault("statuses", {}).get("첫 죄의 과실", 0))) for x in players + enemies if x in CHARACTERS and not is_dead(CHARACTERS[x]))
+                total_fruit = sum(max(0, int(CHARACTERS[x].setdefault("statuses", {}).get("첫 죄의 과실", 0))) for x in players + enemies if x in CHARACTERS)
                 selected = preset.get("alternate_pattern", []) if total_fruit >= 6 else pattern
                 if selected:
                     actions = selected[(int(battle.get("round", 1)) - 1) % len(selected)]
@@ -9367,13 +9368,11 @@ async def progress_turn(interaction: discord.Interaction):
                         member = CHARACTERS.get(member_uid)
                         if member and not is_dead(member):
                             add_keyword(member, "첫 죄의 과실", 1)
-                    hell_targets = [
-                        CHARACTERS[x] for x in players + enemies
-                        if x in CHARACTERS and not is_dead(CHARACTERS[x])
-                    ]
+                    hell_members = [CHARACTERS[x] for x in players + enemies if x in CHARACTERS]
+                    hell_targets = [member for member in hell_members if not is_dead(member)]
                     hell_fruit_total = sum(
                         max(0, int(member.setdefault("statuses", {}).get("첫 죄의 과실", 0)))
-                        for member in hell_targets
+                        for member in hell_members
                     )
                     for member in hell_targets:
                         grant_burn(CHARACTERS[uid], member, hell_fruit_total, progress_lines, "모두 지옥으로 오라")
@@ -10191,7 +10190,7 @@ async def view_enemy_status(interaction: discord.Interaction, target: str):
                     actions = phase_pattern[(phase_round - 1) % len(phase_pattern)]
                     current_turn_skills = [str(name) for name, count in actions for _ in range(int(count))]
             elif enemy.get("enemy_preset") == "지혜의 뱀":
-                total_fruit = sum(max(0, int(CHARACTERS[x].setdefault("statuses", {}).get("첫 죄의 과실", 0))) for x in battle.get("players", []) + battle.get("enemies", []) if x in CHARACTERS and not is_dead(CHARACTERS[x]))
+                total_fruit = sum(max(0, int(CHARACTERS[x].setdefault("statuses", {}).get("첫 죄의 과실", 0))) for x in battle.get("players", []) + battle.get("enemies", []) if x in CHARACTERS)
                 selected = preset.get("alternate_pattern", []) if total_fruit >= 6 else pattern
                 if selected:
                     actions = selected[(int(battle.get("round", 1)) - 1) % len(selected)]
