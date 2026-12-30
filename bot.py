@@ -1480,6 +1480,10 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
     if int(attacker.setdefault("items", {}).get("용옥", 0)) > 0 and int(attacker.get("hp", 0)) >= int(attacker.get("max_hp", 100)) * 0.70:
         final_power += 5
         lines.append(f"{label}: 용옥 [매화] — 주는 위력 +5")
+    awakened_stacks = max(0, int(attacker.setdefault("statuses", {}).get("강제 각성", 0)))
+    if awakened_stacks:
+        final_power += awakened_stacks * 3
+        lines.append(f"{label}: 강제 각성 {awakened_stacks} — 주는 위력 +{awakened_stacks * 3}")
     damage = calculate_damage(final_power, attacker, defender, skill)
     damage += int(skill.get("damage_flat_bonus", 0))
     if attacker.get("enemy_preset") == "낙상(落想)":
@@ -3622,8 +3626,8 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
             lost = max(0, int(ch.get("max_hp", 100)) - int(ch.get("hp", 0)))
             heal += int(special_effect.get("heal_base", 0)) + lost // max(1, int(special_effect["heal_lost_divisor"]))
         if special_effect.get("snowball_heal") and (
-            ch.get("ego_awakened_name") == "SnowBall" or ch.get("artifact") == "SnowBall"
-            or ch.get("enemy_preset") == "SnowBall"
+            ch.get("ego_awakened_name") == "SnowBall" or ch.get("name") == "SnowBall"
+            or ch.get("ego_state", {}).get("name") == "만년빙괴"
         ):
             heal = int(special_effect["snowball_heal"])
             before = int(ch.get("mentality", 0))
