@@ -1243,6 +1243,8 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
     """피해 적용. 화상 외 피해가 흐트러짐선을 넘으면 행동 불가를 발생시킵니다."""
     current_hp = max(0, int(ch.get("hp", 0)))
     requested = max(0, int(amount))
+    if ch.get("enemy_preset") != "그리운 얼굴의 죽음":
+        requested += max(0, int(ch.setdefault("statuses", {}).get("그리움", 0))) // 3
     fruit = max(0, int(ch.setdefault("statuses", {}).get("첫 죄의 과실", 0)))
     if fruit:
         requested = int(requested * (1 + 0.10 * fruit))
@@ -2149,6 +2151,9 @@ def apply_turn_start_effects(uid: str) -> list[str]:
                        if CHARACTERS.get(member_uid) is ch)
             activate_burning_field(active_battle, uid)
         lines.append("이카루스 [밀랍날개]: 정신력 20 이상 — E.G.O 개화, 전용 장비 장착")
+    if int(ch.setdefault("items", {}).get("아릿함", 0)) > 0:
+        actual = apply_mental_damage(ch, 10 * int(ch["items"]["아릿함"]), lines, "아릿함")
+        lines.append(f"아릿함: 정신력 -{actual}")
     if ch.get("artifact") == "따뜻한 바다 사진":
         before = int(ch.get("mentality", 0))
         ch["mentality"] = clamp_mentality(before + 2)
@@ -5955,7 +5960,7 @@ def trigger_sinking_on_hit(target: dict, lines: list[str], label: str) -> None:
         actual_extra = apply_status_damage(target, extra, can_stagger=False)
         if actual_extra:
             lines.append(f"찢어진 날개: 침잠 {stacks} 비례 추가 피해 {actual_extra}")
-    mental_damage = stacks // 2 + max(0, int(statuses.get("그리움", 0))) // 3
+    mental_damage = stacks // 2
     if mental_damage > 0 and not (int(statuses.get("자의식", 0)) > 0 and ego_is_active(target)):
         actual = apply_mental_damage(target, mental_damage, lines, f"{label}: 침잠 {stacks}")
         lines.append(f"{label}: 침잠 {stacks} 발동, 정신력 -{actual}")
@@ -6812,6 +6817,7 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
             modifier += 3
     modifier += 9 * int(ch.setdefault("items", {}).get("천살성-희", 0))
     modifier += 5 * int(ch.setdefault("items", {}).get("그리움", 0))
+    modifier += 10 * int(ch.setdefault("items", {}).get("아릿함", 0))
     modifier += int(statuses.get("강제 각성", 0))
     modifier += 3 * int(statuses.get("유혹", 0))
     modifier += int(ch.setdefault("weapon_state", {}).get("consumable_clash_bonus", 0))
@@ -8911,6 +8917,8 @@ async def progress_turn(interaction: discord.Interaction):
                 continue
             opposing_team = enemies if enemy_uid in players else players
             living_targets = [uid for uid in opposing_team if not is_dead(CHARACTERS[uid])]
+            if enemy.get("enemy_preset") == "그리운 얼굴의 죽음" and any(int(CHARACTERS[x].setdefault("statuses", {}).get("그리움", 0)) >= 10 for x in living_targets):
+                planned = ["그리운 얼굴의 죽음 - 재회"]
             if enemy.get("enemy_preset") == "지혜의 뱀":
                 charmed_targets = [target_uid for target_uid in living_targets if int(CHARACTERS[target_uid].setdefault("statuses", {}).get("유혹", 0)) > 0]
                 if charmed_targets:
@@ -9364,6 +9372,11 @@ async def progress_turn(interaction: discord.Interaction):
                     winner_uid = p_uid if p_won else e_uid
                     resolve_naksang_clash(CHARACTERS[winner_uid], CHARACTERS[e_uid if p_won else p_uid], progress_lines)
                     winner = CHARACTERS[winner_uid]
+                    if int(winner.setdefault("statuses", {}).get("그리움", 0)) > 0:
+                        winner["statuses"]["그리움"] -= 1
+                        if winner["statuses"]["그리움"] <= 0:
+                            winner["statuses"].pop("그리움", None)
+                        progress_lines.append(f"그리움: 합 승리로 {winner['name']}의 그리움 1 감소")
                     before_mentality = int(winner.get("mentality", 0))
                     winner["mentality"] = clamp_mentality(before_mentality + 7)
                     recovered_mentality = int(winner["mentality"]) - before_mentality
