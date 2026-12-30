@@ -1661,19 +1661,20 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
     sin_stacks = max(0, int(attacker_statuses.get("죄", 0)))
     sin_damage = (sin_stacks // 2) * max(0, int(skill.get("coins", 0)))
     if sin_damage:
-        nonlethal_room = max(0, int(defender.get("hp", 0)) - 1 - damage)
-        actual_sin_damage = min(sin_damage, nonlethal_room)
-        if actual_sin_damage and int(attacker_statuses.get("이기심", 0)) > 0:
+        redirected_to_ally = False
+        if int(attacker_statuses.get("이기심", 0)) > 0:
             _, attacker_uid, own_team, _ = fate_team(attacker)
             allies = [CHARACTERS[x] for x in own_team if x in CHARACTERS and x != attacker_uid and not is_dead(CHARACTERS[x])]
             if allies:
                 recipient = random.choice(allies)
-                redirected = apply_status_damage(recipient, actual_sin_damage, can_stagger=False)
+                recipient_room = max(0, int(recipient.get("hp", 0)) - 1)
+                actual_sin_damage = min(sin_damage, recipient_room)
+                redirected = apply_status_damage(recipient, actual_sin_damage, can_stagger=False) if actual_sin_damage else 0
                 lines.append(f"{label}: 이기심 — 원죄의 죄 피해 {actual_sin_damage}를 아군 {recipient['name']}에게 전가 (실제 {redirected})")
-            else:
-                damage += actual_sin_damage
-                lines.append(f"{label}: 원죄 [죄] — 코인당 추가 피해 {sin_damage}, 실제 적용 {actual_sin_damage}")
-        else:
+                redirected_to_ally = True
+        if not redirected_to_ally:
+            nonlethal_room = max(0, int(defender.get("hp", 0)) - 1 - damage)
+            actual_sin_damage = min(sin_damage, nonlethal_room)
             damage += actual_sin_damage
             lines.append(f"{label}: 원죄 [죄] — 코인당 추가 피해 {sin_damage}, 실제 적용 {actual_sin_damage} (체력 1 미만 방지)")
     return max(0, damage)
