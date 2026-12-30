@@ -7779,7 +7779,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         attack_state["devil_bullet_attack_stacks"] = int(ch.setdefault("statuses", {}).get("악마의 탄환", 0))
         prepare_new_skill_costs(ch, found, special, lines)
         if int(ch.setdefault("statuses", {}).get("유죄", 0)) > 0 and found.get("coins", 0) > 0:
-            guilt_damage = apply_damage(ch, 7)
+            guilt_damage = apply_status_damage(ch, 7)
             guilt_mental = apply_mental_damage(ch, 2, lines, "유죄")
             lines.append(f"유죄: 공격 대가로 체력 -{guilt_damage}, 정신력 -{guilt_mental}")
         if special["base_name"] == "재판진행" and target_ch is not None and int(target_ch.setdefault("statuses", {}).get("재판", 0)) > 0:
