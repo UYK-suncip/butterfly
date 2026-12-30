@@ -3636,6 +3636,10 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
         if heal:
             actual_heal = apply_healing(ch, heal)
             result.append(f"체력 +{actual_heal}")
+        if special_effect.get("mentality"):
+            before = int(ch.get("mentality", 0))
+            ch["mentality"] = clamp_mentality(before + int(special_effect["mentality"]))
+            result.append(f"정신력 {ch['mentality']-before:+d}")
         if special_effect.get("nonlethal_damage"):
             requested = int(special_effect["nonlethal_damage"])
             actual = min(requested, max(0, int(ch.get("hp", 0)) - 1))
