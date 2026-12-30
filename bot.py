@@ -8789,6 +8789,20 @@ async def progress_turn(interaction: discord.Interaction):
                 touched.add(winner_uid)
             progress_lines.append("네임리스 격파 보상: 모든 승리자에게 **당신의 이름은? ×1**, **헌 종이 ×1** (최대 체력 +1)")
             save_characters()
+        if outcome == "players" and any(CHARACTERS.get(uid, {}).get("enemy_preset") == "응룡" for uid in enemies):
+            for winner_uid in players:
+                winner = CHARACTERS.get(winner_uid)
+                if not winner:
+                    continue
+                inventory = winner.setdefault("items", {})
+                inventory["용옥"] = int(inventory.get("용옥", 0)) + 1
+                winner["max_hp"] = max(1, int(winner.get("max_hp", 100))) + 260
+                gear_inventory = winner.setdefault("equipment_inventory", {})
+                gear_inventory["매화첨"] = int(gear_inventory.get("매화첨", 0)) + 1
+                winner["hp"] = min(int(winner.get("hp", 0)), int(winner["max_hp"]))
+                touched.add(winner_uid)
+            progress_lines.append("응룡 격파 보상: 모든 승리자에게 비소모 아이템 **용옥 ×1** (최대 체력 +260), 무기 **매화첨 ×1**")
+            save_characters()
         if outcome == "players" and any(
                 CHARACTERS.get(uid, {}).get("enemy_preset") == "소지 아비 마리" for uid in enemies):
             for winner_uid in players:
