@@ -5038,7 +5038,7 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
     for uid, effects in start_effects.items():
         if effects:
             desc.append(f"• {CHARACTERS[uid]['name']} 턴 시작: " + " / ".join(effects))
-    desc.append("`/스킬사용`으로 플레이어 기술을 예약하고 `/턴진행`으로 교전을 진행하세요. 적 프리셋은 자동으로 행동합니다.")
+    desc.append("`/스킬사용`으로 기술을 예약하고 `/턴진행`으로 진행하세요. `/적정보`로 적의 체력·상태·이번 턴 예정 스킬을, `/기믹보기`로 내 장비·아이템·스킬 기믹을 확인할 수 있습니다. 적은 자동으로 행동합니다.")
     battle_embed = discord.Embed(
         title="전투 시작 — 1턴",
         description=clip("\n".join(desc)),
@@ -9326,6 +9326,68 @@ async def view_enemy_status(interaction: discord.Interaction, target: str):
         else:
             skill_lines.append(f"**{skill_name}**")
     embed.add_field(name="보유 스킬과 스킬 기믹", value=clip("\n\n".join(skill_lines) or "확인 가능한 스킬 없음"), inline=False)
+    # 이번 턴 적 AI가 예약한 행동을 우선 표시하고, 아직 큐 생성 전이면 패턴으로 미리보기합니다.
+    current_turn_skills = []
+    queued = battle.get("queues", {}).get(target_uid, [])
+    current_turn_skills = [
+        str(action.get("skill", ""))
+        for action in queued
+        if action.get("enemy_ai") and action.get("skill")
+    ]
+    if not current_turn_skills and target_uid in battle.get("enemies", []):
+        ai = battle.get("enemy_ai", {}).get(target_uid)
+        if ai:
+            preset = load_enemy_presets().get(ai.get("preset"), {})
+            pattern = preset.get("pattern", [])
+            forced = enemy.setdefault("weapon_state", {}).get("낙상_강제행동")
+            extra_forced = enemy.setdefault("weapon_state", {}).get("낙상_추가행동")
+            if forced:
+                current_turn_skills = [str(forced)] + ([str(extra_forced)] if extra_forced else [])
+            elif enemy.get("enemy_preset") == "응룡":
+                phase = int(enemy.setdefault("weapon_state", {}).get("응룡_phase", 1))
+                phase_pattern = preset.get("phase2_pattern", []) if phase >= 2 else pattern
+                if phase_pattern:
+                    phase_round = max(1, int(battle.get("round", 1)) - int(enemy.setdefault("weapon_state", {}).get("응룡_phase_start_round", 0))) if phase >= 2 else int(battle.get("round", 1))
+                    actions = phase_pattern[(phase_round - 1) % len(phase_pattern)]
+                    current_turn_skills = [str(name) for name, count in actions for _ in range(int(count))]
+            elif pattern:
+                actions = pattern[(int(battle.get("round", 1)) - 1) % len(pattern)]
+                current_turn_skills = [str(name) for name, count in actions for _ in range(int(count))]
+            else:
+                current_turn_skills = [
+                    str(entry.get("name", ""))
+                    for entry in enemy.get("skills", [])
+                    if isinstance(entry, dict) and entry.get("name")
+                ]
+            if enemy.get("enemy_preset") == "소지 아비 마리" and (
+                int(enemy.setdefault("statuses", {}).get("잔", 0)) > 0
+                or int(enemy.setdefault("statuses", {}).get("극", 0)) > 0
+            ):
+                current_turn_skills.append("소지 아비 마리 - 공간참")
+            if enemy.get("enemy_preset") == "응룡":
+                has_maehwachim = any(
+                    CHARACTERS.get(member_uid)
+                    and str(CHARACTERS[member_uid].get("enemy_preset", "")).endswith("매화침")
+                    and not is_dead(CHARACTERS[member_uid])
+                    for member_uid in battle.get("enemies", [])
+                )
+                if has_maehwachim:
+                    current_turn_skills.append("응룡 - 낙뢰")
+            if enemy.get("enemy_preset") == "놀아줄래":
+                kids_alive = any(
+                    CHARACTERS.get(member_uid)
+                    and str(CHARACTERS[member_uid].get("enemy_preset", "")).startswith("놀아줄래 - ")
+                    and not is_dead(CHARACTERS[member_uid])
+                    for member_uid in battle.get("enemies", [])
+                )
+                if not kids_alive:
+                    current_turn_skills = ["영원히 같이 놀자~!"]
+    turn_skill_lines = [f"• {name}" for name in current_turn_skills if name]
+    embed.add_field(
+        name=f"이번 턴 사용 예정 스킬 ({len(turn_skill_lines)}개)",
+        value=clip("\\n".join(turn_skill_lines) or "확인 가능한 예정 스킬 없음"),
+        inline=False,
+    )
 
     equipment = load_equipment()
     gear_lines = []
