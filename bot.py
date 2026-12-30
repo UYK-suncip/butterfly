@@ -8833,6 +8833,10 @@ async def progress_turn(interaction: discord.Interaction):
                     p_status, e_status = p_char.setdefault("statuses", {}), e_char.setdefault("statuses", {})
                     prepare_naksang_clash(p_char, p_found, progress_lines)
                     prepare_naksang_clash(e_char, e_found, progress_lines)
+                    if e_char.get("enemy_preset") == "벽새" and int(p_status.get("찢어진 날개", 0)) > 0 and e_found.get("base_name") in ("새의 발버둥", "모조된 날개"):
+                        e_found["_target_torn_wing"] = int(p_status.get("찢어진 날개", 0))
+                    if p_char.get("enemy_preset") == "벽새" and int(e_status.get("찢어진 날개", 0)) > 0 and p_found.get("base_name") in ("새의 발버둥", "모조된 날개"):
+                        p_found["_target_torn_wing"] = int(e_status.get("찢어진 날개", 0))
                     if int(p_status.get("개", 0)) > 0 and int(e_status.get("늑대", 0)) > 0:
                         mental_loss = apply_mental_damage(p_char, 2, progress_lines, "개와 늑대의 시간")
                         progress_lines.append(f"개와 늑대의 시간 [개]: 늑대와 합 시작 — 정신력 -{mental_loss}")
