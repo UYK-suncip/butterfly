@@ -7012,7 +7012,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         actual_clash = clash_context is not None and clash_context.get("kind") == "clash" and not no_clash_action
         if special["base_name"] == "낙침" and actual_clash:
             if clash_won:
-                gained = add_keyword(ch, "매화침", 1)
+                gained = add_keyword(ch, "매화침", 1, cap=10)
                 minion_uid = f"enemy:{battle.get('thread_id', 'battle')}:maehwa:{time.time_ns()}"
                 minion = new_character("매화침")
                 minion.update({"hp":50,"max_hp":50,"min_cost":0,"max_cost":0,"cost":0,"enemy_preset":"응룡 - 매화침","enemy_type":"환상체 소환수","enemy_grade":"WAW"})
