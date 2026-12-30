@@ -5245,6 +5245,10 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
         ch.setdefault("weapon_state", {}).pop("레바테인 누적 화상", None)
         for tibia_key in ("티비아 잃은 체력 누적", "티비아 폐장 발동"):
             ch.setdefault("weapon_state", {}).pop(tibia_key, None)
+        if ch.get("enemy_preset") == "벽새":
+            ch.setdefault("weapon_state", {}).pop("벽새_오감획득_위력감소", None)
+            if ch.setdefault("statuses", {}).pop("오감", 0):
+                start_effects.setdefault(uid, []).append("모조된 날개: 전투 시작 시 오감 소모")
         if ch.get("enemy_preset") == "응룡":
             ch.setdefault("weapon_state", {})["응룡_phase"] = 1
             ch.setdefault("weapon_state", {})["응룡_maehwacheom"] = 0
@@ -6607,6 +6611,10 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
             if not is_dead(CHARACTERS[ally_uid]) and int(CHARACTERS[ally_uid].get("hp", 0)) < int(CHARACTERS[ally_uid].get("max_hp", 100)) * 0.5
         )
     base_name = skill.get("base_name", skill.get("name", ""))
+    if (ch.get("enemy_preset") == "벽새"
+            and base_name in ("새의 발버둥", "모조된 날개")
+            and int(skill.get("_target_torn_wing", 0)) > 0):
+        modifier -= 5
     if (is_attacker and ch.get("artifact") == "사소취대(捨小取大)"
             and base_name == "이대도강(李代桃僵)"):
         modifier -= 2
@@ -7362,11 +7370,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     skill_activates = (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
     if ch.get("enemy_preset") == "벽새":
         bird_name = special["base_name"]
+        if target_ch is not None and int(target_ch.setdefault("statuses", {}).get("찢어진 날개", 0)) > 0:
+            found["_target_torn_wing"] = int(target_ch["statuses"]["찢어진 날개"])
         actual_clash = clash_context is not None and clash_context.get("kind") == "clash" and not no_clash_action
         found["_wallbird_bonus_allowed"] = not actual_clash or clash_won
-        if bird_name == "모조된 날개":
-            ch.setdefault("statuses", {}).pop("오감", None)
-            lines.append("모조된 날개: 오감 소모")
         if actual_clash and not clash_won and bird_name == "모조된 날개":
             found["damage_bonus_percent"] = int(found.get("damage_bonus_percent", 0)) - 80
             lines.append("모조된 날개: 합 패배 — 피해량 -80%, 추가 효과 무효")
@@ -9236,14 +9243,8 @@ async def progress_turn(interaction: discord.Interaction):
                     continue
                 inventory = winner.setdefault("items", {})
                 inventory["오감도"] = int(inventory.get("오감도", 0)) + 1
-                if "날개" not in winner.setdefault("skills", []):
-                    if len(winner["skills"]) >= 4:
-                        reward_skill_overflow.append(("날개", "HE"))
-                    else:
-                        winner["skills"].append("날개")
-                        winner.setdefault("skill_tiers", {})["날개"] = "HE"
                 touched.add(winner_uid)
-            progress_lines.append("벽새 격파 보상: 모든 승리자에게 비소모 아이템 **오감도 ×1** 및 기술 **날개**")
+            progress_lines.append("벽새 격파 보상: 모든 승리자에게 비소모 아이템 **오감도 ×1**")
             save_characters()
         if outcome == "players" and any(CHARACTERS.get(uid, {}).get("enemy_preset") == "응룡" for uid in enemies):
             for winner_uid in players:
