@@ -23,8 +23,12 @@ jobs:
           DISCORD_BOT_TOKEN: validation-placeholder
         run: |
           python - <<'PY'
-          import bot
+          import os
+          os.environ.setdefault("DISCORD_BOT_TOKEN", "validation-placeholder")
+          from discord.ext import commands
+          commands.Bot.run = lambda self, *args, **kwargs: None
 
+          import bot
           skills = bot.load_skills()
           expected = [
               "선과 악을 알게하는 열매",
