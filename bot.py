@@ -1811,17 +1811,27 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         state["죽음의 먹잇감_대기"] = int(state.get("죽음의 먹잇감_대기", 0)) - 1
         lines.append("죽음의 먹잇감: 다음 턴부터 발동 대기")
     elif int(statuses.get("죽음의 먹잇감", 0)) > 0 and (int(ch.get("hp", 0)) <= 10 or int(statuses.get("죄", 0)) >= 66):
-        carried = int(statuses.get("화상", 0)) + sulfur
+        carried_burn = max(0, int(statuses.get("화상", 0)))
+        carried_sulfur = max(0, int(statuses.get("유황불", 0)))
+        carried_blackflame = max(0, int(statuses.get("흑염", 0)))
         actual = apply_status_damage(ch, 6666, can_stagger=False)
         lines.append(f"죽음의 먹잇감: 고정 피해 {actual}")
-        if is_dead(ch) and carried:
+        if is_dead(ch) and (carried_burn or carried_sulfur or carried_blackflame):
             _, _, _, opponents = fate_team(ch)
             living = [CHARACTERS[x] for x in opponents if x in CHARACTERS and not is_dead(CHARACTERS[x])]
             if living:
-                share = max(1, carried // len(living))
-                for target in living:
-                    add_keyword(target, "화상", share)
-                lines.append(f"죽음의 먹잇감: 화상 {carried} 분배")
+                for keyword, total in (("화상", carried_burn), ("유황불", carried_sulfur), ("흑염", carried_blackflame)):
+                    if total <= 0:
+                        continue
+                    base, remainder = divmod(total, len(living))
+                    for index, target in enumerate(living):
+                        amount = base + (1 if index < remainder else 0)
+                        if amount:
+                            add_keyword(target, keyword, amount)
+                lines.append(
+                    f"죽음의 먹잇감: 화상 {carried_burn}, 유황불 {carried_sulfur}, 흑염 {carried_blackflame}을 "
+                    f"생존 적 {len(living)}명에게 분배"
+                )
         statuses.pop("죽음의 먹잇감", None)
         state.pop("죽음의 먹잇감_대기", None)
     for keyword, stacks in list(statuses.items()):
