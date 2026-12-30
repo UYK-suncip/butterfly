@@ -3789,9 +3789,10 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
                 result.append(f"다음 턴 사용 불가 기술: {disabled}")
             else:
                 result.append("사용할 보유 기술이 없어 사용 불가 효과는 발생하지 않음")
-        inventory[item] = int(inventory.get(item, 0)) - 1
-        if inventory[item] <= 0:
-            inventory.pop(item, None)
+        if item_consumed_on_use(item):
+            inventory[item] = int(inventory.get(item, 0)) - 1
+            if inventory[item] <= 0:
+                inventory.pop(item, None)
         save_characters()
         await refresh_sheet(uid)
         await interaction.response.send_message(
