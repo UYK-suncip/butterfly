@@ -5688,6 +5688,24 @@ def trigger_burn_once(attacker: dict, defender: dict, lines: list[str], label: s
     return actual
 
 
+def trigger_special_burn_once(attacker: dict, defender: dict, lines: list[str], label: str) -> None:
+    """유황불·흑염 등 특수 화상을 1회 발동합니다."""
+    statuses = defender.setdefault("statuses", {})
+    sulfur = max(0, int(statuses.get("유황불", 0)))
+    if sulfur and not is_dead(defender):
+        actual = apply_status_damage(defender, sulfur, can_stagger=False)
+        pull = sulfur // 10
+        if pull:
+            add_keyword(defender, "흐트선 당김", pull)
+        lines.append(f"{label}: 유황불 1회 발동 — 피해 {actual}, 흐트선 {pull}% 당김")
+    blackflame = max(0, int(statuses.get("흑염", 0)))
+    burn = max(0, int(statuses.get("화상", 0)))
+    if blackflame and burn and not is_dead(defender):
+        actual = apply_status_damage(defender, blackflame * burn, can_stagger=False)
+        statuses.pop("흑염", None)
+        lines.append(f"{label}: 흑염 1회 발동 — {blackflame}×화상 {burn}, 피해 {actual}, 흑염 소멸")
+
+
 def apply_wax_skill_hit_effects(attacker: dict, defender: dict, skill: dict,
                                 coin_count: int, lines: list[str], label: str) -> None:
     name = skill.get("base_name", skill.get("name", ""))
@@ -8131,17 +8149,15 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                             target_ch["statuses"]["죄"] = max(0, sin - transfer)
                             lines.append(f"죄는 나눌수록 편해지지: 죄 {transfer}를 아군 {recipient['name']}에게 1.5배 전가")
                     elif snake_skill == "모두 지옥으로 오라" and clash_won:
-                        total_fruit = 0
                         for member_uid in other_team:
                             member = CHARACTERS.get(member_uid)
                             if member and not is_dead(member):
-                                total_fruit += max(0, int(member.setdefault("statuses", {}).get("첫 죄의 과실", 0)))
                                 add_keyword(member, "첫 죄의 과실", 1)
-                        for member_uid in other_team:
-                            member = CHARACTERS.get(member_uid)
-                            if member and not is_dead(member):
-                                grant_burn(ch, member, total_fruit, lines, "모두 지옥으로 오라")
-                        lines.append(f"모두 지옥으로 오라: 첫 죄의 과실 합계 {total_fruit}, 모든 적에게 화상 부여")
+                        all_targets = [CHARACTERS[x] for x in (player_team | enemy_team) if x in CHARACTERS and not is_dead(CHARACTERS[x])]
+                        total_fruit = sum(max(0, int(member.setdefault("statuses", {}).get("첫 죄의 과실", 0))) for member in all_targets)
+                        for member in all_targets:
+                            grant_burn(ch, member, total_fruit, lines, "모두 지옥으로 오라")
+                        lines.append(f"모두 지옥으로 오라: 전투 내 첫 죄의 과실 합계 {total_fruit}, 모든 전투원에게 화상 부여")
                 trigger_sinking_on_hit(target_ch, lines, "피격")
                 apply_flower_skill_effects(ch, target_ch, found, lines, "공격")
                 if special["base_name"] == "장검고용세" and is_dead(target_ch):
@@ -8990,7 +9006,7 @@ async def progress_turn(interaction: discord.Interaction):
     progress_lines.append("전투 판정 시작")
     await update_progress()
 
-    for uid, action, clash_holder in actions:
+    for action_index, (uid, action, clash_holder) in enumerate(actions):
         if is_dead(CHARACTERS[uid]):
             continue
         action_state = CHARACTERS[uid].setdefault("weapon_state", {})
@@ -9052,6 +9068,12 @@ async def progress_turn(interaction: discord.Interaction):
                     p_status, e_status = p_char.setdefault("statuses", {}), e_char.setdefault("statuses", {})
                     prepare_naksang_clash(p_char, p_found, progress_lines)
                     prepare_naksang_clash(e_char, e_found, progress_lines)
+                    if e_char.get("enemy_preset") == "지혜의 뱀" and e_found.get("base_name") == "모두 지옥으로 오라":
+                        trigger_burn_once(e_char, p_char, progress_lines, "모두 지옥으로 오라 — 합 시작")
+                        trigger_special_burn_once(e_char, p_char, progress_lines, "모두 지옥으로 오라 — 합 시작")
+                    if p_char.get("enemy_preset") == "지혜의 뱀" and p_found.get("base_name") == "모두 지옥으로 오라":
+                        trigger_burn_once(p_char, e_char, progress_lines, "모두 지옥으로 오라 — 합 시작")
+                        trigger_special_burn_once(p_char, e_char, progress_lines, "모두 지옥으로 오라 — 합 시작")
                     if e_char.get("enemy_preset") == "벽새" and int(p_status.get("찢어진 날개", 0)) > 0 and e_found.get("base_name") in ("새의 발버둥", "모조된 날개"):
                         e_found["_target_torn_wing"] = int(p_status.get("찢어진 날개", 0))
                     if p_char.get("enemy_preset") == "벽새" and int(e_status.get("찢어진 날개", 0)) > 0 and p_found.get("base_name") in ("새의 발버둥", "모조된 날개"):
@@ -9305,6 +9327,27 @@ async def progress_turn(interaction: discord.Interaction):
             if field.name == "처리 결과":
                 result_lines.append(field.value)
         await add_progress("\n".join(result_lines))
+
+        if (CHARACTERS[uid].get("enemy_preset") == "지혜의 뱀"
+                and str(action.get("skill", "")).endswith("모두 지옥으로 오라")
+                and target_uid in CHARACTERS and is_dead(CHARACTERS[target_uid])):
+            reuse_candidates = [
+                member_uid for member_uid in (enemies if uid in players else players)
+                if member_uid in CHARACTERS and not is_dead(CHARACTERS[member_uid])
+            ]
+            charmed_reuse = [member_uid for member_uid in reuse_candidates
+                             if int(CHARACTERS[member_uid].setdefault("statuses", {}).get("유혹", 0)) > 0]
+            if charmed_reuse:
+                reuse_candidates = charmed_reuse
+            if reuse_candidates:
+                reuse_target = random.choice(reuse_candidates)
+                reuse_action = {"skill": action["skill"], "target_uid": reuse_target, "_snake_reuse": True}
+                reuse_context = {
+                    "kind": "unopposed", "rounds": [], "won": False, "no_clash": True,
+                    "opponent_uid": reuse_target,
+                }
+                actions.insert(action_index + 1, (uid, reuse_action, reuse_context))
+                await add_progress(f"모두 지옥으로 오라: 적 처치 — {CHARACTERS[uid]['name']} 스킬 재사용, 대상 {CHARACTERS[reuse_target]['name']}")
 
         # 상대 스킬의 처리가 끝난 직후, 보류했던 육참의 골단을 발동합니다.
         deferred_godan = (
