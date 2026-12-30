@@ -49,6 +49,15 @@ jobs:
           assert foolish["coins"] == 0 and foolish["value"] == 6
           assert foolish["base_name"] == "어리석구나"
           print(f"OK: {len(expected)} Wisdom Serpent skills loaded")
+          grieving_expected = [
+              "재회", "그 날의 손길", "향수", "추억", "회고", "한 그리움이 다른 그리움에게",
+          ]
+          missing_grieving = [name for name in grieving_expected if f"그리운 얼굴의 죽음 - {name}" not in skills]
+          assert not missing_grieving, f"그리운 얼굴의 죽음 스킬 파싱 실패: {missing_grieving}"
+          reunion = skills["그리운 얼굴의 죽음 - 재회"]
+          assert reunion["always_max"] and reunion["no_clash"]
+          assert "reunion" in reunion["special_effects"]
+          print(f"OK: {len(grieving_expected)} Grieving Face skills loaded")
           PY
       - name: Validate data JSON
         run: |
