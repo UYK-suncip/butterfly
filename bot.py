@@ -8282,7 +8282,7 @@ async def progress_turn(interaction: discord.Interaction):
             match_index = next(
                 (
                     i for i, queued in enumerate(enemy_queue)
-                    if queued.get("enemy_ai")
+                    if queued.get("skill")
                     and (not requested_skill or queued.get("skill") == requested_skill)
                 ),
                 None,
@@ -8291,7 +8291,8 @@ async def progress_turn(interaction: discord.Interaction):
                 e_uid = requested_enemy_uid
                 e_action = enemy_queue.pop(match_index)
             else:
-                # 지정한 적/스킬에 대응하는 행동이 없으면 지정한 적에게 일방 공격합니다.
+                # 지정한 스킬이 이번 턴 실제 행동 큐에 없으면 보유 적을 대상으로 일방 공격합니다.
+                # 다른 적의 행동이나 같은 적의 다른 스킬을 대신 합에 끌어오지 않습니다.
                 paired_actions.append((p_uid, p_action, {
                     "kind": "unopposed",
                     "opponent_uid": requested_enemy_uid,
