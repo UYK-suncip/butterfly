@@ -1709,10 +1709,6 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             actual = apply_damage(ch, repentance_damage, can_stagger=False)
             lines.append(f"원죄 [참회]: 체력 -{actual} (턴당 최대 체력의 0.5%)")
     if ch.get("enemy_preset") == "지혜의 뱀":
-        fruit = max(0, int(statuses.get("첫 죄의 과실", 0)))
-        if fruit:
-            mental = apply_mental_damage(ch, fruit, lines, "첫 죄의 과실")
-            lines.append(f"첫 죄의 과실: 정신력 -{mental}")
         statuses.pop("유혹", None)
         if int(statuses.get("이기심", 0)) > 0:
             remaining = int(state.get("이기심_남은턴", 2)) - 1
