@@ -1152,7 +1152,7 @@ def process_field_effects(battle: dict) -> tuple[list[str], set[str]]:
                 for player_uid in players:
                     player = CHARACTERS[player_uid]
                     amount = max(1, int(max(1, int(player.get("max_hp", 100))) * 0.4))
-                    dealt = apply_damage(player, amount)
+                    dealt = apply_status_damage(player, amount)
                     lines.append(f"{player['name']}: 최대 체력 40% 피해 ({dealt})")
                     touched.add(player_uid)
             for member_uid in battle.get("players", []) + enemy_ids:
