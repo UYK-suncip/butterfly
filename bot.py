@@ -8100,6 +8100,9 @@ async def progress_turn(interaction: discord.Interaction):
                 if phase_pattern:
                     turn_actions = phase_pattern[(int(battle.get("round", 1)) - 1) % len(phase_pattern)]
                     planned = [skill_name for skill_name, count in turn_actions for _ in range(int(count))]
+                maehwa_uid = next((member_uid for member_uid in enemies if member_uid in CHARACTERS and str(CHARACTERS[member_uid].get("enemy_preset", "")).endswith("매화침") and not is_dead(CHARACTERS[member_uid])), None)
+                if maehwa_uid:
+                    planned.append("응룡 - 낙뢰")
         else:
             budget = max(0, int(enemy.get("cost", 0)))
             candidates = [
@@ -8140,7 +8143,12 @@ async def progress_turn(interaction: discord.Interaction):
             living_targets = [uid for uid in players if not is_dead(CHARACTERS[uid])]
             if not living_targets:
                 break
-            target_uid = random.choice(living_targets) if int(skill.get("coins", 0)) > 0 else None
+            if enemy.get("enemy_preset") == "응룡" and skill_name == "응룡 - 낙뢰":
+                target_uid = next((member_uid for member_uid in enemies if member_uid in CHARACTERS and str(CHARACTERS[member_uid].get("enemy_preset", "")).endswith("매화침") and not is_dead(CHARACTERS[member_uid])), None)
+                if target_uid is None:
+                    continue
+            else:
+                target_uid = random.choice(living_targets) if int(skill.get("coins", 0)) > 0 else None
             enemy["cost"] -= cost
             if int(skill.get("coins", 0)) == 0 and any(
                 int(amount) > 0 for amount in skill.get("defense", {}).values()
@@ -8666,6 +8674,24 @@ async def progress_turn(interaction: discord.Interaction):
         field_lines, field_touched = process_field_effects(battle)
         touched.update(field_touched)
         boundary_lines.extend(field_lines)
+        if int(battle.get("round", 1)) % 2 == 0:
+            for boss_uid in list(battle.get("enemies", [])):
+                boss = CHARACTERS.get(boss_uid)
+                if not boss or boss.get("enemy_preset") != "응룡" or is_dead(boss):
+                    continue
+                state = boss.setdefault("weapon_state", {})
+                if state.pop("응룡_pending_maehwacheom", None):
+                    state["응룡_maehwacheom"] = min(3, int(state.get("응룡_maehwacheom", 0)) + 1)
+                state["응룡_summon_count"] = int(state.get("응룡_summon_count", 0)) + 1
+                minion_uid = f"enemy:{key}:maehwacheom:{time.time_ns()}"
+                minion = new_character("매화침")
+                minion.update({"hp":50,"max_hp":50,"min_cost":0,"max_cost":0,"cost":0,"enemy_preset":"응룡 - 매화침","enemy_type":"환상체 소환수","enemy_grade":"WAW"})
+                CHARACTERS[minion_uid] = minion
+                battle.setdefault("enemies", []).append(minion_uid)
+                battle.setdefault("temporary_participants", []).append(minion_uid)
+                battle.setdefault("queues", {})[minion_uid] = []
+                boundary_lines.append("응룡 [매화침]: 매화침 50HP 소환")
+                break
         if battle_outcome(battle) is not None:
             battle_ended = True
 
