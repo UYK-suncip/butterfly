@@ -2179,6 +2179,8 @@ def load_skills() -> dict:
                 print(f"적 스킬 건너뜀: {line!r} ({e})")
                 continue
             skill["enemy_preset"] = preset_name
+            if preset_name == "소지 아비 마리" and " - " in skill["name"]:
+                skill["base_name"] = skill["name"].split(" - ", 1)[1]
             skill["allow_negative_coin_value"] = True
             skill["enemy_effects"] = copy.deepcopy(entry.get("effects", []))
             if entry.get("defense"):
@@ -4727,6 +4729,9 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
                     "weapon": preset.get("weapon"),
                     "enemy_weapon_bonus": copy.deepcopy(preset.get("weapon_bonus", {})),
                     "enemy_passive": preset.get("passive"),
+                    "armor": preset.get("armor"),
+                    "artifact": preset.get("artifact"),
+                    "items": copy.deepcopy(preset.get("items", {})),
                     "skills": [parse_skill(str(entry.get("line", entry) if isinstance(entry, dict) else entry))["name"]
                                for entry in preset.get("skills", [])],
                 })
@@ -5169,6 +5174,8 @@ def trigger_burn_once(attacker: dict, defender: dict, lines: list[str], label: s
     if defender.get("weapon") in ("라미에르[여명]", "라미에르[황혼]"):
         burn_reduction += 2
     damage = max(0, burn - burn_reduction)
+    if defender.get("enemy_preset") == "소지 아비 마리":
+        damage = int(damage * 0.5)
     sadness = max(0, int(defender.setdefault("statuses", {}).get("불확실한 슬픔의 감정", 0)))
     if damage and sadness:
         damage = int(damage * (1 + sadness / 100))
@@ -5665,6 +5672,8 @@ def trigger_rupture_on_hit(defender: dict, lines: list[str], label: str) -> int:
     efringo = max(0, int(statuses.get("에프링고(effríngo)", 0)))
     base_damage = rupture
     damage = int(base_damage * (1 + efringo * 0.05))
+    if defender.get("enemy_preset") == "소지 아비 마리":
+        damage = int(damage * 0.5)
     actual = apply_damage(defender, damage)
     lines.append(
         f"{label} 파열: 기본 피해 {base_damage}, 에프링고 {efringo} "
@@ -6876,6 +6885,15 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if coin_bonus or power_bonus:
             lines.append(f"원죄 [믿음]: 정신력 {mentality} — 코인 위력 +{coin_bonus}, 최종 위력 +{power_bonus}")
 
+    if (not clash_won and not no_clash_action
+            and ch.get("enemy_preset") == "소지 아비 마리"):
+        before_mental = int(ch.get("mentality", 0))
+        ch["mentality"] = clamp_mentality(before_mental - 10)
+        lines.append(f"천살성상: 합 패배 — 정신력 {before_mental} → {ch['mentality']}")
+        if found.get("unbreakable_coin"):
+            original_value = int(found.get("value", 0))
+            found["value"] = int(original_value * 0.2)
+            lines.append(f"애증: 파괴불가코인 합 패배 — 해당 스킬 코인값 {original_value} → {found['value']} (-80%)")
     골단 = False
     if not clash_won and not no_clash_action and special["base_name"] == "육참":
         ch["mentality"] = clamp_mentality(ch["mentality"] + 10)
@@ -6893,6 +6911,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         gained_breath = add_keyword(ch, "호흡", 7)
         special["flat_power"] += 5
         lines.append(f"사소취대 [기회 포착]: 이대도강 사용 — 호흡 +{gained_breath}, 최종 위력 +5")
+    if (skill_activates and ch.get("enemy_preset") == "소지 아비 마리"
+            and special["base_name"] == "미래를 막지 못했군-잔흔참"):
+        ch.setdefault("weapon_state", {})["last_resolved_skill_base"] = "미래를 막지 못했군-잔흔참"
     if skill_activates and special["base_name"] == "단악(斷惡)":
         statuses = ch.setdefault("statuses", {})
         spent_sin = max(0, int(statuses.pop("죄", 0)))
@@ -7482,6 +7503,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     apply_mirror_passive(target_ch, ch, lines, "피격자")
             bleed_multiplier = 2 if target_ch.get("weapon") == "매화첨" else 1
             bleed = 0 if guarded or evaded or not skill_activates else int(target_ch.setdefault("statuses", {}).get("출혈", 0)) * int(found["coins"]) * bleed_multiplier
+            if bleed and target_ch.get("enemy_preset") == "소지 아비 마리":
+                bleed = int(bleed * 0.5)
             if bleed:
                 actual = apply_damage(target_ch, bleed)
                 lines.append(f"출혈 발동: {actual}")
@@ -7955,6 +7978,10 @@ async def progress_turn(interaction: discord.Interaction):
             turn_actions = pattern[(int(battle.get("round", 1)) - 1) % len(pattern)]
             for skill_name, count in turn_actions:
                 planned.extend([skill_name] * int(count))
+            if (enemy.get("enemy_preset") == "소지 아비 마리"
+                    and (int(enemy.setdefault("statuses", {}).get("잔", 0)) > 0
+                         or int(enemy.setdefault("statuses", {}).get("극", 0)) > 0)):
+                planned.append("소지 아비 마리 - 공간참")
         else:
             budget = max(0, int(enemy.get("cost", 0)))
             candidates = [
@@ -8510,6 +8537,14 @@ async def progress_turn(interaction: discord.Interaction):
             if effects:
                 touched.add(participant_uid)
                 boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: " + " / ".join(effects))
+            boundary_ch = CHARACTERS[participant_uid]
+            if (boundary_ch.get("enemy_preset") == "소지 아비 마리"
+                    and boundary_ch.get("weapon_state", {}).get("last_resolved_skill_base") == "미래를 막지 못했군-잔흔참"
+                    and int(boundary_ch.get("mentality", 0)) < 15):
+                before_mental = int(boundary_ch.get("mentality", 0))
+                boundary_ch["mentality"] = 15
+                touched.add(participant_uid)
+                boundary_lines.append(f"미래를 막지 못했군-잔흔참: 턴 종료 정신력 {before_mental} → 15")
         field_lines, field_touched = process_field_effects(battle)
         touched.update(field_touched)
         boundary_lines.extend(field_lines)
