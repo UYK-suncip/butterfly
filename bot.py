@@ -3647,8 +3647,8 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
             result.append(f"체력 -{actual} (사망 방지)")
         if special_effect.get("cost_hp"):
             cost_hp = int(special_effect["cost_hp"])
-            if int(ch.get("hp", 0)) <= cost_hp:
-                await reply_error(interaction, f"체력이 부족합니다. (필요 {cost_hp+1} / 현재 {ch.get('hp', 0)})")
+            if int(ch.get("hp", 0)) < cost_hp:
+                await reply_error(interaction, f"체력이 부족합니다. (필요 {cost_hp} / 현재 {ch.get('hp', 0)})")
                 return
             ch["hp"] = int(ch.get("hp", 0)) - cost_hp
             result.append(f"체력 -{cost_hp}")
