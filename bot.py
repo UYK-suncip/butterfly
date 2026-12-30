@@ -7206,6 +7206,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     target_uid = action.get("target_uid")
     if clash_context and clash_context.get("opponent_uid"):
         target_uid = clash_context["opponent_uid"]
+    if ch.get("enemy_preset") == "지혜의 뱀" and special["base_name"] == "어리석구나" and target_uid in CHARACTERS:
+        found["coins"] = max(0, int(CHARACTERS[target_uid].setdefault("statuses", {}).get("죄", 0)) // 2)
+        lines.append(f"어리석구나: 대상 죄 {int(CHARACTERS[target_uid].setdefault('statuses', {}).get('죄', 0))} — 코인 {found['coins']}개")
 
     # 난사는 탄환 소모가 실제 공격 처리에서 확정되므로, 광역 대상 선택에 필요한 조건만 먼저 계산합니다.
     if special["base_name"] == "난사":
@@ -8063,9 +8066,27 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     elif snake_skill == "우둔하구나":
                         add_keyword(target_ch, "죄", 2)
                         grant_burn(ch, target_ch, 5, lines, "우둔하구나")
+                    elif snake_skill == "어리석구나":
+                        if int(ch.setdefault("statuses", {}).get("조롱", 0)) <= 0:
+                            add_keyword(ch, "조롱", 1, cap=1)
+                            lines.append("어리석구나: 자신에게 조롱 부여")
+                        if clash_won:
+                            add_keyword(target_ch, "출혈", 3)
+                            grant_burn(ch, target_ch, 6, lines, "어리석구나")
+                            lines.append("어리석구나: 합 승리 — 출혈 3, 화상 6")
+                    elif snake_skill == "샛별에 눈이 멀어버렸나?" and clash_won:
+                        for enemy_uid in other_team:
+                            enemy = CHARACTERS.get(enemy_uid)
+                            if enemy and not is_dead(enemy) and int(enemy.setdefault("statuses", {}).get("화상", 0)) >= 6:
+                                burn = int(enemy["statuses"].pop("화상", 0))
+                                add_keyword(enemy, "유황불", burn)
+                                lines.append(f"샛별: {enemy['name']} 화상 {burn} → 유황불 {burn}")
                     elif snake_skill == "죽음이 다가오겠지":
                         add_keyword(target_ch, "죽음의 먹잇감", 1, cap=1)
-                        lines.append("죽음이 다가오겠지: 다음 턴 죽음의 먹잇감 부여")
+                        pull = max(0, int(actual) * 100 // max(1, int(target_ch.get("max_hp", 100))))
+                        if pull:
+                            add_keyword(target_ch, "흐트선 당김", pull)
+                        lines.append(f"죽음이 다가오겠지: 다음 턴 죽음의 먹잇감, 흐트선 {pull}% 당김")
                     elif snake_skill == "이 꼴 좀 보라지":
                         sin = max(0, int(target_ch.setdefault("statuses", {}).get("죄", 0)))
                         lost = apply_mental_damage(target_ch, sin // 2, lines, "이 꼴 좀 보라지")
