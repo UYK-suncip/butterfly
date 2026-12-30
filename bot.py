@@ -1297,6 +1297,7 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
             state["응룡_maehwacheom"] = 0
             state.pop("응룡_pending_maehwacheom", None)
             state["응룡_phase_transition"] = True
+            state.setdefault("pending_turn_result_lines", []).append("용군: 1페이즈 격파 — 체력 1600 회복, 모든 효과 제거, 2페이즈 진입")
     if current_hp > 0 and ch["hp"] <= 0:
         death_lines = trigger_ring_on_ally_death(ch)
         _, _, own_team, other_team = fate_team(ch)
