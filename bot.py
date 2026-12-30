@@ -8071,19 +8071,22 @@ async def progress_turn(interaction: discord.Interaction):
 
         p_action = queues[p_uid].pop(0)
 
-        # 적의 특정 스킬을 지정한 경우, 그 스킬 행동을 찾아 이 플레이어 행동과 먼저 연결합니다.
-        # 이미 다른 행동이 해당 적 스킬과 연결되어 큐에서 빠졌다면 이 행동은 일방 공격이 됩니다.
+        # 지정한 대상 캐릭터/적 스킬을 기준으로 실제 상대 행동을 선택합니다.
         requested_enemy_uid = p_action.get("target_uid")
         requested_skill = p_action.get("target_skill_name")
-        if requested_skill and requested_enemy_uid in enemies:
+        if requested_enemy_uid in enemies:
             enemy_queue = queues.get(requested_enemy_uid, [])
             match_index = next(
                 (i for i, queued in enumerate(enemy_queue)
-                 if queued.get("skill") == requested_skill and queued.get("enemy_ai")),
+                 if queued.get("enemy_ai") and (
+                     queued.get("skill") == requested_skill if requested_skill
+                     else True
+                 )),
                 None,
             )
             if match_index is not None:
                 e_action = enemy_queue.pop(match_index)
+                e_uid = requested_enemy_uid
                 e_skill = load_skills().get(e_action.get("skill"))
                 p_skill = load_skills().get(p_action.get("skill"))
                 can_clash = bool(
@@ -8094,25 +8097,25 @@ async def progress_turn(interaction: discord.Interaction):
                 pair_state = {
                     "_pair_state": True,
                     "player_uid": p_uid,
-                    "enemy_uid": requested_enemy_uid,
+                    "enemy_uid": e_uid,
                     "player_action": p_action,
                     "enemy_action": e_action,
                     "can_clash": can_clash,
                     "resolved": False,
                     "contexts": {},
                 }
-                # 지정한 적 스킬을 상대로 하는 행동이 먼저 처리됩니다.
                 paired_actions.append((p_uid, p_action, pair_state))
-                paired_actions.append((requested_enemy_uid, e_action, pair_state))
+                paired_actions.append((e_uid, e_action, pair_state))
                 continue
 
-            # 지정한 스킬이 이번 턴 실제 패턴에 없다면 해당 적 캐릭터를 향한 일방 공격으로 처리합니다.
+            # 지정한 적의 행동(또는 지정 스킬)이 큐에 없으면 다른 적에게 바꾸지 않고 해당 적을 향한 일방 공격.
             paired_actions.append((p_uid, p_action, {
                 "kind": "unopposed", "opponent_uid": requested_enemy_uid,
                 "rounds": [], "won": False, "no_clash": True,
             }))
             continue
 
+        # 대상을 지정하지 않은 행동만 기존 라운드 순서대로 상대 행동과 연결합니다.
         e_action = queues[e_uid].pop(0)
         p_skill = load_skills().get(p_action["skill"])
         e_skill = load_skills().get(e_action["skill"])
