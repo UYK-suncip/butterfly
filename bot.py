@@ -1409,7 +1409,7 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     reduction += fate_reduction
     reduction += 2 * int(defender.setdefault("statuses", {}).get("레바테인 절연", 0))
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
-    reduction += 2 * int(defender_statuses.get("강제 각성", 0))
+    reduction += 2 * int(defender.setdefault("statuses", {}).get("강제 각성", 0))
     damage = max(0, int(final_power) - reduction - outgoing)
     if defender.get("enemy_preset") == "응룡":
         scale = max(0, min(20, int(defender.setdefault("statuses", {}).get("뒤덮은비늘", 20))))
@@ -3639,7 +3639,7 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
         if special_effect.get("nonlethal_damage"):
             requested = int(special_effect["nonlethal_damage"])
             actual = min(requested, max(0, int(ch.get("hp", 0)) - 1))
-            ch["hp"] = max(1, int(ch.get("hp", 0)) - actual)
+            ch["hp"] = max(0, int(ch.get("hp", 0)) - actual)
             result.append(f"체력 -{actual} (사망 방지)")
         if special_effect.get("cost_hp"):
             cost_hp = int(special_effect["cost_hp"])
