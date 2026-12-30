@@ -5251,7 +5251,6 @@ class BattleWolfHuntPresetButton(discord.ui.Button):
 
     async def callback(self, interaction: discord.Interaction):
         view = self.view
-        view.selected_players.clear()
         view.selected_player_monsters = ["preset:붉은 두건의 용병"]
         view.selected_enemies = ["preset:커다랗고 나쁠 늑대"]
         await interaction.response.edit_message(content=view.summary(), view=view.rebuild())
