@@ -1497,6 +1497,7 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
 def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
                             skill: dict, lines: list[str], label: str, unopposed: bool = False) -> int:
     """아티팩트 피해 보정과 호흡/확정 크리티컬을 적용합니다."""
+    final_power += max(0, int(defender.setdefault("statuses", {}).get("대상", 0)))
     identity_stacks = max(0, int(defender.setdefault("statuses", {}).get("흐려지는 정체성", 0)))
     if identity_stacks:
         enhanced = defender.get("enemy_preset") == "네임리스"
@@ -2478,7 +2479,7 @@ def load_skills() -> dict:
                 print(f"적 스킬 건너뜀: {line!r} ({e})")
                 continue
             skill["enemy_preset"] = preset_name
-            if preset_name in ("소지 아비 마리", "응룡", "지혜의 뱀", "그리운 얼굴의 죽음") and " - " in skill["name"]:
+            if preset_name in ("소지 아비 마리", "응룡", "지혜의 뱀", "그리운 얼굴의 죽음", "붉은 두건의 용병", "커다랗고 나쁠 늑대") and " - " in skill["name"]:
                 skill["base_name"] = skill["name"].split(" - ", 1)[1]
             skill["allow_negative_coin_value"] = True
             skill["enemy_effects"] = copy.deepcopy(entry.get("effects", []))
@@ -5068,6 +5069,7 @@ class BattleSetupView(discord.ui.View):
         self.add_item(BattleConfirmButton())
         self.add_item(BattleCancelButton())
         self.add_item(BattleClearPlayersButton())
+        self.add_item(BattleWolfHuntPresetButton())
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.requester_id:
@@ -5134,6 +5136,7 @@ class BattleSetupView(discord.ui.View):
         self.add_item(BattleConfirmButton())
         self.add_item(BattleCancelButton())
         self.add_item(BattleClearPlayersButton())
+        self.add_item(BattleWolfHuntPresetButton())
         return self
 
     async def previous_page(self, interaction: discord.Interaction):
@@ -5181,6 +5184,18 @@ class BattleConfirmButton(discord.ui.Button):
             return
         await interaction.response.edit_message(content="전투 편성을 확정했습니다.", view=None)
         await start_battle_from_selection(interaction, view.selected_players + [f"player_preset:{v.split(':', 1)[1]}" for v in view.selected_player_monsters], view.selected_enemies)
+
+
+class BattleWolfHuntPresetButton(discord.ui.Button):
+    def __init__(self):
+        super().__init__(label="늑대 사냥 기본 편성", style=discord.ButtonStyle.primary, row=4)
+
+    async def callback(self, interaction: discord.Interaction):
+        view = self.view
+        view.selected_players.clear()
+        view.selected_player_monsters = ["preset:붉은 두건의 용병"]
+        view.selected_enemies = ["preset:커다랗고 나쁠 늑대"]
+        await interaction.response.edit_message(content=view.summary(), view=view.rebuild())
 
 
 class BattleClearPlayersButton(discord.ui.Button):
@@ -6830,12 +6845,15 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     modifier = 0
     if ch.get("weapon") == "미련 서린 칼끝" and weapon_effects_enabled(ch):
         modifier -= int(ch.setdefault("weapon_state", {}).get("mi_reon_clash_penalty", 0))
+    if int(statuses.get("갈 곳 잃은 분노", 0)) > 0:
+        modifier += 1
     if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
         modifier += 1
         if skill.get("base_name", skill.get("name")) in ("공간참-잔", "극공간참-절연"):
             modifier += 3
     modifier += 9 * int(ch.setdefault("items", {}).get("천살성-희", 0))
     modifier += 5 * int(ch.setdefault("items", {}).get("그리움", 0))
+    modifier += 7 * int(ch.setdefault("items", {}).get("붉은 흉터", 0))
     modifier += int(statuses.get("강제 각성", 0))
     modifier += 3 * int(statuses.get("유혹", 0))
     modifier += int(ch.setdefault("weapon_state", {}).get("consumable_clash_bonus", 0))
