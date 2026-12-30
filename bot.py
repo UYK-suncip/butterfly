@@ -1346,6 +1346,9 @@ def apply_status_damage(ch: dict, amount: int, can_stagger: bool = False) -> int
 
 def apply_mental_damage(ch: dict, amount: int, lines: list[str], source: str) -> int:
     """정신력 피해를 적용하고 십자가의 첫 턴 보호를 처리합니다."""
+    if ch.get("enemy_preset") in ("붉은 두건의 용병", "커다랗고 나쁠 늑대"):
+        ch["mentality"] = 30
+        return 0
     requested = max(0, int(amount))
     if ch.get("enemy_preset") != "그리운 얼굴의 죽음":
         requested += max(0, int(ch.setdefault("statuses", {}).get("그리움", 0))) // 3
@@ -3040,6 +3043,10 @@ def battle_outcome(battle: dict) -> Optional[str]:
         merc = CHARACTERS[merc_uid]
         wolf = CHARACTERS[wolf_uid]
         state = battle.setdefault("wolf_hunt_state", {})
+        if state.get("mercenary_fell_first"):
+            return "enemies"
+        if state.get("wolf_killed_by_mercenary"):
+            return "players"
         if is_dead(merc) and not is_dead(wolf) and not state.get("mercenary_fell_first"):
             state["mercenary_fell_first"] = True
             for ally_uid in list(battle.get("players", [])):
@@ -5945,6 +5952,14 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
     if defender.get("enemy_preset") == "커다랗고 나쁠 늑대" and attacker_uid:
         defender.setdefault("weapon_state", {})["last_damage_source_uid"] = attacker_uid
     actual = apply_damage(defender, damage)
+    if attacker.get("enemy_preset") == "커다랗고 나쁠 늑대" and defender.get("hp", 0) > 0 and int(defender.get("hp", 0)) * 20 < max(1, int(defender.get("max_hp", 100))):
+        eaten = attacker.setdefault("weapon_state", {}).setdefault("wolf_eaten_targets", [])
+        defender_uid = next((uid for uid, candidate in CHARACTERS.items() if candidate is defender), None)
+        if defender_uid and defender_uid not in eaten:
+            eaten.append(defender_uid)
+            defender.setdefault("weapon_state", {}).setdefault("turn_start_timers", []).append({"status": "식사", "amount": 1, "remaining": 1, "label": "잡아먹어버린다!"})
+            defender.setdefault("weapon_state", {})["식사_대기"] = 3
+            lines.append(f"잡아먹어버린다!: {defender['name']} — 다음 턴 식사 부여")
     if power > hp_before and damage < hp_before and not is_dead(defender):
         try_first_ego_awakening(defender, "survived_overkill", lines)
     if not is_dead(defender):
@@ -7133,7 +7148,8 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
             self_kw("힘", 1)
     if ch.get("enemy_preset") == "커다랗고 나쁠 늑대" and target_ch is not None:
         if target_ch.get("enemy_preset") == "붉은 두건의 용병":
-            gained = add_keyword(target_ch, "분노", 1, lines=lines)
+            anger_gain = 2 if name.endswith("포효") else 1
+            gained = add_keyword(target_ch, "분노", anger_gain, lines=lines)
             lines.append(f"분노: 늑대에게 피격 — 분노 +{gained}")
         if name.endswith("섬뜩한 발톱"):
             ch.setdefault("weapon_state", {}).setdefault("turn_start_timers", []).append({"status": "힘", "amount": 1, "remaining": 1, "label": "섬뜩한 발톱"})
@@ -8163,6 +8179,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 )
             found["damage_flat_bonus"] = int(st.get("制", 0)) + int(st.get("獨", 0)) // 2
     if ch.get("enemy_preset") == "붉은 두건의 용병":
+        if int(ch.setdefault("statuses", {}).get("갈 곳 잃은 분노", 0)) > 0:
+            special["indiscriminate"] = True
         anger = max(0, int(ch.setdefault("statuses", {}).get("분노", 0)))
         special["flat_power"] = int(special.get("flat_power", 0)) + anger // 3
         if int(ch.setdefault("statuses", {}).get("갈 곳 잃은 분노", 0)) > 0:
