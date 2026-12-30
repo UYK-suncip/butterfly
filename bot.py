@@ -2446,7 +2446,7 @@ def load_skills() -> dict:
                 print(f"적 스킬 건너뜀: {line!r} ({e})")
                 continue
             skill["enemy_preset"] = preset_name
-            if preset_name in ("소지 아비 마리", "응룡") and " - " in skill["name"]:
+            if preset_name in ("소지 아비 마리", "응룡", "지혜의 뱀") and " - " in skill["name"]:
                 skill["base_name"] = skill["name"].split(" - ", 1)[1]
             skill["allow_negative_coin_value"] = True
             skill["enemy_effects"] = copy.deepcopy(entry.get("effects", []))
