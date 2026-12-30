@@ -1505,7 +1505,19 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
     if awakened_stacks:
         final_power += awakened_stacks * 3
         lines.append(f"{label}: 강제 각성 {awakened_stacks} — 주는 위력 +{awakened_stacks * 3}")
+    serpent_skill = str(skill.get("base_name", skill.get("name", "")))
+    if attacker.get("enemy_preset") == "지혜의 뱀" and serpent_skill == "먹어보고 싶지 않나?":
+        fruit = max(0, int(defender.setdefault("statuses", {}).get("첫 죄의 과실", 0)))
+        final_power = max(0, int(final_power) - 3 * fruit)
+        if fruit:
+            lines.append(f"먹어보고 싶지 않나?: 첫 죄의 과실 {fruit} — 최종 위력 -{3 * fruit}")
     damage = calculate_damage(final_power, attacker, defender, skill)
+    if attacker.get("enemy_preset") == "지혜의 뱀" and serpent_skill == "먹어보고 싶지 않나?" and int(defender.setdefault("statuses", {}).get("첫 죄의 과실", 0)) <= 0:
+        damage = int(damage * 1.5)
+        lines.append("먹어보고 싶지 않나?: 첫 죄의 과실이 없는 대상 — 피해량 +50%")
+    if defender.get("enemy_preset") == "지혜의 뱀" and int(defender.setdefault("statuses", {}).get("조롱", 0)) > 0 and int(attacker.setdefault("statuses", {}).get("첫 죄의 과실", 0)) > 0:
+        damage = int(damage * 0.34)
+        lines.append("조롱: 첫 죄의 과실 보유자에게 받는 피해 -66%")
     bird_skill = str(skill.get("base_name", skill.get("name", "")))
     if attacker.get("enemy_preset") == "벽새" and bird_skill in ("새의 발버둥", "모조된 날개") and skill.get("_wallbird_bonus_allowed", True):
         sinking = max(0, int(defender.setdefault("statuses", {}).get("침잠", 0)))
