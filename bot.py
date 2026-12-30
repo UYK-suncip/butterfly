@@ -1642,14 +1642,6 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             defenses.remove(effect)
     lines = []
     state = ch.setdefault("weapon_state", {})
-    for keyword, amount in state.pop("brick_temporary_statuses", {}).items():
-        current = max(0, int(statuses.get(keyword, 0)))
-        remaining = max(0, current - int(amount))
-        if remaining:
-            statuses[keyword] = remaining
-        else:
-            statuses.pop(keyword, None)
-        lines.append(f"모든 것이 들어있는 벽돌: {keyword} 효과 종료")
     timers = state.get("consumable_timers", [])
     remaining_timers = []
     for timer in timers:
@@ -1876,6 +1868,14 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
     if weapon_state.pop("holy_first_turn_protection", False):
         lines.append("십자가 [신성]: 첫 턴 보호 종료 (전투당 1회)")
 
+    for keyword, amount in state.pop("brick_temporary_statuses", {}).items():
+        current = max(0, int(statuses.get(keyword, 0)))
+        remaining = max(0, current - int(amount))
+        if remaining:
+            statuses[keyword] = remaining
+        else:
+            statuses.pop(keyword, None)
+        lines.append(f"모든 것이 들어있는 벽돌: {keyword} 효과 종료")
     if weapon_state.pop("flow_line_notice", False):
         lines.append("흐트러짐선 도달: 행동 불가 및 예약 스킬 취소 처리")
     if ch.get("armor") == "리우 제식 도복":
@@ -3705,7 +3705,7 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
             result.append(f"{int(special_effect.get('duration', 1))}턴간 턴 시작 시 {special_effect['turn_start_status']} +{int(special_effect.get('turn_start_amount', 1))}")
         if special_effect.get("random_status"):
             candidates = [str(entry.get("name")) for entry in load_status_keywords()
-                          if entry.get("name") and entry.get("name") not in ("흑역사",)]
+                          if entry.get("name") and entry.get("name") not in ("기법", "진동")]
             if candidates:
                 chosen = random.choice(candidates)
                 gained = add_keyword(ch, chosen, int(special_effect.get("random_status", 1)))
