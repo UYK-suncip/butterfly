@@ -58,6 +58,24 @@ jobs:
           assert reunion["always_max"] and reunion["no_clash"]
           assert "reunion" in reunion["special_effects"]
           print(f"OK: {len(grieving_expected)} Grieving Face skills loaded")
+          wolf_presets = bot.load_enemy_presets()
+          merc_name = "붉은 두건의 용병"
+          wolf_name = "커다랗고 나쁠 늑대"
+          assert wolf_presets[merc_name]["hp"] == 800
+          assert wolf_presets[wolf_name]["hp"] == 1100
+          assert len(wolf_presets[merc_name]["pattern"]) == 6
+          assert len(wolf_presets[wolf_name]["pattern"]) == 3
+          wolf_skills = [
+              "숨고르기", "야수 사냥", "파열탄", "광분", "망설임 없는 일격",
+              "섬뜩한 발톱", "흉포한 송곳니", "피로 물든 사냥", "포효", "잡아먹어버린다!",
+          ]
+          missing_wolf = [name for name in wolf_skills if f"{merc_name} - {name}" not in skills and f"{wolf_name} - {name}" not in skills]
+          assert not missing_wolf, f"늑대 사냥 스킬 파싱 실패: {missing_wolf}"
+          assert skills[f"{merc_name} - 광분"]["weight"] == 5
+          assert skills[f"{merc_name} - 망설임 없는 일격"]["weight"] == 5
+          assert skills[f"{wolf_name} - 포효"]["weight"] == 5
+          assert hasattr(bot, "BattleWolfHuntPresetButton")
+          print(f"OK: Wolf Hunt encounter presets and {len(wolf_skills)} skills loaded")
           PY
       - name: Validate data JSON
         run: |
