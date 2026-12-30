@@ -1246,8 +1246,6 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
     """피해 적용. 화상 외 피해가 흐트러짐선을 넘으면 행동 불가를 발생시킵니다."""
     current_hp = max(0, int(ch.get("hp", 0)))
     requested = max(0, int(amount))
-    if ch.get("enemy_preset") != "그리운 얼굴의 죽음":
-        requested += max(0, int(ch.setdefault("statuses", {}).get("그리움", 0))) // 3
     fruit = max(0, int(ch.setdefault("statuses", {}).get("첫 죄의 과실", 0)))
     if fruit:
         requested = int(requested * (1 + 0.10 * fruit))
@@ -1349,6 +1347,8 @@ def apply_status_damage(ch: dict, amount: int, can_stagger: bool = False) -> int
 def apply_mental_damage(ch: dict, amount: int, lines: list[str], source: str) -> int:
     """정신력 피해를 적용하고 십자가의 첫 턴 보호를 처리합니다."""
     requested = max(0, int(amount))
+    if ch.get("enemy_preset") != "그리운 얼굴의 죽음":
+        requested += max(0, int(ch.setdefault("statuses", {}).get("그리움", 0))) // 3
     if ch.get("enemy_preset") == "놀아줄래":
         ch["mentality"] = 25
         return 0
@@ -6837,7 +6837,6 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
             modifier += 3
     modifier += 9 * int(ch.setdefault("items", {}).get("천살성-희", 0))
     modifier += 5 * int(ch.setdefault("items", {}).get("그리움", 0))
-    modifier += 10 * int(ch.setdefault("items", {}).get("아릿함", 0))
     modifier += int(statuses.get("강제 각성", 0))
     modifier += 3 * int(statuses.get("유혹", 0))
     modifier += int(ch.setdefault("weapon_state", {}).get("consumable_clash_bonus", 0))
