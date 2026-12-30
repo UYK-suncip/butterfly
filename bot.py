@@ -1804,7 +1804,7 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
                 state["이기심_남은턴"] = remaining
     sulfur = max(0, int(statuses.get("유황불", 0)))
     if sulfur:
-        actual = apply_damage(ch, sulfur, can_stagger=False)
+        actual = apply_status_damage(ch, sulfur, can_stagger=False)
         pull = int(sulfur / 10)
         if pull:
             add_keyword(ch, "흐트선 당김", pull)
@@ -1814,7 +1814,7 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         lines.append("죽음의 먹잇감: 다음 턴부터 발동 대기")
     elif int(statuses.get("죽음의 먹잇감", 0)) > 0 and (int(ch.get("hp", 0)) <= 10 or int(statuses.get("죄", 0)) >= 66):
         carried = int(statuses.get("화상", 0)) + sulfur
-        actual = apply_damage(ch, 6666, can_stagger=False)
+        actual = apply_status_damage(ch, 6666, can_stagger=False)
         lines.append(f"죽음의 먹잇감: 고정 피해 {actual}")
         if is_dead(ch) and carried:
             _, _, _, opponents = fate_team(ch)
@@ -1844,13 +1844,13 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             sadness = max(0, int(statuses.get("불확실한 슬픔의 감정", 0)))
             if damage and sadness:
                 damage = int(damage * (1 + sadness / 100))
-            actual = apply_damage(ch, damage, can_stagger=False)
+            actual = apply_status_damage(ch, damage, can_stagger=False)
             lines.append(f"화상 {stacks}스택: 체력 -{actual}" +
                          (f" (불확실한 슬픔의 감정 +{sadness}%)" if sadness else ""))
         elif keyword == "흑염":
             burn_stacks = max(0, int(statuses.get("화상", 0)))
             requested = stacks * burn_stacks
-            actual = apply_damage(ch, requested, can_stagger=False)
+            actual = apply_status_damage(ch, requested, can_stagger=False)
             statuses.pop("흑염", None)
             lines.append(f"흑염 {stacks} × 화상 {burn_stacks}: 체력 -{actual}, 흑염 소멸")
         elif keyword == "흑역사":
@@ -1873,7 +1873,7 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
                 actual = apply_mental_damage(ch, 5 * triggered, lines, f"회전 {triggered}회")
                 lines.append(f"회전: 정신력 -{actual} ({triggered}회 발동)")
         elif keyword == "동상":
-            actual = apply_damage(ch, 2 * stacks)
+            actual = apply_status_damage(ch, 2 * stacks)
             mental = apply_mental_damage(ch, 5 * stacks, lines, f"동상 {stacks}스택")
             lines.append(f"동상 {stacks}스택: 체력 -{actual}, 정신력 -{mental}")
         elif keyword == "내면":
@@ -1886,7 +1886,7 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
                 lines.append(f"수해: 체력 +{healed}")
         elif keyword == "방사능":
             damage = stacks * 2
-            actual = apply_damage(ch, damage)
+            actual = apply_status_damage(ch, damage)
             lines.append(f"방사능 {stacks}스택: 체력 -{actual}")
         elif keyword == "밀랍 날개":
             cost = stacks * 3
@@ -2054,7 +2054,7 @@ def apply_turn_start_effects(uid: str) -> list[str]:
                 add_keyword(CHARACTERS[chosen], "유혹", 1, cap=1)
                 CHARACTERS[chosen]["cost"] = max(int(CHARACTERS[chosen].get("cost", 0)), int(CHARACTERS[chosen].get("max_cost", 10)))
                 lines.append(f"뱀의 유혹: {CHARACTERS[chosen]['name']}에게 유혹 부여, 코스트 최댓값 고정")
-            total_fruit = sum(int(CHARACTERS[x].setdefault("statuses", {}).get("첫 죄의 과실", 0)) for x in living)
+            total_fruit = sum(max(0, int(CHARACTERS[x].setdefault("statuses", {}).get("첫 죄의 과실", 0))) for x in active_battle.get("players", []) + active_battle.get("enemies", []) if x in CHARACTERS and not is_dead(CHARACTERS[x]))
             for x in living:
                 add_keyword(CHARACTERS[x], "죄", 1 + total_fruit)
             if living:
@@ -5678,7 +5678,7 @@ def trigger_burn_once(attacker: dict, defender: dict, lines: list[str], label: s
     sadness = max(0, int(defender.setdefault("statuses", {}).get("불확실한 슬픔의 감정", 0)))
     if damage and sadness:
         damage = int(damage * (1 + sadness / 100))
-    actual = apply_damage(defender, damage, can_stagger=False)
+    actual = apply_status_damage(defender, damage, can_stagger=False)
     passion = max(0, int(attacker.setdefault("statuses", {}).get("격정의 마음", 0)))
     mental_gain = burn // 5 if passion else 0
     if mental_gain:
@@ -5789,12 +5789,12 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
     if bleed and defender.get("enemy_preset") == "소지 아비 마리":
         bleed = int(bleed * 0.5)
     if bleed:
-        actual_bleed = apply_damage(defender, bleed)
+        actual_bleed = apply_status_damage(defender, bleed)
         lines.append(f"{label} 출혈 발동: {actual_bleed}")
     ruin = int(defender.setdefault("statuses", {}).get("괴괴(怪壞)", 0))
     if ruin:
         extra = (int(skill.get("coins", 1)) // 2) * ruin
-        actual_ruin = apply_damage(defender, extra)
+        actual_ruin = apply_status_damage(defender, extra)
         lines.append(f"{label} 괴괴(怪壞) 피해: {actual_ruin}")
     apply_mirror_passive(attacker, defender, lines, "공격자")
     apply_mirror_passive(defender, attacker, lines, "피격자")
@@ -5829,7 +5829,7 @@ def trigger_sinking_on_hit(target: dict, lines: list[str], label: str) -> None:
     torn_wing = max(0, int(statuses.get("찢어진 날개", 0)))
     if torn_wing:
         extra = int(stacks * 1.5) * torn_wing
-        actual_extra = apply_damage(target, extra, can_stagger=False)
+        actual_extra = apply_status_damage(target, extra, can_stagger=False)
         if actual_extra:
             lines.append(f"찢어진 날개: 침잠 {stacks} 비례 추가 피해 {actual_extra}")
     mental_damage = stacks // 2
@@ -6163,7 +6163,7 @@ def apply_blood_calamity(attacker: dict, defender: dict, lines: list[str], label
         return
     bleed = max(0, int(defender.setdefault("statuses", {}).get("출혈", 0)))
     if chance_hit(40) and bleed:
-        actual = apply_damage(defender, bleed)
+        actual = apply_status_damage(defender, bleed)
         lines.append(f"{label} 혈겁: 출혈 {bleed} 1회 발동, 피해 {actual}")
     healed = apply_healing(attacker, bleed // 4)
     if healed:
@@ -6181,7 +6181,7 @@ def trigger_rupture_on_hit(defender: dict, lines: list[str], label: str) -> int:
     damage = int(base_damage * (1 + efringo * 0.05))
     if defender.get("enemy_preset") == "소지 아비 마리":
         damage = int(damage * 0.5)
-    actual = apply_damage(defender, damage)
+    actual = apply_status_damage(defender, damage)
     lines.append(
         f"{label} 파열: 기본 피해 {base_damage}, 에프링고 {efringo} "
         f"(피해 +{efringo * 5}%) → 실제 피해 {actual}"
@@ -6202,7 +6202,7 @@ def resolve_stipamen(defender: dict, lines: list[str], label: str) -> int:
     current_hp = int(defender.get("hp", 0))
     statuses.pop("파열", None)
     statuses.pop("에프링고(effríngo)", None)
-    actual = apply_damage(defender, execute_damage)
+    actual = apply_status_damage(defender, execute_damage)
     lines.append(
         f"{label} 스티파멘: 체력 {current_hp} ≤ "
         f"(파열 {rupture}/2 × 에프링고 {efringo}/2) {execute_damage} — "
@@ -8240,12 +8240,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             if bleed and target_ch.get("enemy_preset") == "소지 아비 마리":
                 bleed = int(bleed * 0.5)
             if bleed:
-                actual = apply_damage(target_ch, bleed)
+                actual = apply_status_damage(target_ch, bleed)
                 lines.append(f"출혈 발동: {actual}")
             ruin = 0 if guarded or evaded or not skill_activates else int(target_ch.setdefault("statuses", {}).get("괴괴(怪壞)", 0))
             if ruin:
                 extra = (int(found["coins"]) // 2) * ruin
-                actual = apply_damage(target_ch, extra)
+                actual = apply_status_damage(target_ch, extra)
                 lines.append(f"괴괴(怪壞) 피해: {actual}")
             if target_ch["hp"] <= 0 and target_uid in other_team and ch.get("weapon") == "혈겁마도-업(業)":
                 healed = apply_healing(ch, max(1, int(ch.get("max_hp", 100) * 0.20)))
