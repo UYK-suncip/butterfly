@@ -7139,10 +7139,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     found, special = prepare_effective_skill(base, ch, uid, own_team)
     if int(ch.setdefault("statuses", {}).get("유혹", 0)) > 0:
         special["flat_power"] = int(special.get("flat_power", 0)) + 3
-        if chance_hit(66):
+        if action.get("_temptation_convert"):
             fruit_line = "선과 악을 알게하는 열매: 1코인/코인값+1 [성질:타격/베기] [자신에게 첫 죄의 과실 1 부여] [합 불가능] [0]"
             found = parse_skill(fruit_line)
             found["base_name"] = "선과 악을 알게하는 열매"
+            found["no_clash"] = True
             special["base_name"] = "선과 악을 알게하는 열매"
             lines.append("유혹: 66% 발동 — 사용 스킬이 선과 악을 알게하는 열매로 변경")
     if ch.get("enemy_preset") == "지혜의 뱀":
@@ -8838,6 +8839,13 @@ async def progress_turn(interaction: discord.Interaction):
             and any(action.get("skill") == marked_skill for action in queues.get(participant_uid, []))
         )
 
+    for player_uid in players:
+        player = CHARACTERS.get(player_uid)
+        if not player:
+            continue
+        if int(player.setdefault("statuses", {}).get("유혹", 0)) > 0:
+            for queued_action in queues.get(player_uid, []):
+                queued_action["_temptation_convert"] = chance_hit(66)
     await interaction.response.defer()
     actions = []
     p_cursor = battle.get("player_cursor", 0)
@@ -8899,8 +8907,20 @@ async def progress_turn(interaction: discord.Interaction):
             }))
             continue
 
-        p_skill = load_skills().get(p_action.get("skill"))
-        e_skill = load_skills().get(e_action.get("skill"))
+        p_skill = copy.deepcopy(load_skills().get(p_action.get("skill")))
+        e_skill = copy.deepcopy(load_skills().get(e_action.get("skill")))
+        if p_action.get("_temptation_convert") and p_skill:
+            p_skill["no_clash"] = True
+        if e_action.get("_temptation_convert") and e_skill:
+            e_skill["no_clash"] = True
+        p_character = CHARACTERS[p_uid]
+        e_character = CHARACTERS[e_uid]
+        if p_character.get("enemy_preset") == "지혜의 뱀" and p_skill and p_skill.get("name", "").endswith("어리석구나"):
+            target_id = p_action.get("target_uid") or e_uid
+            p_skill["coins"] = max(0, int(CHARACTERS.get(target_id, {}).setdefault("statuses", {}).get("죄", 0)) // 2) if target_id in CHARACTERS else 0
+        if e_character.get("enemy_preset") == "지혜의 뱀" and e_skill and e_skill.get("name", "").endswith("어리석구나"):
+            target_id = e_action.get("target_uid") or p_uid
+            e_skill["coins"] = max(0, int(CHARACTERS.get(target_id, {}).setdefault("statuses", {}).get("죄", 0)) // 2) if target_id in CHARACTERS else 0
         can_clash = bool(
             p_skill and e_skill
             and p_skill.get("coins", 0) > 0 and e_skill.get("coins", 0) > 0
@@ -9013,6 +9033,10 @@ async def progress_turn(interaction: discord.Interaction):
                     e_skill = load_skills()[clash_holder["enemy_action"]["skill"]]
                     p_found, _ = prepare_effective_skill(p_skill, CHARACTERS[p_uid], p_uid, set(players))
                     e_found, _ = prepare_effective_skill(e_skill, CHARACTERS[e_uid], e_uid, set(enemies))
+                    if p_char.get("enemy_preset") == "지혜의 뱀" and p_found.get("base_name") == "어리석구나":
+                        p_found["coins"] = max(0, int(e_char.setdefault("statuses", {}).get("죄", 0)) // 2)
+                    if e_char.get("enemy_preset") == "지혜의 뱀" and e_found.get("base_name") == "어리석구나":
+                        e_found["coins"] = max(0, int(p_char.setdefault("statuses", {}).get("죄", 0)) // 2)
                     for actor_uid, actor_skill in (
                         (p_uid, clash_holder["player_action"]["skill"]),
                         (e_uid, clash_holder["enemy_action"]["skill"]),
@@ -9050,6 +9074,12 @@ async def progress_turn(interaction: discord.Interaction):
                         e_mod -= 6
                     if p_char.get("enemy_preset") == "지혜의 뱀" and p_found.get("base_name") == "너희의 권리다" and int(e_status.get("유혹", 0)) > 0:
                         p_mod -= 6
+                    if e_char.get("enemy_preset") == "지혜의 뱀" and e_found.get("base_name") == "먹어보고 싶지 않나?":
+                        p_fruit_holders = sum(1 for member_uid in players if member_uid in CHARACTERS and not is_dead(CHARACTERS[member_uid]) and int(CHARACTERS[member_uid].setdefault("statuses", {}).get("첫 죄의 과실", 0)) > 0)
+                        e_mod -= 2 * p_fruit_holders
+                    if p_char.get("enemy_preset") == "지혜의 뱀" and p_found.get("base_name") == "먹어보고 싶지 않나?":
+                        e_fruit_holders = sum(1 for member_uid in enemies if member_uid in CHARACTERS and not is_dead(CHARACTERS[member_uid]) and int(CHARACTERS[member_uid].setdefault("statuses", {}).get("첫 죄의 과실", 0)) > 0)
+                        p_mod -= 2 * e_fruit_holders
                     if (e_char.get("enemy_preset") == "놀아줄래"
                             and e_found.get("base_name") == "난 가위를 낼게, 넌?"
                             and int(p_status.get("찜", 0)) > 0):
