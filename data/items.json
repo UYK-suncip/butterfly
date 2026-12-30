@@ -176,6 +176,155 @@
         "damage_bonus": 5,
         "incoming_power_bonus_if_hp_percent": 5
       }
+    },
+    {
+      "name": "간식",
+      "desc": "체력 5 회복",
+      "type": "usable",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "heal": 5
+      }
+    },
+    {
+      "name": "이차원 간식",
+      "desc": "체력 5 감소. 이 효과로는 사망하지 않는다.",
+      "type": "usable",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "nonlethal_damage": 5
+      }
+    },
+    {
+      "name": "썬칩",
+      "desc": "체력 5 회복, 자신에게 화상 5 부여.",
+      "type": "usable",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "heal": 5,
+        "burn": 5
+      }
+    },
+    {
+      "name": "알사탕",
+      "desc": "체력 5 회복, 이번 턴 받는 피해 -4.",
+      "type": "usable",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "heal": 5,
+        "incoming_reduction": 4
+      }
+    },
+    {
+      "name": "우울제",
+      "desc": "정신력 -5.",
+      "type": "usable",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "mentality": -5
+      }
+    },
+    {
+      "name": "항우울제",
+      "desc": "정신력 +5.",
+      "type": "usable",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "mentality": 5
+      }
+    },
+    {
+      "name": "사환",
+      "desc": "자신에게 주살[독] 부여, 이번 턴 합 위력 +1. 주살[독]: 크리티컬 당할 시 받는 위력 +2.",
+      "type": "usable",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "status": "주살[독]",
+        "status_amount": 1,
+        "clash_bonus": 1
+      }
+    },
+    {
+      "name": "오렌지맛 뀽뀽이",
+      "desc": "체력 10 회복, 3턴 뒤 정신력 -10.",
+      "type": "usable",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "heal": 10,
+        "delayed_mentality": -10,
+        "delay": 3
+      }
+    },
+    {
+      "name": "사과",
+      "desc": "체력 3 회복.",
+      "type": "usable",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "heal": 3
+      }
+    },
+    {
+      "name": "웰치어스",
+      "desc": "3턴간 턴 종료 시 체력 5 회복, 정신력 -5.",
+      "type": "usable",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "periodic_heal": 5,
+        "periodic_mentality": -5,
+        "duration": 3
+      }
+    },
+    {
+      "name": "각성제",
+      "desc": "체력 10을 소모해 자신에게 강제 각성 1 부여. 강제 각성 수치당 위력 +3, 받는 피해 -2, 합 위력 +1. 턴 종료 시 정신력을 수치×5 회복하며, 수치 2 이상이면 사망.",
+      "type": "usable",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "cost_hp": 10,
+        "status": "강제 각성",
+        "status_amount": 1
+      }
+    },
+    {
+      "name": "벽새모이",
+      "desc": "체력 1+(잃은 체력÷5) 회복.",
+      "type": "usable",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "heal_lost_divisor": 5,
+        "heal_base": 1
+      }
+    },
+    {
+      "name": "눈 뭉탱이",
+      "desc": "체력 1 회복. SnowBall이 사용하면 체력과 정신력 5 회복.",
+      "type": "usable",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "heal": 1,
+        "snowball_heal": 5,
+        "snowball_mentality": 5
+      }
+    },
+    {
+      "name": "번개모양 과자",
+      "desc": "체력 8 회복. 사용 시 다음 턴 랜덤한 스킬 하나를 사용할 수 없다.",
+      "type": "usable",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "heal": 8,
+        "disable_random_skill": 1
+      }
+    },
+    {
+      "name": "경상도식 김치",
+      "desc": "체력 2 회복.",
+      "type": "usable",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "heal": 2
+      }
     }
   ]
 }
