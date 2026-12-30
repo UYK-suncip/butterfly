@@ -8970,6 +8970,38 @@ async def progress_turn(interaction: discord.Interaction):
             }))
             continue
 
+        # 지혜의 뱀은 예약한 목표를 실제 합 상대와 공격 대상으로 유지합니다.
+        if (requested_enemy_uid not in enemies
+                and CHARACTERS.get(e_uid, {}).get("enemy_preset") == "지혜의 뱀"):
+            preferred_uid = e_action.get("target_uid")
+            if preferred_uid in players and preferred_uid != p_uid:
+                if preferred_uid not in CHARACTERS or is_dead(CHARACTERS[preferred_uid]):
+                    preferred_candidates = [x for x in players if x in CHARACTERS and not is_dead(CHARACTERS[x])]
+                    charmed_candidates = [x for x in preferred_candidates if int(CHARACTERS[x].setdefault("statuses", {}).get("유혹", 0)) > 0]
+                    if charmed_candidates:
+                        preferred_candidates = charmed_candidates
+                    preferred_uid = random.choice(preferred_candidates) if preferred_candidates else None
+                preferred_queue = queues.get(preferred_uid, []) if preferred_uid else []
+                preferred_action = preferred_queue[0] if preferred_queue else None
+                can_use_preferred_action = (
+                    preferred_action is not None
+                    and preferred_action.get("target_uid") in (None, e_uid)
+                )
+                if can_use_preferred_action:
+                    queues[p_uid].insert(0, p_action)
+                    p_uid = preferred_uid
+                    p_action = queues[p_uid].pop(0)
+                else:
+                    queues[p_uid].insert(0, p_action)
+                    paired_actions.append((e_uid, e_action, {
+                        "kind": "unopposed",
+                        "opponent_uid": preferred_uid,
+                        "rounds": [],
+                        "won": False,
+                        "no_clash": True,
+                    }))
+                    continue
+
         p_skill = copy.deepcopy(load_skills().get(p_action.get("skill")))
         e_skill = copy.deepcopy(load_skills().get(e_action.get("skill")))
         if p_action.get("_temptation_convert") and p_skill:
