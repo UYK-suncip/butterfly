@@ -7101,15 +7101,6 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
         elif name == "회고" and int(target_ch.setdefault("statuses", {}).get("그리움", 0)) >= 3:
             add_keyword(target_ch, "그리움", 1, lines=lines)
             lines.append("회고: 대상 그리움 3 이상 — 그리움 +1")
-        elif name == "한 그리움이 다른 그리움에게" and had_clash and clash_won:
-            _, active_battle = find_battle_for_character(ch)
-            if active_battle:
-                opposing = active_battle.get("players", []) if uid in active_battle.get("enemies", []) else active_battle.get("enemies", [])
-                for target_id in opposing:
-                    if target_id in CHARACTERS and not is_dead(CHARACTERS[target_id]):
-                        add_keyword(CHARACTERS[target_id], "그리움", 1, lines=lines)
-                add_keyword(target_ch, "그리움", 1, lines=lines)
-                lines.append("한 그리움이 다른 그리움에게: 합 승리 — 모든 적 그리움 +1, 합 상대 추가 +1")
         elif name == "재회" and is_dead(target_ch):
             _, active_battle = find_battle_for_character(ch)
             if active_battle:
@@ -7339,8 +7330,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             special["base_name"] = "선과 악을 알게하는 열매"
             lines.append("유혹: 66% 발동 — 사용 스킬이 선과 악을 알게하는 열매로 변경")
     if ch.get("enemy_preset") == "그리운 얼굴의 죽음":
-        if special["base_name"] == "그 날의 손길" and action.get("target_uid") in CHARACTERS:
-            target_longing = max(0, int(CHARACTERS[action["target_uid"]].setdefault("statuses", {}).get("그리움", 0)))
+        if special["base_name"] == "그 날의 손길" and (clash_context.get("opponent_uid") or action.get("target_uid")) in CHARACTERS:
+            power_target_uid = clash_context.get("opponent_uid") or action.get("target_uid")
+            target_longing = max(0, int(CHARACTERS[power_target_uid].setdefault("statuses", {}).get("그리움", 0)))
             found["value"] = int(found.get("value", 0)) + target_longing
             lines.append(f"그 날의 손길: 대상 그리움 {target_longing} — 코인값 +{target_longing}")
         if special["base_name"] == "한 그리움이 다른 그리움에게" and clash_context.get("kind") == "clash" and not clash_context.get("won", False):
@@ -8710,6 +8702,19 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         grant_skill_keywords(special["base_name"], ch, None if evaded else target_ch, own_team, uid, special,
                              lines, touched, found["coins"], clash_won,
                              clash_context is not None and not no_clash_action and not found.get("no_clash", False))
+        if (skill_activates and not evaded and ch.get("enemy_preset") == "그리운 얼굴의 죽음"
+                and special["base_name"] == "한 그리움이 다른 그리움에게"
+                and clash_context.get("kind") == "clash" and clash_won):
+            for target_id in other_team:
+                if target_id in CHARACTERS and not is_dead(CHARACTERS[target_id]):
+                    add_keyword(CHARACTERS[target_id], "그리움", 1, lines=lines)
+                    touched.add(target_id)
+            clash_target_uid = clash_context.get("opponent_uid")
+            clash_target = CHARACTERS.get(clash_target_uid) if clash_target_uid else None
+            if clash_target is not None:
+                add_keyword(clash_target, "그리움", 1, lines=lines)
+                touched.add(clash_target_uid)
+            lines.append("한 그리움이 다른 그리움에게: 합 승리 — 모든 적 그리움 +1, 합 상대 추가 +1")
         if (skill_activates and not evaded and ch.get("ego_state", {}).get("name") == "집행권고"
                 and special["base_name"] in ("심판선고", "재판진행", "죄형집행", "사형집행")
                 and target_uid):
