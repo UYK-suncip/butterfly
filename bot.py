@@ -8593,6 +8593,12 @@ async def progress_turn(interaction: discord.Interaction):
             turn_actions = pattern[(int(battle.get("round", 1)) - 1) % len(pattern)]
             for skill_name, count in turn_actions:
                 planned.extend([skill_name] * int(count))
+            if enemy.get("enemy_preset") == "지혜의 뱀":
+                total_fruit = sum(max(0, int(CHARACTERS[x].setdefault("statuses", {}).get("첫 죄의 과실", 0))) for x in players if x in CHARACTERS and not is_dead(CHARACTERS[x]))
+                selected = preset.get("alternate_pattern", []) if total_fruit >= 6 else pattern
+                if selected:
+                    actions = selected[(int(battle.get("round", 1)) - 1) % len(selected)]
+                    planned = [name for name, count in actions for _ in range(int(count))]
             if (enemy.get("enemy_preset") == "소지 아비 마리"
                     and (int(enemy.setdefault("statuses", {}).get("잔", 0)) > 0
                          or int(enemy.setdefault("statuses", {}).get("극", 0)) > 0)):
@@ -9301,6 +9307,19 @@ async def progress_turn(interaction: discord.Interaction):
                 touched.add(winner_uid)
             progress_lines.append("네임리스 격파 보상: 모든 승리자에게 **당신의 이름은? ×1**, **헌 종이 ×1** (최대 체력 +1)")
             save_characters()
+        if outcome == "players" and any(CHARACTERS.get(uid, {}).get("enemy_preset") == "지혜의 뱀" for uid in enemies):
+            for winner_uid in players:
+                winner = CHARACTERS.get(winner_uid)
+                if not winner:
+                    continue
+                inventory = winner.setdefault("items", {})
+                inventory["순수성"] = int(inventory.get("순수성", 0)) + 1
+                increase_max_hp(winner, 275)
+                currencies = winner.setdefault("currencies", {})
+                currencies["지혜 나무의 열매"] = int(currencies.get("지혜 나무의 열매", 0)) + 1
+                touched.add(winner_uid)
+            progress_lines.append("지혜의 뱀 격파 보상: 비소모 아이템 **순수성 ×1** (최대 체력 +275), 특급 재화 **지혜 나무의 열매 ×1**")
+            save_characters()
         if outcome == "players" and any(CHARACTERS.get(uid, {}).get("enemy_preset") == "벽새" for uid in enemies):
             for winner_uid in players:
                 winner = CHARACTERS.get(winner_uid)
@@ -9831,6 +9850,12 @@ async def view_enemy_status(interaction: discord.Interaction, target: str):
                 if phase_pattern:
                     phase_round = max(1, int(battle.get("round", 1)) - int(enemy.setdefault("weapon_state", {}).get("응룡_phase_start_round", 0))) if phase >= 2 else int(battle.get("round", 1))
                     actions = phase_pattern[(phase_round - 1) % len(phase_pattern)]
+                    current_turn_skills = [str(name) for name, count in actions for _ in range(int(count))]
+            elif enemy.get("enemy_preset") == "지혜의 뱀":
+                total_fruit = sum(max(0, int(CHARACTERS[x].setdefault("statuses", {}).get("첫 죄의 과실", 0))) for x in battle.get("players", []) if x in CHARACTERS and not is_dead(CHARACTERS[x]))
+                selected = preset.get("alternate_pattern", []) if total_fruit >= 6 else pattern
+                if selected:
+                    actions = selected[(int(battle.get("round", 1)) - 1) % len(selected)]
                     current_turn_skills = [str(name) for name, count in actions for _ in range(int(count))]
             elif pattern:
                 actions = pattern[(int(battle.get("round", 1)) - 1) % len(pattern)]
