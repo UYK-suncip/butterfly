@@ -6677,6 +6677,7 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
             modifier += 3
     modifier += 9 * int(ch.setdefault("items", {}).get("천살성-희", 0))
     modifier += int(statuses.get("강제 각성", 0))
+    modifier += 3 * int(statuses.get("유혹", 0))
     modifier += int(ch.setdefault("weapon_state", {}).get("consumable_clash_bonus", 0))
     modifier += 8 * int(ch.setdefault("items", {}).get("용옥", 0))
     if int(ch.setdefault("statuses", {}).get("변덕스러운자비", 0)) > 0:
@@ -8999,6 +9000,10 @@ async def progress_turn(interaction: discord.Interaction):
                     e_mod = (clash_modifier(e_char, True, e_found)
                              + int(e_char.get("clash_settings", {}).get("power_bonus", 0)) + e_wolf_bonus
                              - 2 * int(p_status.get("신체관극", 0) > 0))
+                    if e_char.get("enemy_preset") == "지혜의 뱀" and e_found.get("base_name") == "너희의 권리다" and int(p_status.get("유혹", 0)) > 0:
+                        e_mod -= 6
+                    if p_char.get("enemy_preset") == "지혜의 뱀" and p_found.get("base_name") == "너희의 권리다" and int(e_status.get("유혹", 0)) > 0:
+                        p_mod -= 6
                     if (e_char.get("enemy_preset") == "놀아줄래"
                             and e_found.get("base_name") == "난 가위를 낼게, 넌?"
                             and int(p_status.get("찜", 0)) > 0):
