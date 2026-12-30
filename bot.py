@@ -6998,7 +6998,14 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if special["base_name"] == "낙침" and actual_clash:
             if clash_won:
                 gained = add_keyword(ch, "매화침", 1)
-                lines.append(f"낙침: 합 승리 — 매화침 +{gained}")
+                minion_uid = f"enemy:{battle.get('thread_id', 'battle')}:maehwa:{time.time_ns()}"
+                minion = new_character("매화침")
+                minion.update({"hp":50,"max_hp":50,"min_cost":0,"max_cost":0,"cost":0,"enemy_preset":"응룡 - 매화침","enemy_type":"환상체 소환수","enemy_grade":"WAW"})
+                CHARACTERS[minion_uid] = minion
+                battle.setdefault("enemies", []).append(minion_uid)
+                battle.setdefault("temporary_participants", []).append(minion_uid)
+                battle.setdefault("queues", {})[minion_uid] = []
+                lines.append(f"낙침: 합 승리 — 매화침 +{gained}, 소환수 출현")
             else:
                 actual = apply_damage(ch, 100)
                 if target_ch is not None:
