@@ -9199,7 +9199,7 @@ async def skill_target_autocomplete(interaction: discord.Interaction, current: s
 
 @bot.tree.command(name="스킬사용", description="보유한 스킬을 사용합니다. (코스트 차감)")
 @app_commands.describe(
-    skill="사용할 스킬 (생략하면 E.G.O 개화 버튼 표시)",
+    skill="사용할 스킬",
     user="사용자 (생략 시 본인)",
     target="대상 캐릭터 또는 적 프리셋의 스킬",
 )
@@ -9390,9 +9390,11 @@ async def use_skill(
         if target_skill_name:
             target_name += f" — {target_skill_name}"
         info_embed = build_skill_info_embed(ch, found, cost_before, skill_cost)
+        # E.G.O 개화 안내/버튼은 해당 캐릭터가 E.G.O를 보유하고 최초 개화한 경우에만 표시합니다.
         awaken_view = (
             EgoAwakenView(uid, battle_key)
-            if ch.get("ego_ever_awakened") and not ego_is_active(ch)
+            if ch.get("ego_ever_awakened") and ego_config_for(ch)
+            and not ego_is_active(ch)
             and uid not in battle.setdefault("ego_used", [])
             else None
         )
