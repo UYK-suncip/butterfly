@@ -8415,7 +8415,20 @@ async def progress_turn(interaction: discord.Interaction):
                     trigger_fate_chain(p_uid, e_uid, progress_lines)
                     if not is_dead(CHARACTERS[e_uid]):
                         trigger_fate_chain(e_uid, p_uid, progress_lines)
-                if clash_holder["can_clash"] and not is_dead(CHARACTERS[p_uid]) and not is_dead(CHARACTERS[e_uid]):
+                p_clash_state = CHARACTERS[p_uid].setdefault("weapon_state", {})
+                e_clash_state = CHARACTERS[e_uid].setdefault("weapon_state", {})
+                p_is_staggered = (
+                    int(CHARACTERS[p_uid].setdefault("statuses", {}).get("흐트러짐", 0)) > 0
+                    or p_clash_state.get("staggered_this_turn")
+                    or p_clash_state.get("staggered_next_turn")
+                )
+                e_is_staggered = (
+                    int(CHARACTERS[e_uid].setdefault("statuses", {}).get("흐트러짐", 0)) > 0
+                    or e_clash_state.get("staggered_this_turn")
+                    or e_clash_state.get("staggered_next_turn")
+                )
+                if (clash_holder["can_clash"] and not p_is_staggered and not e_is_staggered
+                        and not is_dead(CHARACTERS[p_uid]) and not is_dead(CHARACTERS[e_uid])):
                     p_skill = load_skills()[clash_holder["player_action"]["skill"]]
                     e_skill = load_skills()[clash_holder["enemy_action"]["skill"]]
                     p_found, _ = prepare_effective_skill(p_skill, CHARACTERS[p_uid], p_uid, set(players))
