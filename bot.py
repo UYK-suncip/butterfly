@@ -9361,6 +9361,26 @@ async def progress_turn(interaction: discord.Interaction):
             if (CHARACTERS[uid].get("enemy_preset") == "지혜의 뱀"
                     and str(action.get("skill", "")).endswith("모두 지옥으로 오라")
                     and clash_holder and clash_holder.get("_snake_hell_kill_uid") == target_uid):
+                if clash_context.get("kind") == "clash" and clash_context.get("won"):
+                    hell_opponents = enemies if uid in players else players
+                    for member_uid in hell_opponents:
+                        member = CHARACTERS.get(member_uid)
+                        if member and not is_dead(member):
+                            add_keyword(member, "첫 죄의 과실", 1)
+                    hell_targets = [
+                        CHARACTERS[x] for x in players + enemies
+                        if x in CHARACTERS and not is_dead(CHARACTERS[x])
+                    ]
+                    hell_fruit_total = sum(
+                        max(0, int(member.setdefault("statuses", {}).get("첫 죄의 과실", 0)))
+                        for member in hell_targets
+                    )
+                    for member in hell_targets:
+                        grant_burn(CHARACTERS[uid], member, hell_fruit_total, progress_lines, "모두 지옥으로 오라")
+                    await add_progress(
+                        f"모두 지옥으로 오라: 합 시작 화상 처치 후 합 승리 — "
+                        f"첫 죄의 과실 총합 {hell_fruit_total}, 모든 전투원에게 화상 부여"
+                    )
                 reuse_candidates = [
                     member_uid for member_uid in (enemies if uid in players else players)
                     if member_uid in CHARACTERS and not is_dead(CHARACTERS[member_uid])
