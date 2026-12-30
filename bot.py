@@ -1352,6 +1352,13 @@ def apply_mental_damage(ch: dict, amount: int, lines: list[str], source: str) ->
         return 0
     ch["mentality"] = clamp_mentality(before - requested)
     actual = before - ch["mentality"]
+    if actual > 0:
+        talisman_count = max(0, int(ch.setdefault("items", {}).get("액막이 부적", 0)))
+        if talisman_count:
+            recovery = min(2, 30 - int(ch.get("mentality", 0)))
+            if recovery > 0:
+                ch["mentality"] = clamp_mentality(int(ch.get("mentality", 0)) + recovery)
+                lines.append(f"액막이 부적: 정신력 감소 반응 — 정신력 +{recovery}")
     try_first_ego_awakening(ch, "mental_loss", lines)
     if ch.get("artifact") == "e.g.o::밀랍날개 - 추락" and int(ch.get("mentality", 0)) < 0:
         deactivate_wax_ego(ch, lines)
@@ -1635,6 +1642,14 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             defenses.remove(effect)
     lines = []
     state = ch.setdefault("weapon_state", {})
+    for keyword, amount in state.pop("brick_temporary_statuses", {}).items():
+        current = max(0, int(statuses.get(keyword, 0)))
+        remaining = max(0, current - int(amount))
+        if remaining:
+            statuses[keyword] = remaining
+        else:
+            statuses.pop(keyword, None)
+        lines.append(f"모든 것이 들어있는 벽돌: {keyword} 효과 종료")
     timers = state.get("consumable_timers", [])
     remaining_timers = []
     for timer in timers:
@@ -1759,6 +1774,10 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             actual = apply_damage(ch, requested, can_stagger=False)
             statuses.pop("흑염", None)
             lines.append(f"흑염 {stacks} × 화상 {burn_stacks}: 체력 -{actual}, 흑염 소멸")
+        elif keyword == "흑역사":
+            loss = random.randint(1, 6) * stacks
+            actual = apply_mental_damage(ch, loss, lines, f"흑역사 {stacks}스택")
+            lines.append(f"흑역사 {stacks}: 정신력 -{actual}")
         elif keyword == "공포":
             actual = apply_mental_damage(ch, 3 * stacks, lines, f"공포 {stacks}스택")
             lines.append(f"공포 {stacks}스택: 정신력 -{actual}")
@@ -1916,6 +1935,19 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     statuses = ch.setdefault("statuses", {})
     lines = []
     weapon_state = ch.setdefault("weapon_state", {})
+    start_timers = weapon_state.get("turn_start_timers", [])
+    remaining_start_timers = []
+    for timer in start_timers:
+        if int(timer.get("remaining", 0)) > 0:
+            status_name = str(timer.get("status", ""))
+            amount = max(0, int(timer.get("amount", 0)))
+            if status_name and amount:
+                gained = add_keyword(ch, status_name, amount, lines=lines)
+                lines.append(f"{timer.get('label', '지속 아이템')}: {status_name} +{gained}")
+            timer["remaining"] = int(timer.get("remaining", 0)) - 1
+        if int(timer.get("remaining", 0)) > 0:
+            remaining_start_timers.append(timer)
+    weapon_state["turn_start_timers"] = remaining_start_timers
     if ch.get("enemy_preset") == "응룡":
         pending = int(weapon_state.pop("응룡_pending_maehwacheom", 0))
         if pending:
@@ -2611,7 +2643,8 @@ def randomize_combat_cost(uid: str) -> int:
         base_cost = random.randint(5, maximum)
     modifier = combat_cost_modifier(ch)
     wish_bonus = 1 if ch.setdefault("weapon_state", {}).pop("small_wish_bonus_next_cost", False) else 0
-    ch["cost"] = max(0, base_cost + modifier + wish_bonus)
+    advance_modifier = int(ch.setdefault("weapon_state", {}).pop("next_turn_cost_modifier", 0))
+    ch["cost"] = max(0, base_cost + modifier + wish_bonus + advance_modifier)
     return ch["cost"]
 
 
@@ -3655,6 +3688,62 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
         if special_effect.get("burn"):
             gained = add_keyword(ch, "화상", int(special_effect["burn"]))
             result.append(f"화상 +{gained}")
+        for status_name, reduction in special_effect.get("reduce_status", {}).items():
+            before_status = max(0, int(ch.setdefault("statuses", {}).get(status_name, 0)))
+            removed = min(before_status, max(0, int(reduction)))
+            if before_status - removed:
+                ch["statuses"][status_name] = before_status - removed
+            else:
+                ch["statuses"].pop(status_name, None)
+            result.append(f"{status_name} -{removed}")
+        if special_effect.get("turn_start_status"):
+            state.setdefault("turn_start_timers", []).append({
+                "label": item, "status": str(special_effect["turn_start_status"]),
+                "amount": int(special_effect.get("turn_start_amount", 1)),
+                "remaining": int(special_effect.get("duration", 1)),
+            })
+            result.append(f"{int(special_effect.get('duration', 1))}턴간 턴 시작 시 {special_effect['turn_start_status']} +{int(special_effect.get('turn_start_amount', 1))}")
+        if special_effect.get("random_status"):
+            candidates = [str(entry.get("name")) for entry in load_status_keywords()
+                          if entry.get("name") and entry.get("name") not in ("흑역사",)]
+            if candidates:
+                chosen = random.choice(candidates)
+                gained = add_keyword(ch, chosen, int(special_effect.get("random_status", 1)))
+                state.setdefault("brick_temporary_statuses", {})[chosen] = int(state.setdefault("brick_temporary_statuses", {}).get(chosen, 0)) + gained
+                result.append(f"무작위 상태이상: {chosen} +{gained} (이번 턴)")
+        if special_effect.get("current_cost") or special_effect.get("next_turn_cost"):
+            _, active_battle = find_battle_for_character(ch)
+            if not active_battle:
+                await reply_error(interaction, "이 아이템은 전투 중에만 사용할 수 있습니다.")
+                return
+            current_gain = int(special_effect.get("current_cost", 0))
+            if current_gain:
+                ch["cost"] = max(0, int(ch.get("cost", 0)) + current_gain)
+                result.append(f"이번 턴 코스트 +{current_gain}")
+            next_gain = int(special_effect.get("next_turn_cost", 0))
+            if next_gain:
+                state["next_turn_cost_modifier"] = int(state.get("next_turn_cost_modifier", 0)) + next_gain
+                result.append(f"다음 턴 코스트 {next_gain:+d}")
+        if special_effect.get("random_opponents_status"):
+            _, active_battle = find_battle_for_character(ch)
+            if not active_battle:
+                await reply_error(interaction, "이 아이템은 전투 중에만 사용할 수 있습니다.")
+                return
+            own_uid = next((member_uid for member_uid in active_battle.get("players", []) + active_battle.get("enemies", [])
+                            if CHARACTERS.get(member_uid) is ch), None)
+            own_team = "players" if own_uid in active_battle.get("players", []) else "enemies"
+            opponents = [member_uid for member_uid in active_battle.get("enemies" if own_team == "players" else "players", [])
+                         if member_uid in CHARACTERS and not is_dead(CHARACTERS[member_uid])]
+            if not opponents:
+                await reply_error(interaction, "흑역사를 부여할 생존한 적이 없습니다.")
+                return
+            count = random.randint(int(special_effect.get("min_targets", 1)),
+                                   min(int(special_effect.get("max_targets", 3)), len(opponents)))
+            chosen_targets = random.sample(opponents, count)
+            status_name = str(special_effect["random_opponents_status"])
+            for target_uid in chosen_targets:
+                gained = add_keyword(CHARACTERS[target_uid], status_name, 1)
+                result.append(f"{CHARACTERS[target_uid]['name']}: {status_name} +{gained}")
         if special_effect.get("status"):
             gained = add_keyword(ch, str(special_effect["status"]), int(special_effect.get("status_amount", 1)))
             result.append(f"{special_effect['status']} +{gained}")
@@ -5128,6 +5217,13 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
                 start_effects[uid].append("놀이: 술래 2")
             elif int(ch.setdefault("statuses", {}).get("깍두기", 0)) > 0:
                 start_effects[uid].append("놀이: 깍두기")
+        passive_item_effects = [entry.get("passive", {}) for entry in load_items()
+                                if entry.get("passive") and int(ch.setdefault("items", {}).get(entry.get("name", ""), 0)) > 0]
+        start_recovery = sum(int(effect.get("battle_start_mentality", 0)) for effect in passive_item_effects)
+        if start_recovery:
+            before = int(ch.get("mentality", 0))
+            ch["mentality"] = clamp_mentality(before + start_recovery)
+            start_effects[uid].append(f"보유 아이템: 전투 시작 정신력 +{ch['mentality']-before}")
         if ch.get("armor") == "쿠로후쿠":
             for card in HAND_CARD_KEYWORDS:
                 add_keyword(ch, card, lines=start_effects[uid])
