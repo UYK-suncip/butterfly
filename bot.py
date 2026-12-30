@@ -9206,7 +9206,7 @@ async def skill_target_autocomplete(interaction: discord.Interaction, current: s
 @app_commands.describe(
     skill="사용할 스킬 (생략하면 E.G.O 개화 버튼 표시)",
     user="사용자 (생략 시 본인)",
-    target="대상 캐릭터 (현재 전투의 상대 플레이어 및 적 프리셋)",
+    target="대상 캐릭터 또는 적 프리셋의 스킬",
 )
 @app_commands.autocomplete(skill=skill_autocomplete, target=skill_target_autocomplete)
 async def use_skill(
