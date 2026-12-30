@@ -5963,6 +5963,15 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
             lines.append(f"잡아먹어버린다!: {defender['name']} — 추가 피해 {execution_damage}, 다음 턴 식사 부여")
     if power > hp_before and damage < hp_before and not is_dead(defender):
         try_first_ego_awakening(defender, "survived_overkill", lines)
+    if attacker.get("enemy_preset") == "붉은 두건의 용병" and defender.get("enemy_preset") == "커다랗고 나쁠 늑대":
+        anger = max(0, int(attacker.setdefault("statuses", {}).get("분노", 0)))
+        if anger:
+            attacker["statuses"]["분노"] = anger - 1
+            lines.append(f"분노: 늑대에게 공격 적중 — 분노 -1 ({anger - 1})")
+    if attacker.get("enemy_preset") == "커다랗고 나쁠 늑대" and defender.get("enemy_preset") == "붉은 두건의 용병":
+        amount = 2 if str(skill.get("base_name", skill.get("name", ""))).endswith("포효") else 1
+        gained = add_keyword(defender, "분노", amount, lines=lines)
+        lines.append(f"분노: 늑대에게 피격 — 분노 +{gained}")
     if not is_dead(defender):
         trigger_rupture_on_hit(defender, lines, label)
     if (is_dead(defender) and int(attacker.setdefault("statuses", {}).get("늑대", 0)) > 0
