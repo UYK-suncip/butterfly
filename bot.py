@@ -187,6 +187,16 @@ def load_characters() -> dict:
 CHARACTERS: dict = load_characters()
 
 
+def increase_max_hp(ch: dict, amount: int) -> int:
+    """최대 체력 증가와 동일한 양의 현재 체력 회복을 함께 적용한다."""
+    amount = max(0, int(amount))
+    if amount <= 0:
+        return 0
+    ch["max_hp"] = max(1, int(ch.get("max_hp", 100))) + amount
+    ch["hp"] = min(int(ch.get("hp", 0)) + amount, ch["max_hp"])
+    return amount
+
+
 def save_characters() -> None:
     for character in CHARACTERS.values():
         character["mentality"] = clamp_mentality(character.get("mentality", 0))
@@ -8823,8 +8833,7 @@ async def progress_turn(interaction: discord.Interaction):
                 gear_inventory["당신의 이름은?"] = int(gear_inventory.get("당신의 이름은?", 0)) + 1
                 item_inventory = winner.setdefault("items", {})
                 item_inventory["헌 종이"] = int(item_inventory.get("헌 종이", 0)) + 1
-                winner["max_hp"] = max(1, int(winner.get("max_hp", 100))) + 1
-                winner["hp"] = min(int(winner.get("hp", 0)), winner["max_hp"])
+                increase_max_hp(winner, 1)
                 touched.add(winner_uid)
             progress_lines.append("네임리스 격파 보상: 모든 승리자에게 **당신의 이름은? ×1**, **헌 종이 ×1** (최대 체력 +1)")
             save_characters()
@@ -8835,10 +8844,9 @@ async def progress_turn(interaction: discord.Interaction):
                     continue
                 inventory = winner.setdefault("items", {})
                 inventory["용옥"] = int(inventory.get("용옥", 0)) + 1
-                winner["max_hp"] = max(1, int(winner.get("max_hp", 100))) + 260
+                increase_max_hp(winner, 260)
                 gear_inventory = winner.setdefault("equipment_inventory", {})
                 gear_inventory["매화첨"] = int(gear_inventory.get("매화첨", 0)) + 1
-                winner["hp"] = min(int(winner.get("hp", 0)), int(winner["max_hp"]))
                 touched.add(winner_uid)
             progress_lines.append("응룡 격파 보상: 모든 승리자에게 비소모 아이템 **용옥 ×1** (최대 체력 +260), 무기 **매화첨 ×1**")
             save_characters()
@@ -8851,8 +8859,7 @@ async def progress_turn(interaction: discord.Interaction):
                 inventory = winner.setdefault("items", {})
                 inventory["천살성-희"] = int(inventory.get("천살성-희", 0)) + 1
                 inventory["잔영실"] = int(inventory.get("잔영실", 0)) + 1
-                winner["max_hp"] = max(1, int(winner.get("max_hp", 100))) + 600
-                winner["hp"] = min(int(winner.get("hp", 0)), int(winner["max_hp"]))
+                increase_max_hp(winner, 600)
                 touched.add(winner_uid)
             progress_lines.append("소지 아비 마리 격파 보상: 모든 승리자에게 비소모 아이템 **천살성-희 ×1**, **잔영실 ×1** (최대 체력 +250, +350)")
             save_characters()
