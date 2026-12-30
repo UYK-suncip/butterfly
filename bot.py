@@ -1239,10 +1239,15 @@ def adjust_combat_event_mentality(ch: dict, amount: int, reason: str) -> None:
     )
 
 
-def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang_bonus: bool = False) -> int:
+def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang_bonus: bool = False, damage_type: str = "direct") -> int:
     """피해 적용. 화상 외 피해가 흐트러짐선을 넘으면 행동 불가를 발생시킵니다."""
     current_hp = max(0, int(ch.get("hp", 0)))
     requested = max(0, int(amount))
+    fruit = max(0, int(ch.setdefault("statuses", {}).get("첫 죄의 과실", 0)))
+    if fruit:
+        requested = int(requested * (1 + 0.10 * fruit))
+    if damage_type == "status" and ch.get("enemy_preset") == "지혜의 뱀":
+        requested //= 2
     if requested > 0 and not ignore_naksang_bonus:
         incoming = 0
         if ch.get("enemy_preset") == "낙상(落想)":
@@ -1333,13 +1338,7 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
 
 def apply_status_damage(ch: dict, amount: int, can_stagger: bool = False) -> int:
     """상태이상으로 발생한 체력 피해. 지혜의 뱀은 상태이상 피해를 절반만 받습니다."""
-    requested = max(0, int(amount))
-    fruit = max(0, int(ch.setdefault("statuses", {}).get("첫 죄의 과실", 0)))
-    if fruit:
-        requested = int(requested * (1 + 0.10 * fruit))
-    if ch.get("enemy_preset") == "지혜의 뱀":
-        requested //= 2
-    return apply_damage(ch, requested, can_stagger=can_stagger)
+    return apply_damage(ch, amount, can_stagger=can_stagger, damage_type="status")
 
 
 def apply_mental_damage(ch: dict, amount: int, lines: list[str], source: str) -> int:
@@ -1440,9 +1439,6 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     if defender.get("enemy_preset") == "응룡":
         scale = max(0, min(20, int(defender.setdefault("statuses", {}).get("뒤덮은비늘", 20))))
         damage = int(damage * (2.0 - scale * 0.05))
-    fruit = max(0, int(defender.setdefault("statuses", {}).get("첫 죄의 과실", 0)))
-    if fruit:
-        damage = int(damage * (1 + 0.10 * fruit))
     skill_props = {str(prop).replace(" ", "") for prop in skill.get("props", [])}
     if defender.get("enemy_preset") == "지혜의 뱀" and ("마법" in skill_props or "마법/불" in skill_props):
         damage = int(damage * 0.5)
