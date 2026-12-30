@@ -9288,7 +9288,7 @@ async def view_gimmicks(interaction: discord.Interaction):
     await interaction.response.send_message(embed=build_gimmick_embed(uid), ephemeral=True)
 
 
-@bot.tree.command(name="적정보", description="현재 전투에서 상대 팀 캐릭터의 체력과 상태이상을 확인합니다.")
+@bot.tree.command(name="적정보", description="상대의 체력·상태와 이번 턴 사용 예정 스킬을 확인합니다.")
 @app_commands.describe(target="상태를 확인할 상대 팀 캐릭터")
 @app_commands.autocomplete(target=enemy_status_autocomplete)
 async def view_enemy_status(interaction: discord.Interaction, target: str):
@@ -9385,7 +9385,7 @@ async def view_enemy_status(interaction: discord.Interaction, target: str):
     turn_skill_lines = [f"• {name}" for name in current_turn_skills if name]
     embed.add_field(
         name=f"이번 턴 사용 예정 스킬 ({len(turn_skill_lines)}개)",
-        value=clip("\\n".join(turn_skill_lines) or "확인 가능한 예정 스킬 없음"),
+        value=clip("\n".join(turn_skill_lines) or "확인 가능한 예정 스킬 없음"),
         inline=False,
     )
 
