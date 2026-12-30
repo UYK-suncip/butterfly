@@ -5440,8 +5440,12 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
                 start_effects[uid].append("놀이: 술래 2")
             elif int(ch.setdefault("statuses", {}).get("깍두기", 0)) > 0:
                 start_effects[uid].append("놀이: 깍두기")
-        passive_item_effects = [entry.get("passive", {}) for entry in load_items()
-                                if entry.get("passive") and int(ch.setdefault("items", {}).get(entry.get("name", ""), 0)) > 0]
+        passive_item_effects = [
+            entry.get("passive", {})
+            for entry in load_items()
+            if entry.get("passive")
+            for _ in range(max(0, int(ch.setdefault("items", {}).get(entry.get("name", ""), 0))))
+        ]
         for effect in passive_item_effects:
             status_name = str(effect.get("battle_start_status", ""))
             status_amount = max(0, int(effect.get("battle_start_status_amount", 0)))
