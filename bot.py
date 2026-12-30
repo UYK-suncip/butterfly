@@ -9183,8 +9183,9 @@ async def skill_target_autocomplete(interaction: discord.Interaction, current: s
                     ]
                 # 강제 행동은 실제 턴 예약 시점에 우선되지만, 지정 대상 목록에는 현재 확인 가능한 강제 행동도 반영합니다.
                 forced = target_ch.setdefault("weapon_state", {}).get("낙상_강제행동")
+                extra_forced = target_ch.setdefault("weapon_state", {}).get("낙상_추가행동")
                 if forced:
-                    pattern_names = [str(forced)]
+                    pattern_names = [str(forced)] + ([str(extra_forced)] if extra_forced else [])
                 for enemy_skill_name in dict.fromkeys(pattern_names):
                     label = f"{target_name} — {enemy_skill_name}"
                     value = f"__enemy_skill__:{target_uid}:{enemy_skill_name}"
