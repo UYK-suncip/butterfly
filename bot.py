@@ -5959,7 +5959,8 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
             eaten.append(defender_uid)
             defender.setdefault("weapon_state", {}).setdefault("turn_start_timers", []).append({"status": "식사", "amount": 1, "remaining": 1, "label": "잡아먹어버린다!"})
             defender.setdefault("weapon_state", {})["식사_대기"] = 3
-            lines.append(f"잡아먹어버린다!: {defender['name']} — 다음 턴 식사 부여")
+            execution_damage = apply_damage(defender, 1, can_stagger=False)
+            lines.append(f"잡아먹어버린다!: {defender['name']} — 추가 피해 {execution_damage}, 다음 턴 식사 부여")
     if power > hp_before and damage < hp_before and not is_dead(defender):
         try_first_ego_awakening(defender, "survived_overkill", lines)
     if not is_dead(defender):
@@ -8409,7 +8410,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         eaten.append(target_uid)
                         target_ch.setdefault("weapon_state", {}).setdefault("turn_start_timers", []).append({"status": "식사", "amount": 1, "remaining": 1, "label": "잡아먹어버린다!"})
                         target_ch.setdefault("weapon_state", {})["식사_대기"] = 3
-                        output.append(f"커다랗고 나쁠 늑대: {target_ch['name']}에게 잡아먹어버린다! — 다음 턴 식사 부여")
+                        execution_damage = apply_damage(target_ch, 1, can_stagger=False)
+                        output.append(f"커다랗고 나쁠 늑대: {target_ch['name']}에게 잡아먹어버린다! — 추가 피해 {execution_damage}, 다음 턴 식사 부여")
                 if (ch.get("enemy_preset") == "응룡" and special["base_name"] == "낙뢰"
                         and str(target_ch.get("enemy_preset", "")).endswith("매화침")):
                     target_ch["hp"] = 0
