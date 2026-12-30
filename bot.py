@@ -1409,6 +1409,7 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     reduction += fate_reduction
     reduction += 2 * int(defender.setdefault("statuses", {}).get("레바테인 절연", 0))
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
+    reduction += 2 * int(defender_statuses.get("강제 각성", 0))
     damage = max(0, int(final_power) - reduction - outgoing)
     if defender.get("enemy_preset") == "응룡":
         scale = max(0, min(20, int(defender.setdefault("statuses", {}).get("뒤덮은비늘", 20))))
@@ -1559,6 +1560,9 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
     forced_critical = bool(skill.get("force_critical"))
     critical = damage > 0 and (forced_critical or (breath > 0 and chance_hit(min(100, breath * 5))))
     if critical:
+        if int(defender.setdefault("statuses", {}).get("주살[독]", 0)) > 0:
+            damage += 2
+            lines.append(f"{label}: 주살[독] — 크리티컬 피해 +2")
         reduced_breath = breath // 2
         lost_breath = breath - reduced_breath
         restored = 0
@@ -1626,6 +1630,40 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         if effect["turns"] <= 0:
             defenses.remove(effect)
     lines = []
+    state = ch.setdefault("weapon_state", {})
+    timers = state.get("consumable_timers", [])
+    remaining_timers = []
+    for timer in timers:
+        timer["remaining"] = int(timer.get("remaining", 1)) - 1
+        if timer.get("periodic_heal") or timer.get("periodic_mentality"):
+            healed = apply_healing(ch, int(timer.get("periodic_heal", 0)))
+            mental_delta = int(timer.get("periodic_mentality", 0))
+            before = int(ch.get("mentality", 0))
+            ch["mentality"] = clamp_mentality(before + mental_delta)
+            lines.append(f"{timer.get('label', '지속 효과')}: 체력 +{healed}, 정신력 {ch['mentality']-before:+d}")
+        if timer["remaining"] <= 0:
+            if timer.get("delayed_mentality"):
+                before = int(ch.get("mentality", 0))
+                ch["mentality"] = clamp_mentality(before + int(timer["delayed_mentality"]))
+                lines.append(f"{timer.get('label', '지연 효과')}: 정신력 {ch['mentality']-before:+d}")
+        else:
+            remaining_timers.append(timer)
+    state["consumable_timers"] = remaining_timers
+    forced_awaken = max(0, int(statuses.get("강제 각성", 0)))
+    if forced_awaken:
+        if forced_awaken >= 2:
+            actual = apply_damage(ch, int(ch.get("hp", 0)), can_stagger=False)
+            lines.append(f"강제 각성 {forced_awaken}: 수치 2 이상 — 사망 처리 (체력 -{actual})")
+        else:
+            before = int(ch.get("mentality", 0))
+            ch["mentality"] = clamp_mentality(before + forced_awaken * 5)
+            lines.append(f"강제 각성: 정신력 +{ch['mentality']-before}")
+    if state.get("disabled_skill_next_turn"):
+        state["disabled_skill_turns"] = max(0, int(state.get("disabled_skill_turns", 2)) - 1)
+        if state["disabled_skill_turns"] <= 0:
+            state.pop("disabled_skill_next_turn", None)
+            state.pop("disabled_skill_turns", None)
+    state.pop("consumable_clash_bonus", None)
     if ch.get("weapon") == "원죄" and weapon_effects_enabled(ch):
         guilt_gain = add_keyword(ch, "죄악감", 1)
         lines.append(f"원죄 [낙원의 종결]: 죄악감 +{guilt_gain}")
@@ -3574,6 +3612,84 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
     inventory = ch.setdefault("items", {})
     if int(inventory.get(item, 0)) <= 0:
         await reply_error(interaction, "아이템을 보유하고 있지 않습니다.")
+        return
+    special_effect = catalog.get("consumable_effect")
+    if special_effect:
+        state = ch.setdefault("weapon_state", {})
+        result = []
+        heal = int(special_effect.get("heal", 0))
+        if special_effect.get("heal_lost_divisor"):
+            lost = max(0, int(ch.get("max_hp", 100)) - int(ch.get("hp", 0)))
+            heal += int(special_effect.get("heal_base", 0)) + lost // max(1, int(special_effect["heal_lost_divisor"]))
+        if special_effect.get("snowball_heal") and (
+            ch.get("ego_awakened_name") == "SnowBall" or ch.get("artifact") == "SnowBall"
+            or ch.get("enemy_preset") == "SnowBall"
+        ):
+            heal = int(special_effect["snowball_heal"])
+            before = int(ch.get("mentality", 0))
+            ch["mentality"] = clamp_mentality(before + int(special_effect.get("snowball_mentality", 0)))
+            result.append(f"정신력 {ch['mentality']-before:+d}")
+        if heal:
+            actual_heal = apply_healing(ch, heal)
+            result.append(f"체력 +{actual_heal}")
+        if special_effect.get("nonlethal_damage"):
+            requested = int(special_effect["nonlethal_damage"])
+            actual = min(requested, max(0, int(ch.get("hp", 0)) - 1))
+            ch["hp"] = max(1, int(ch.get("hp", 0)) - actual)
+            result.append(f"체력 -{actual} (사망 방지)")
+        if special_effect.get("cost_hp"):
+            cost_hp = int(special_effect["cost_hp"])
+            if int(ch.get("hp", 0)) <= cost_hp:
+                await reply_error(interaction, f"체력이 부족합니다. (필요 {cost_hp+1} / 현재 {ch.get('hp', 0)})")
+                return
+            ch["hp"] = int(ch.get("hp", 0)) - cost_hp
+            result.append(f"체력 -{cost_hp}")
+        if special_effect.get("burn"):
+            gained = add_keyword(ch, "화상", int(special_effect["burn"]))
+            result.append(f"화상 +{gained}")
+        if special_effect.get("status"):
+            gained = add_keyword(ch, str(special_effect["status"]), int(special_effect.get("status_amount", 1)))
+            result.append(f"{special_effect['status']} +{gained}")
+        if special_effect.get("clash_bonus"):
+            state["consumable_clash_bonus"] = int(special_effect["clash_bonus"])
+            result.append(f"이번 턴 합 위력 +{int(special_effect['clash_bonus'])}")
+        if special_effect.get("incoming_reduction"):
+            ch.setdefault("turn_defenses", []).append({
+                "kind": "incoming_damage_reduction",
+                "amount": int(special_effect["incoming_reduction"]),
+                "turns": 1,
+            })
+            result.append(f"이번 턴 받는 피해 -{int(special_effect['incoming_reduction'])}")
+        if special_effect.get("delayed_mentality"):
+            state.setdefault("consumable_timers", []).append({
+                "label": item, "remaining": int(special_effect.get("delay", 1)),
+                "delayed_mentality": int(special_effect["delayed_mentality"]),
+            })
+            result.append(f"{int(special_effect.get('delay', 1))}턴 뒤 정신력 {int(special_effect['delayed_mentality']):+d}")
+        if special_effect.get("periodic_heal") or special_effect.get("periodic_mentality"):
+            state.setdefault("consumable_timers", []).append({
+                "label": item, "remaining": int(special_effect.get("duration", 1)),
+                "periodic_heal": int(special_effect.get("periodic_heal", 0)),
+                "periodic_mentality": int(special_effect.get("periodic_mentality", 0)),
+            })
+            result.append(f"{int(special_effect.get('duration', 1))}턴간 턴 종료 시 지속 효과")
+        if special_effect.get("disable_random_skill"):
+            candidates = [name for name in ch.get("skills", []) if name in load_skills()]
+            if candidates:
+                disabled = random.choice(candidates)
+                state["disabled_skill_next_turn"] = disabled
+                state["disabled_skill_turns"] = 2
+                result.append(f"다음 턴 사용 불가 기술: {disabled}")
+            else:
+                result.append("사용할 보유 기술이 없어 사용 불가 효과는 발생하지 않음")
+        inventory[item] = int(inventory.get(item, 0)) - 1
+        if inventory[item] <= 0:
+            inventory.pop(item, None)
+        save_characters()
+        await refresh_sheet(uid)
+        await interaction.response.send_message(
+            f"**{item}** 사용 완료 — " + " / ".join(result), ephemeral=True
+        )
         return
     activation = catalog.get("activation", {})
     condition = activation.get("condition", {})
@@ -6251,6 +6367,8 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         if skill.get("base_name", skill.get("name")) in ("공간참-잔", "극공간참-절연"):
             modifier += 3
     modifier += 9 * int(ch.setdefault("items", {}).get("천살성-희", 0))
+    modifier += int(statuses.get("강제 각성", 0))
+    modifier += int(ch.setdefault("weapon_state", {}).get("consumable_clash_bonus", 0))
     modifier += 8 * int(ch.setdefault("items", {}).get("용옥", 0))
     if int(ch.setdefault("statuses", {}).get("변덕스러운자비", 0)) > 0:
         modifier += 3
@@ -9581,6 +9699,10 @@ async def use_skill(
         return
     temporary_available = bool(battle and uid in battle["players"] + battle["enemies"] and skill in ch.get("temporary_skills", []))
     ego_available = ego_is_active(ch) and skill in ego_skill_names(ch)
+    disabled_skill = ch.setdefault("weapon_state", {}).get("disabled_skill_next_turn")
+    if disabled_skill and skill == disabled_skill:
+        await reply_error(interaction, f"번개모양 과자 효과로 이번 턴 **{skill}**을(를) 사용할 수 없습니다.")
+        return
     if skill not in available_character_skills(ch) and not temporary_available and not ego_available:
         await reply_error(interaction, f"`{skill}` 스킬을 보유하고 있지 않거나 현재 사용할 수 있는 임시 스킬이 아닙니다.")
         return
