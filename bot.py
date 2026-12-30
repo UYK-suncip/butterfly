@@ -9004,6 +9004,8 @@ async def progress_turn(interaction: discord.Interaction):
                 charmed_targets = [target_uid for target_uid in living_targets if int(CHARACTERS[target_uid].setdefault("statuses", {}).get("유혹", 0)) > 0]
                 if charmed_targets:
                     living_targets = charmed_targets
+            if enemy.get("enemy_preset") == "그리운 얼굴의 죽음" and skill_name.endswith("한 그리움이 다른 그리움에게"):
+                living_targets = [target_uid for target_uid in living_targets if int(CHARACTERS[target_uid].setdefault("statuses", {}).get("그리움", 0)) >= 4]
             if not living_targets:
                 break
             if enemy.get("enemy_preset") == "응룡" and skill_name == "응룡 - 낙뢰":
