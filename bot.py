@@ -1868,9 +1868,14 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
     if weapon_state.pop("holy_first_turn_protection", False):
         lines.append("십자가 [신성]: 첫 턴 보호 종료 (전투당 1회)")
 
-    for keyword, amount in state.pop("brick_temporary_statuses", {}).items():
+    for keyword, temporary in state.pop("brick_temporary_statuses", {}).items():
         current = max(0, int(statuses.get(keyword, 0)))
-        remaining = max(0, current - int(amount))
+        if isinstance(temporary, dict):
+            baseline = max(0, int(temporary.get("baseline", 0)))
+            added = max(0, int(temporary.get("added", 0)))
+            remaining = max(0, current - added) if current > baseline else current
+        else:
+            remaining = max(0, current - int(temporary))
         if remaining:
             statuses[keyword] = remaining
         else:
@@ -3708,8 +3713,13 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
                           if entry.get("name") and entry.get("name") not in ("기법", "진동")]
             if candidates:
                 chosen = random.choice(candidates)
+                baseline = max(0, int(ch.setdefault("statuses", {}).get(chosen, 0)))
                 gained = add_keyword(ch, chosen, int(special_effect.get("random_status", 1)))
-                state.setdefault("brick_temporary_statuses", {})[chosen] = int(state.setdefault("brick_temporary_statuses", {}).get(chosen, 0)) + gained
+                previous = state.setdefault("brick_temporary_statuses", {}).get(chosen)
+                if isinstance(previous, dict):
+                    previous["added"] = int(previous.get("added", 0)) + gained
+                else:
+                    state["brick_temporary_statuses"][chosen] = {"baseline": baseline, "added": gained}
                 result.append(f"무작위 상태이상: {chosen} +{gained} (이번 턴)")
         if special_effect.get("current_cost") or special_effect.get("next_turn_cost"):
             _, active_battle = find_battle_for_character(ch)
