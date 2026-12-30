@@ -635,7 +635,7 @@ def parse_skill(text: str) -> dict:
         coins = int(coin_m.group(2))
         value_m = SKILL_VALUE_RE.search(plain)
         value = int(value_m.group(1).replace(" ", "")) if value_m else 1
-        if not 1 <= coins <= 100 or not -1000 <= value <= 1000:
+        if not 0 <= coins <= 100 or not -1000 <= value <= 1000:
             raise ValueError("코인 수 또는 코인값 범위를 벗어났습니다.")
 
     stat_effects = [
