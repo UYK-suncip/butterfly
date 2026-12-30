@@ -14,8 +14,36 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install runtime dependencies
+        run: pip install -r requirements.txt
       - name: Compile bot
         run: python -m py_compile bot.py
+      - name: Load Wisdom Serpent skills
+        run: |
+          python - <<'PY'
+          import bot
+
+          skills = bot.load_skills()
+          expected = [
+              "선과 악을 알게하는 열매",
+              "지혜를 누려라",
+              "너희의 권리다",
+              "먹어보고 싶지 않나?",
+              "어리석구나",
+              "우둔하구나",
+              "샛별에 눈이 멀어버렸나?",
+              "죄는 나눌수록 편해지지",
+              "죽음이 다가오겠지",
+              "이 꼴 좀 보라지",
+              "모두 지옥으로 오라",
+          ]
+          missing = [name for name in expected if f"지혜의 뱀 - {name}" not in skills]
+          assert not missing, f"지혜의 뱀 스킬 파싱 실패: {missing}"
+          foolish = skills["지혜의 뱀 - 어리석구나"]
+          assert foolish["coins"] == 0 and foolish["value"] == 6
+          assert foolish["base_name"] == "어리석구나"
+          print(f"OK: {len(expected)} Wisdom Serpent skills loaded")
+          PY
       - name: Validate data JSON
         run: |
           python - <<'PY'
