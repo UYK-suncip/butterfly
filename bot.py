@@ -9727,12 +9727,15 @@ async def use_skill(
             and uid not in battle.setdefault("ego_used", [])
             else None
         )
-        await interaction.response.send_message(
-            content=f"**{ch['name']}** — **{random_source + ' → ' if random_source else ''}{skill}** 예약 완료. (대상: {target_name})",
-            embed=info_embed,
-            view=awaken_view,
-            ephemeral=True,
-        )
+        response_kwargs = {
+            "content": f"**{ch['name']}** — **{random_source + ' → ' if random_source else ''}{skill}** 예약 완료. (대상: {target_name})",
+            "embed": info_embed,
+            "ephemeral": True,
+        }
+        # discord.py는 view=None을 전달하면 내부 ViewStore에서 is_finished() 호출 중 예외가 발생할 수 있다.
+        if awaken_view is not None:
+            response_kwargs["view"] = awaken_view
+        await interaction.response.send_message(**response_kwargs)
         return
 
     # 전투 밖에서는 공격 기술의 대상을 직접 지정해야 합니다.
