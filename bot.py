@@ -5863,6 +5863,9 @@ def find_ally_with_gear(team: set[str], uid: str, *tokens: str) -> Optional[str]
 def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) -> tuple[dict, dict]:
     skill = copy.deepcopy(base)
     name = base["name"]
+    is_mari = ch.get("enemy_preset") == "소지 아비 마리"
+    if is_mari and " - " in name:
+        name = name.split(" - ", 1)[1]
     if name == "공간참":
         statuses = ch.setdefault("statuses", {})
         variant_name = (
@@ -5870,7 +5873,8 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
             else "공간참-잔" if int(statuses.get("잔", 0)) > 0
             else "공간참"
         )
-        variant = load_skills().get(variant_name)
+        variant_key = f"소지 아비 마리 - {variant_name}" if is_mari else variant_name
+        variant = load_skills().get(variant_key)
         if variant and variant_name != "공간참":
             skill = copy.deepcopy(variant)
             name = variant_name
