@@ -1743,6 +1743,20 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             state.pop("disabled_skill_next_turn", None)
             state.pop("disabled_skill_turns", None)
     state.pop("consumable_clash_bonus", None)
+    if ch.get("enemy_preset") in ("붉은 두건의 용병", "커다랗고 나쁠 늑대"):
+        ch["mentality"] = 30
+    for temporary_status in ("힘", "허약", "대상"):
+        if statuses.pop(temporary_status, 0):
+            lines.append(f"{temporary_status}: 이번 턴 종료로 소멸")
+    meal = max(0, int(state.get("식사_대기", 0)))
+    if meal:
+        meal -= 1
+        state["식사_대기"] = meal
+        if meal <= 0:
+            actual = apply_status_damage(ch, 10, can_stagger=False)
+            statuses.pop("식사", None)
+            state.pop("식사_대기", None)
+            lines.append(f"식사: 2턴 경과 — 체력 -{actual}, 식사 소멸")
     if ch.get("weapon") == "원죄" and weapon_effects_enabled(ch):
         guilt_gain = add_keyword(ch, "죄악감", 1)
         lines.append(f"원죄 [낙원의 종결]: 죄악감 +{guilt_gain}")
@@ -2084,6 +2098,8 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         if int(timer.get("remaining", 0)) > 0:
             remaining_start_timers.append(timer)
     weapon_state["turn_start_timers"] = remaining_start_timers
+    if ch.get("enemy_preset") in ("붉은 두건의 용병", "커다랗고 나쁠 늑대"):
+        ch["mentality"] = 30
     if ch.get("enemy_preset") == "그리운 얼굴의 죽음":
         _, active_battle = find_battle_for_character(ch)
         if active_battle:
@@ -6847,6 +6863,8 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier -= int(ch.setdefault("weapon_state", {}).get("mi_reon_clash_penalty", 0))
     if int(statuses.get("갈 곳 잃은 분노", 0)) > 0:
         modifier += 1
+    if int(statuses.get("갈 곳 잃은 분노", 0)) > 0:
+        modifier += 1
     if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
         modifier += 1
         if skill.get("base_name", skill.get("name")) in ("공간참-잔", "극공간참-절연"):
@@ -7056,6 +7074,41 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
             touched.add(ally_uid)
             lines.append(f"{ally['name']} — 체력 +{healed}, 정신력 +{ally['mentality'] - before}")
     # 상대/본인 키워드 부여는 parse_skill의 effects가 처리합니다.
+    if ch.get("enemy_preset") == "붉은 두건의 용병" and target_ch is not None:
+        if target_ch.get("enemy_preset") == "커다랗고 나쁠 늑대":
+            anger = max(0, int(statuses.get("분노", 0)))
+            if anger:
+                statuses["분노"] = anger - 1
+                lines.append(f"분노: 늑대에게 공격 적중 — 분노 -1 ({anger - 1})")
+        if name.endswith("숨고르기") and had_clash and clash_won:
+            healed = apply_healing(ch, 6)
+            lines.append(f"숨고르기: 합 승리 — 체력 +{healed}")
+        elif name.endswith("야수 사냥") and had_clash and clash_won:
+            target_ch.setdefault("weapon_state", {}).setdefault("turn_start_timers", []).append({"status": "허약", "amount": 2, "remaining": 1, "label": "야수 사냥"})
+            lines.append("야수 사냥: 합 승리 — 다음 턴 허약 2 예약")
+        elif name.endswith("파열탄") and had_clash and clash_won:
+            target_ch.setdefault("weapon_state", {}).setdefault("turn_start_timers", []).append({"status": "대상", "amount": 3, "remaining": 1, "label": "파열탄"})
+            lines.append("파열탄: 합 승리 — 다음 턴 대상 3 예약")
+        if name.endswith("망설임 없는 일격"):
+            self_kw("호흡", 2)
+            self_kw("힘", 1)
+    if ch.get("enemy_preset") == "커다랗고 나쁠 늑대" and target_ch is not None:
+        if target_ch.get("enemy_preset") == "붉은 두건의 용병":
+            gained = add_keyword(target_ch, "분노", 1, lines=lines)
+            lines.append(f"분노: 늑대에게 피격 — 분노 +{gained}")
+        if name.endswith("섬뜩한 발톱"):
+            ch.setdefault("weapon_state", {}).setdefault("turn_start_timers", []).append({"status": "힘", "amount": 1, "remaining": 1, "label": "섬뜩한 발톱"})
+        elif name.endswith("흉포한 송곳니"):
+            healed = apply_healing(ch, 10)
+            ch.setdefault("weapon_state", {}).setdefault("turn_start_timers", []).append({"status": "힘", "amount": 1, "remaining": 1, "label": "흉포한 송곳니"})
+            lines.append(f"흉포한 송곳니: 체력 +{healed}, 다음 턴 힘 +1")
+        elif name.endswith("피로 물든 사냥"):
+            target_ch.setdefault("weapon_state", {}).setdefault("turn_start_timers", []).append({"status": "출혈", "amount": 6, "remaining": 1, "label": "피로 물든 사냥"})
+            lines.append("피로 물든 사냥: 다음 턴 출혈 6 예약")
+        elif name.endswith("포효"):
+            stagger_damage = max(1, int(target_ch.get("max_hp", 100)) * 5 // 100)
+            actual = apply_damage(target_ch, stagger_damage, can_stagger=True)
+            lines.append(f"포효: 흐트러짐 압박 5% — 추가 피해 {actual}")
     if name == "쐐기 대형 전개":
         self_kw("질풍")
         linked = find_ally_with_gear(own_team, uid, "라미에르[여명]", "라미에르[황혼]", "여명", "황혼")
@@ -8070,6 +8123,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     // max(1, int(target_ch.get("max_hp", 1)))
                 )
             found["damage_flat_bonus"] = int(st.get("制", 0)) + int(st.get("獨", 0)) // 2
+    if ch.get("enemy_preset") == "붉은 두건의 용병":
+        anger = max(0, int(ch.setdefault("statuses", {}).get("분노", 0)))
+        special["flat_power"] = int(special.get("flat_power", 0)) + anger // 3
+        if int(ch.setdefault("statuses", {}).get("갈 곳 잃은 분노", 0)) > 0:
+            special["flat_power"] += 5
+    special["flat_power"] = int(special.get("flat_power", 0)) + int(ch.setdefault("statuses", {}).get("힘", 0)) - int(ch.setdefault("statuses", {}).get("허약", 0))
     if special["base_name"] == "판돌리기" and skill_activates and clash_won and not no_clash_action:
         pandolligi_outcome = total
         if 13 <= pandolligi_outcome <= 13:
@@ -9003,6 +9062,13 @@ async def progress_turn(interaction: discord.Interaction):
                 and not is_dead(CHARACTERS[member_uid]) for member_uid in enemies)
             if not kids_alive or enemy.setdefault("weapon_state", {}).pop("toy_repeat_next_turn", False):
                 planned = ["영원히 같이 놀자~!"]
+        if enemy.get("enemy_preset") == "붉은 두건의 용병":
+            if int(enemy.setdefault("statuses", {}).get("분노", 0)) >= 5:
+                planned.extend(["붉은 두건의 용병 - 광분"] * (int(enemy["statuses"]["분노"]) // 5))
+            if int(enemy.setdefault("statuses", {}).get("갈 곳 잃은 분노", 0)) > 0:
+                planned.extend(["붉은 두건의 용병 - 망설임 없는 일격"] * 2)
+        if enemy.get("enemy_preset") == "커다랗고 나쁠 늑대" and int(enemy.get("hp", 0)) * 2 < int(enemy.get("max_hp", 1100)):
+            planned.append("커다랗고 나쁠 늑대 - 포효")
         if enemy.get("enemy_preset") == "그리운 얼굴의 죽음":
             opposing_for_reunion = players if enemy_uid in enemies else enemies
             if any(x in CHARACTERS and not is_dead(CHARACTERS[x]) and int(CHARACTERS[x].setdefault("statuses", {}).get("그리움", 0)) >= 10 for x in opposing_for_reunion):
