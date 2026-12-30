@@ -7546,6 +7546,27 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if skill_activates and special["base_name"] == "선과 악을 알게하는 열매":
         gained = add_keyword(ch, "첫 죄의 과실", 1)
         lines.append(f"선과 악을 알게하는 열매: 첫 죄의 과실 +{gained}")
+    if skill_activates and clash_won and ch.get("enemy_preset") == "지혜의 뱀" and special["base_name"] == "샛별에 눈이 멀어버렸나?":
+        converted = 0
+        for enemy_uid in other_team:
+            enemy = CHARACTERS.get(enemy_uid)
+            if enemy and not is_dead(enemy) and int(enemy.setdefault("statuses", {}).get("화상", 0)) >= 6:
+                burn = int(enemy["statuses"].pop("화상", 0))
+                add_keyword(enemy, "유황불", burn)
+                converted += 1
+                lines.append(f"샛별: {enemy['name']} 화상 {burn} → 유황불 {burn}")
+        if not converted:
+            lines.append("샛별: 화상 6 이상인 적이 없어 유황불 전환 없음")
+    if skill_activates and clash_won and ch.get("enemy_preset") == "지혜의 뱀" and special["base_name"] == "모두 지옥으로 오라":
+        for member_uid in other_team:
+            member = CHARACTERS.get(member_uid)
+            if member and not is_dead(member):
+                add_keyword(member, "첫 죄의 과실", 1)
+        all_targets = [CHARACTERS[x] for x in (player_team | enemy_team) if x in CHARACTERS and not is_dead(CHARACTERS[x])]
+        total_fruit = sum(max(0, int(member.setdefault("statuses", {}).get("첫 죄의 과실", 0))) for member in all_targets)
+        for member in all_targets:
+            grant_burn(ch, member, total_fruit, lines, "모두 지옥으로 오라")
+        lines.append(f"모두 지옥으로 오라: 전투 내 첫 죄의 과실 합계 {total_fruit}, 모든 전투원에게 화상 부여")
     if ch.get("enemy_preset") == "벽새":
         bird_name = special["base_name"]
         if target_ch is not None and int(target_ch.setdefault("statuses", {}).get("찢어진 날개", 0)) > 0:
@@ -8147,13 +8168,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                             add_keyword(target_ch, "출혈", 3)
                             grant_burn(ch, target_ch, 6, lines, "어리석구나")
                             lines.append("어리석구나: 합 승리 — 출혈 3, 화상 6")
-                    elif snake_skill == "샛별에 눈이 멀어버렸나?" and clash_won:
-                        for enemy_uid in other_team:
-                            enemy = CHARACTERS.get(enemy_uid)
-                            if enemy and not is_dead(enemy) and int(enemy.setdefault("statuses", {}).get("화상", 0)) >= 6:
-                                burn = int(enemy["statuses"].pop("화상", 0))
-                                add_keyword(enemy, "유황불", burn)
-                                lines.append(f"샛별: {enemy['name']} 화상 {burn} → 유황불 {burn}")
                     elif snake_skill == "죽음이 다가오겠지":
                         add_keyword(target_ch, "죽음의 먹잇감", 1, cap=1)
                         target_ch.setdefault("weapon_state", {})["죽음의 먹잇감_대기"] = 1
@@ -8184,16 +8198,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                             add_keyword(recipient, "죄", int(transfer * 1.5))
                             target_ch["statuses"]["죄"] = max(0, sin - transfer)
                             lines.append(f"죄는 나눌수록 편해지지: 죄 {transfer}를 아군 {recipient['name']}에게 1.5배 전가")
-                    elif snake_skill == "모두 지옥으로 오라" and clash_won:
-                        for member_uid in other_team:
-                            member = CHARACTERS.get(member_uid)
-                            if member and not is_dead(member):
-                                add_keyword(member, "첫 죄의 과실", 1)
-                        all_targets = [CHARACTERS[x] for x in (player_team | enemy_team) if x in CHARACTERS and not is_dead(CHARACTERS[x])]
-                        total_fruit = sum(max(0, int(member.setdefault("statuses", {}).get("첫 죄의 과실", 0))) for member in all_targets)
-                        for member in all_targets:
-                            grant_burn(ch, member, total_fruit, lines, "모두 지옥으로 오라")
-                        lines.append(f"모두 지옥으로 오라: 전투 내 첫 죄의 과실 합계 {total_fruit}, 모든 전투원에게 화상 부여")
                 trigger_sinking_on_hit(target_ch, lines, "피격")
                 apply_flower_skill_effects(ch, target_ch, found, lines, "공격")
                 if special["base_name"] == "장검고용세" and is_dead(target_ch):
@@ -9351,6 +9355,11 @@ async def progress_turn(interaction: discord.Interaction):
         async def skill_progress(message: str):
             await add_progress(message)
 
+        snake_reuse_side = enemies if uid in players else players
+        snake_alive_before = {
+            member_uid for member_uid in snake_reuse_side
+            if member_uid in CHARACTERS and not is_dead(CHARACTERS[member_uid])
+        }
         embed, changed = await resolve_reserved_skill(
             uid, action, battle, clash_context, progress_callback=skill_progress,
         )
@@ -9368,9 +9377,13 @@ async def progress_turn(interaction: discord.Interaction):
                 result_lines.append(field.value)
         await add_progress("\n".join(result_lines))
 
+        killed_by_hell = [
+            member_uid for member_uid in snake_alive_before
+            if member_uid in CHARACTERS and is_dead(CHARACTERS[member_uid])
+        ]
         if (CHARACTERS[uid].get("enemy_preset") == "지혜의 뱀"
                 and str(action.get("skill", "")).endswith("모두 지옥으로 오라")
-                and target_uid in CHARACTERS and is_dead(CHARACTERS[target_uid])):
+                and killed_by_hell):
             reuse_candidates = [
                 member_uid for member_uid in (enemies if uid in players else players)
                 if member_uid in CHARACTERS and not is_dead(CHARACTERS[member_uid])
