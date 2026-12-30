@@ -1330,6 +1330,14 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
     return damage
 
 
+def apply_status_damage(ch: dict, amount: int, can_stagger: bool = False) -> int:
+    """상태이상으로 발생한 체력 피해. 지혜의 뱀은 상태이상 피해를 절반만 받습니다."""
+    requested = max(0, int(amount))
+    if ch.get("enemy_preset") == "지혜의 뱀":
+        requested //= 2
+    return apply_damage(ch, requested, can_stagger=can_stagger)
+
+
 def apply_mental_damage(ch: dict, amount: int, lines: list[str], source: str) -> int:
     """정신력 피해를 적용하고 십자가의 첫 턴 보호를 처리합니다."""
     requested = max(0, int(amount))
@@ -1428,8 +1436,8 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     if defender.get("enemy_preset") == "응룡":
         scale = max(0, min(20, int(defender.setdefault("statuses", {}).get("뒤덮은비늘", 20))))
         damage = int(damage * (2.0 - scale * 0.05))
-    if defender.get("enemy_preset") == "지혜의 뱀":
-        fruit = max(0, int(defender.setdefault("statuses", {}).get("첫 죄의 과실", 0)))
+    fruit = max(0, int(defender.setdefault("statuses", {}).get("첫 죄의 과실", 0)))
+    if fruit:
         damage = int(damage * (1 + 0.10 * fruit))
     if attacker.get("enemy_preset") == "지혜의 뱀" and "마법" in skill.get("props", []):
         damage = int(damage * 1.5)
@@ -1720,16 +1728,6 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         if repentance_damage:
             actual = apply_damage(ch, repentance_damage, can_stagger=False)
             lines.append(f"원죄 [참회]: 체력 -{actual} (턴당 최대 체력의 0.5%)")
-    if ch.get("enemy_preset") == "지혜의 뱀":
-        statuses.pop("유혹", None)
-        if int(statuses.get("이기심", 0)) > 0:
-            remaining = int(state.get("이기심_남은턴", 2)) - 1
-            if remaining <= 0:
-                statuses.pop("이기심", None)
-                state.pop("이기심_남은턴", None)
-                lines.append("이기심: 효과 소멸")
-            else:
-                state["이기심_남은턴"] = remaining
     if ch.get("enemy_preset") == "낙상(落想)":
         statuses.pop("이번턴_위력", None)
     if ch.get("enemy_preset") == "낙상(落想)" and int(statuses.get("공간시_활성", 0)) > 0:
@@ -1792,13 +1790,18 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         lines.append("유혹: 턴 종료로 소멸")
     if int(statuses.get("이기심", 0)) > 0:
         state = ch.setdefault("weapon_state", {})
-        remaining = int(state.get("이기심_남은턴", 2)) - 1
-        if remaining <= 0:
-            statuses.pop("이기심", None)
-            state.pop("이기심_남은턴", None)
-            lines.append("이기심: 효과 소멸")
-        else:
-            state["이기심_남은턴"] = remaining
+        _, active_battle = find_battle_for_character(ch)
+        current_round = int((active_battle or {}).get("round", 1))
+        applied_round = int(state.get("이기심_적용턴", current_round))
+        if current_round > applied_round:
+            remaining = int(state.get("이기심_남은턴", 2)) - 1
+            if remaining <= 0:
+                statuses.pop("이기심", None)
+                state.pop("이기심_남은턴", None)
+                state.pop("이기심_적용턴", None)
+                lines.append("이기심: 효과 소멸")
+            else:
+                state["이기심_남은턴"] = remaining
     sulfur = max(0, int(statuses.get("유황불", 0)))
     if sulfur:
         actual = apply_damage(ch, sulfur, can_stagger=False)
@@ -1806,7 +1809,10 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         if pull:
             add_keyword(ch, "흐트선 당김", pull)
         lines.append(f"유황불: 피해 {actual}, 흐트선 {pull}% 당김")
-    if int(statuses.get("죽음의 먹잇감", 0)) > 0 and (int(ch.get("hp", 0)) <= 10 or int(statuses.get("죄", 0)) >= 66):
+    if int(statuses.get("죽음의 먹잇감", 0)) > 0 and int(state.get("죽음의 먹잇감_대기", 0)) > 0:
+        state["죽음의 먹잇감_대기"] = int(state.get("죽음의 먹잇감_대기", 0)) - 1
+        lines.append("죽음의 먹잇감: 다음 턴부터 발동 대기")
+    elif int(statuses.get("죽음의 먹잇감", 0)) > 0 and (int(ch.get("hp", 0)) <= 10 or int(statuses.get("죄", 0)) >= 66):
         carried = int(statuses.get("화상", 0)) + sulfur
         actual = apply_damage(ch, 6666, can_stagger=False)
         lines.append(f"죽음의 먹잇감: 고정 피해 {actual}")
@@ -1819,6 +1825,7 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
                     add_keyword(target, "화상", share)
                 lines.append(f"죽음의 먹잇감: 화상 {carried} 분배")
         statuses.pop("죽음의 먹잇감", None)
+        state.pop("죽음의 먹잇감_대기", None)
     for keyword, stacks in list(statuses.items()):
         if is_dead(ch):
             break
@@ -5494,6 +5501,8 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
     """상태 키워드를 부여합니다. 카토우의 그리스는 실제 패 획득량마다 별도로 판정합니다."""
     statuses = ch.setdefault("statuses", {})
     amount = max(0, int(amount))
+    if keyword == "죄" and amount > 0 and int(statuses.get("이기심", 0)) > 0:
+        amount += int(statuses.get("이기심", 0))
     if (keyword == "호흡" and amount > 0
             and ch.get("weapon") == "제독살검(提督殺劍)"
             and weapon_effects_enabled(ch)):
