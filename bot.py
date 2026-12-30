@@ -8172,7 +8172,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         add_keyword(target_ch, "죽음의 먹잇감", 1, cap=1)
                         target_ch.setdefault("weapon_state", {})["죽음의 먹잇감_대기"] = 1
                         pull = max(0, int(actual) * 100 // max(1, int(target_ch.get("max_hp", 100))))
-                        if "흐트선 당김" not in target_ch.setdefault("statuses", {}):
+                        if int(target_ch.setdefault("statuses", {}).get("흐트선 당김", 0)) <= 0:
                             pull = max(1, pull)
                         if pull:
                             add_keyword(target_ch, "흐트선 당김", pull)
