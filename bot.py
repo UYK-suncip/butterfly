@@ -2045,7 +2045,8 @@ def apply_turn_start_effects(uid: str) -> list[str]:
             if living:
                 chosen = random.choice(living)
                 add_keyword(CHARACTERS[chosen], "유혹", 1, cap=1)
-                lines.append(f"뱀의 유혹: {CHARACTERS[chosen]['name']}에게 유혹 부여")
+                CHARACTERS[chosen]["cost"] = max(int(CHARACTERS[chosen].get("cost", 0)), int(CHARACTERS[chosen].get("max_cost", 10)))
+                lines.append(f"뱀의 유혹: {CHARACTERS[chosen]['name']}에게 유혹 부여, 코스트 최댓값 고정")
             total_fruit = sum(int(CHARACTERS[x].setdefault("statuses", {}).get("첫 죄의 과실", 0)) for x in living)
             for x in living:
                 add_keyword(CHARACTERS[x], "죄", 1 + total_fruit)
