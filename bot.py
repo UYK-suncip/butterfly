@@ -1212,6 +1212,9 @@ def adjust_combat_event_mentality(ch: dict, amount: int, reason: str) -> None:
     if ch.get("enemy_preset") == "놀아줄래":
         ch["mentality"] = 25
         return
+    if ch.get("enemy_preset") == "응룡":
+        ch["mentality"] = 15
+        return
     if is_dead(ch):
         return
     before = int(ch.get("mentality", 0))
@@ -1317,6 +1320,9 @@ def apply_mental_damage(ch: dict, amount: int, lines: list[str], source: str) ->
     requested = max(0, int(amount))
     if ch.get("enemy_preset") == "놀아줄래":
         ch["mentality"] = 25
+        return 0
+    if ch.get("enemy_preset") == "응룡":
+        ch["mentality"] = 15
         return 0
     if requested <= 0:
         return 0
@@ -5904,7 +5910,8 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     skill = copy.deepcopy(base)
     name = base["name"]
     is_mari = ch.get("enemy_preset") == "소지 아비 마리"
-    if is_mari and " - " in name:
+    is_yinglong = ch.get("enemy_preset") == "응룡"
+    if (is_mari or is_yinglong) and " - " in name:
         name = name.split(" - ", 1)[1]
     if name == "공간참":
         statuses = ch.setdefault("statuses", {})
@@ -7482,6 +7489,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         )
                 target_hp_before = int(target_ch.get("hp", 0))
                 actual = apply_damage(target_ch, damage)
+                if (ch.get("enemy_preset") == "응룡" and special["base_name"] == "낙뢰"
+                        and str(target_ch.get("enemy_preset", "")).endswith("매화침")):
+                    target_ch["hp"] = 0
+                    lines.append("낙뢰: 매화침의 천벌 발동 — 즉시 처치")
                 if target_hp_before > 0 and is_dead(target_ch):
                     adjust_combat_event_mentality(ch, 10, f"적 {target_ch.get('name', '캐릭터')} 처치")
                 if (target_ch is not ch and final_total > target_hp_before
@@ -7495,6 +7506,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     target_ch["statuses"]["늑대"] = 1
                     lines.append(f"개와 늑대의 시간: {target_ch['name']} — 늑대에게 처치되어 늑대로 변경")
                 apply_received_hit_passive(target_ch, lines, "공격", ch)
+                if int(target_ch.setdefault("statuses", {}).pop("변덕스러운자비", 0)) > 0:
+                    lines.append("변덕스러운자비: 공격을 받아 효과 제거")
                 apply_fate_sword_target_effects(ch, target_ch, found, lines, "공격")
                 apply_wax_skill_hit_effects(ch, target_ch, found, int(found.get("coins", 1)), lines, "공격")
                 if not is_dead(target_ch):
