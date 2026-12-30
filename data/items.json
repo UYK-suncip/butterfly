@@ -164,6 +164,18 @@
         "max_hp": 350,
         "evasion_if_cost_at_least": 4
       }
+    },
+    {
+      "name": "용옥",
+      "type": "passive",
+      "desc": "비소모 아이템. [합 위력 +8, 최대 체력 +260] [매화: 자신의 체력이 70% 이상일 때 주는 위력 +5, 받는 위력 +5]",
+      "passive": {
+        "clash_power": 8,
+        "max_hp": 260,
+        "damage_bonus_if_hp_percent": 70,
+        "damage_bonus": 5,
+        "incoming_power_bonus_if_hp_percent": 5
+      }
     }
   ]
 }
