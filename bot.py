@@ -4730,6 +4730,7 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
                     "clash_settings": copy.deepcopy(preset.get("clash", {})),
                     "enemy_preset": preset_name,
                     "enemy_type": preset.get("type", "적 프리셋"),
+                    "enemy_grade": preset.get("grade"),
                     "enemy_weapon": preset.get("weapon"),
                     "weapon": preset.get("weapon"),
                     "enemy_weapon_bonus": copy.deepcopy(preset.get("weapon_bonus", {})),
@@ -4981,7 +4982,7 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
     desc.append("**적 팀**")
     desc.extend(
         f"• {CHARACTERS[uid]['name']}"
-        + (f" ({CHARACTERS[uid].get('enemy_type')})" if CHARACTERS[uid].get("enemy_type") else "")
+        + (f" ({CHARACTERS[uid].get('enemy_type')}" + (f" · {CHARACTERS[uid].get('enemy_grade')}" if CHARACTERS[uid].get("enemy_grade") else "") + ")" if CHARACTERS[uid].get("enemy_type") else "")
         + f" — 코스트 {costs[uid]}"
         for uid in enemies
     )
@@ -9227,7 +9228,7 @@ async def skill_target_autocomplete(interaction: discord.Interaction, current: s
             target_name = str(target_ch.get("name", target_uid))
             if current.lower() in target_name.lower() or current.lower() in str(target_uid).lower():
                 choices.append(app_commands.Choice(
-                    name=f"{target_name} ({'플레이어' if target_uid in battle['players'] else target_ch.get('enemy_type', '적 프리셋')})"[:100],
+                    name=(f"{target_name} (플레이어)" if target_uid in battle["players"] else f"{target_name} ({target_ch.get('enemy_type', '적 프리셋')}" + (f" · {target_ch.get('enemy_grade')}" if target_ch.get("enemy_grade") else "") + ")")[:100],
                     value=str(target_uid)[:100],
                 ))
 
