@@ -1345,6 +1345,13 @@ def apply_mental_damage(ch: dict, amount: int, lines: list[str], source: str) ->
     if ch.get("artifact") == "십자가" and state.get("holy_first_turn_protection"):
         lines.append(f"십자가 [신성]: 첫 턴 정신력 피해 무효 ({source})")
         return 0
+    if ch.get("enemy_preset") == "벽새" and "침잠" in str(source):
+        reduced = requested // 2
+        if reduced < requested:
+            lines.append(f"벽에 대고 대화하기: 침잠 정신력 피해 {requested} → {reduced} (-50%)")
+        requested = reduced
+        if requested <= 0:
+            return 0
     before = int(ch.get("mentality", 0))
     if int(ch.setdefault("statuses", {}).get("자의식", 0)) > 0:
         converted = add_keyword(ch, "침잠", requested)
@@ -5300,6 +5307,12 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
                 start_effects[uid].append("놀이: 깍두기")
         passive_item_effects = [entry.get("passive", {}) for entry in load_items()
                                 if entry.get("passive") and int(ch.setdefault("items", {}).get(entry.get("name", ""), 0)) > 0]
+        for effect in passive_item_effects:
+            status_name = str(effect.get("battle_start_status", ""))
+            status_amount = max(0, int(effect.get("battle_start_status_amount", 0)))
+            if status_name and status_amount:
+                gained = add_keyword(ch, status_name, status_amount, lines=start_effects[uid])
+                start_effects[uid].append(f"보유 아이템: {status_name} +{gained}")
         start_recovery = sum(int(effect.get("battle_start_mentality", 0)) for effect in passive_item_effects)
         if start_recovery:
             before = int(ch.get("mentality", 0))
@@ -5424,6 +5437,14 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
         else:
             ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", []).append(message)
 
+    if gained > 0 and keyword == "오감" and ch.get("enemy_preset") == "벽새":
+        state = ch.setdefault("weapon_state", {})
+        state["벽새_오감획득_위력감소"] = int(state.get("벽새_오감획득_위력감소", 0)) + 2 * gained
+        message = f"그려진 날개: 오감 획득 — 최종 위력 -{2 * gained}"
+        if lines is not None:
+            lines.append(message)
+        else:
+            state.setdefault("pending_turn_result_lines", []).append(message)
     if gained > 0 and keyword in HAND_CARD_KEYWORDS and ch.get("artifact") == "카토우":
         for _ in range(gained):
             if not chance_hit(20):
@@ -7291,6 +7312,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             ch["mentality"] = clamp_mentality(before_mentality + 7)
             lines.append(f"원죄 [참회]: 합 패배 — 정신력 +{ch['mentality'] - before_mentality}")
 
+    wallbird_penalty = max(0, int(ch.setdefault("weapon_state", {}).pop("벽새_오감획득_위력감소", 0)))
+    if wallbird_penalty:
+        special["flat_power"] -= wallbird_penalty
+        lines.append(f"그려진 날개: 오감 획득 페널티 적용 — 최종 위력 -{wallbird_penalty}")
     if ch.get("weapon") == "원죄" and weapon_effects_enabled(ch) and int(found.get("coins", 0)) > 0:
         mentality = int(ch.get("mentality", 0))
         coin_bonus = max(0, mentality) // 15
@@ -9153,6 +9178,22 @@ async def progress_turn(interaction: discord.Interaction):
                 increase_max_hp(winner, 1)
                 touched.add(winner_uid)
             progress_lines.append("네임리스 격파 보상: 모든 승리자에게 **당신의 이름은? ×1**, **헌 종이 ×1** (최대 체력 +1)")
+            save_characters()
+        if outcome == "players" and any(CHARACTERS.get(uid, {}).get("enemy_preset") == "벽새" for uid in enemies):
+            for winner_uid in players:
+                winner = CHARACTERS.get(winner_uid)
+                if not winner:
+                    continue
+                inventory = winner.setdefault("items", {})
+                inventory["오감도"] = int(inventory.get("오감도", 0)) + 1
+                if "날개" not in winner.setdefault("skills", []):
+                    if len(winner["skills"]) >= 4:
+                        reward_skill_overflow.append(("날개", "HE"))
+                    else:
+                        winner["skills"].append("날개")
+                        winner.setdefault("skill_tiers", {})["날개"] = "HE"
+                touched.add(winner_uid)
+            progress_lines.append("벽새 격파 보상: 모든 승리자에게 비소모 아이템 **오감도 ×1** 및 기술 **날개**")
             save_characters()
         if outcome == "players" and any(CHARACTERS.get(uid, {}).get("enemy_preset") == "응룡" for uid in enemies):
             for winner_uid in players:
