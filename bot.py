@@ -6910,7 +6910,7 @@ def attempt_evasion(defender: dict, attacker_clash_total: int, incoming_skill: d
                     battle: dict, lines: list[str]) -> bool:
     """합 패배자가 별도 회피 합을 굴려, 상대의 기존 합산값보다 높으면 피격을 무효화합니다."""
     raw = str(incoming_skill.get("raw", ""))
-    if "상대의 회피 무시" in raw:
+    if "상대의 회피 무시" in raw or "회피 불가능" in raw:
         return False
 
     statuses = defender.setdefault("statuses", {})
@@ -7061,6 +7061,42 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
             actual = apply_mental_damage(ch, spent, lines, "활공")
             healed = apply_healing(ch, actual)
             lines.append(f"활공: 정신력 -{actual}, 체력 +{healed}")
+    if ch.get("enemy_preset") == "그리운 얼굴의 죽음" and target_ch is not None:
+        if name == "그 날의 손길" and had_clash and clash_won:
+            add_keyword(target_ch, "침잠", 15, lines=lines)
+            lines.append("그 날의 손길: 합 승리 — 대상 침잠 +15")
+        elif name == "향수" and int(target_ch.setdefault("statuses", {}).get("그리움", 0)) >= 5:
+            add_keyword(target_ch, "침잠", 5, lines=lines)
+            lines.append("향수: 대상 그리움 5 이상 — 침잠 +5")
+        elif name == "추억":
+            target_statuses = target_ch.setdefault("statuses", {})
+            consumed = max(0, int(target_statuses.get("침잠", 0))) // 2
+            if consumed:
+                target_statuses["침잠"] -= consumed
+                if target_statuses["침잠"] <= 0:
+                    target_statuses.pop("침잠", None)
+                healed = apply_healing(ch, consumed)
+                lines.append(f"추억: 대상 침잠 {consumed} 소모, 체력 +{healed}")
+        elif name == "회고" and int(target_ch.setdefault("statuses", {}).get("그리움", 0)) >= 3:
+            add_keyword(target_ch, "그리움", 1, lines=lines)
+            lines.append("회고: 대상 그리움 3 이상 — 그리움 +1")
+        elif name == "한 그리움이 다른 그리움에게" and had_clash and clash_won:
+            _, active_battle = find_battle_for_character(ch)
+            if active_battle:
+                opposing = active_battle.get("players", []) if uid in active_battle.get("enemies", []) else active_battle.get("enemies", [])
+                for target_id in opposing:
+                    if target_id in CHARACTERS and not is_dead(CHARACTERS[target_id]):
+                        add_keyword(CHARACTERS[target_id], "그리움", 1, lines=lines)
+                add_keyword(target_ch, "그리움", 1, lines=lines)
+                lines.append("한 그리움이 다른 그리움에게: 합 승리 — 모든 적 그리움 +1, 합 상대 추가 +1")
+        elif name == "재회" and is_dead(target_ch):
+            _, active_battle = find_battle_for_character(ch)
+            if active_battle:
+                opposing = active_battle.get("players", []) if uid in active_battle.get("enemies", []) else active_battle.get("enemies", [])
+                for target_id in opposing:
+                    if target_id in CHARACTERS and not is_dead(CHARACTERS[target_id]):
+                        add_keyword(CHARACTERS[target_id], "그리움", 1, lines=lines)
+                lines.append("재회: 적 처치 — 모든 적에게 그리움 +1")
     if name == "광격":
         self_kw("마비")
     if name == "착영휘도":
