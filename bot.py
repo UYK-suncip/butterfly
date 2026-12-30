@@ -8054,71 +8054,61 @@ async def progress_turn(interaction: discord.Interaction):
     paired_actions = []
     # 행동 순서와 합 상대만 먼저 확정하고, 실제 주사위/합 판정은 결과창을 띄운 뒤 수행합니다.
     while True:
+        # 플레이어 행동을 먼저 꺼낸 뒤, 지정 대상이 있으면 그 적을 우선 선택합니다.
         p_uid, p_cursor = next_actor(players, queues, p_cursor)
-        e_uid, e_cursor = next_actor(enemies, queues, e_cursor)
-        if p_uid is None or e_uid is None:
-            if p_uid is not None:
-                p_action = queues[p_uid].pop(0)
-                paired_actions.append((p_uid, p_action, {
-                    "kind": "unopposed", "opponent_uid": p_action.get("target_uid"),
-                    "rounds": [], "won": False, "no_clash": True,
-                }))
-            if e_uid is not None:
-                paired_actions.append((e_uid, queues[e_uid].pop(0), {
-                    "kind": "unopposed", "opponent_uid": None, "rounds": [], "won": False, "no_clash": True,
-                }))
+        if p_uid is None:
             break
-
         p_action = queues[p_uid].pop(0)
 
-        # 지정한 대상 캐릭터/적 스킬을 기준으로 실제 상대 행동을 선택합니다.
         requested_enemy_uid = p_action.get("target_uid")
         requested_skill = p_action.get("target_skill_name")
+        e_action = None
+        e_uid = None
+
         if requested_enemy_uid in enemies:
+            # 적 캐릭터를 지정했다면 다른 적의 행동 큐를 절대 가져오지 않습니다.
             enemy_queue = queues.get(requested_enemy_uid, [])
             match_index = next(
-                (i for i, queued in enumerate(enemy_queue)
-                 if queued.get("enemy_ai") and (
-                     queued.get("skill") == requested_skill if requested_skill
-                     else True
-                 )),
+                (
+                    i for i, queued in enumerate(enemy_queue)
+                    if queued.get("enemy_ai")
+                    and (not requested_skill or queued.get("skill") == requested_skill)
+                ),
                 None,
             )
             if match_index is not None:
-                e_action = enemy_queue.pop(match_index)
                 e_uid = requested_enemy_uid
-                e_skill = load_skills().get(e_action.get("skill"))
-                p_skill = load_skills().get(p_action.get("skill"))
-                can_clash = bool(
-                    p_skill and e_skill
-                    and p_skill.get("coins", 0) > 0 and e_skill.get("coins", 0) > 0
-                    and not p_skill.get("no_clash") and not e_skill.get("no_clash")
-                )
-                pair_state = {
-                    "_pair_state": True,
-                    "player_uid": p_uid,
-                    "enemy_uid": e_uid,
-                    "player_action": p_action,
-                    "enemy_action": e_action,
-                    "can_clash": can_clash,
-                    "resolved": False,
-                    "contexts": {},
-                }
-                paired_actions.append((p_uid, p_action, pair_state))
-                paired_actions.append((e_uid, e_action, pair_state))
+                e_action = enemy_queue.pop(match_index)
+            else:
+                # 지정한 적/스킬에 대응하는 행동이 없으면 지정한 적에게 일방 공격합니다.
+                paired_actions.append((p_uid, p_action, {
+                    "kind": "unopposed",
+                    "opponent_uid": requested_enemy_uid,
+                    "opponent_skill_name": requested_skill,
+                    "rounds": [],
+                    "won": False,
+                    "no_clash": True,
+                }))
                 continue
+        else:
+            # 대상을 지정하지 않은 행동만 기존 적 행동 순서에 따라 상대를 배정합니다.
+            e_uid, e_cursor = next_actor(enemies, queues, e_cursor)
+            if e_uid is not None:
+                e_action = queues[e_uid].pop(0)
 
-            # 지정한 적의 행동(또는 지정 스킬)이 큐에 없으면 다른 적에게 바꾸지 않고 해당 적을 향한 일방 공격.
+        if e_uid is None or e_action is None:
+            # 상대 행동이 남아 있지 않아도 플레이어가 지정한 대상은 유지합니다.
             paired_actions.append((p_uid, p_action, {
-                "kind": "unopposed", "opponent_uid": requested_enemy_uid,
-                "rounds": [], "won": False, "no_clash": True,
+                "kind": "unopposed",
+                "opponent_uid": requested_enemy_uid,
+                "rounds": [],
+                "won": False,
+                "no_clash": True,
             }))
             continue
 
-        # 대상을 지정하지 않은 행동만 기존 라운드 순서대로 상대 행동과 연결합니다.
-        e_action = queues[e_uid].pop(0)
-        p_skill = load_skills().get(p_action["skill"])
-        e_skill = load_skills().get(e_action["skill"])
+        p_skill = load_skills().get(p_action.get("skill"))
+        e_skill = load_skills().get(e_action.get("skill"))
         can_clash = bool(
             p_skill and e_skill
             and p_skill.get("coins", 0) > 0 and e_skill.get("coins", 0) > 0
@@ -8144,14 +8134,16 @@ async def progress_turn(interaction: discord.Interaction):
             paired_actions.append((p_uid, p_action, pair_state))
             paired_actions.append((e_uid, e_action, pair_state))
 
-    # 짝이 없는 잔여 예약은 합 없이 발동합니다.
-    for team, cursor in ((players, p_cursor), (enemies, e_cursor)):
-        while True:
-            uid, cursor = next_actor(team, queues, cursor)
-            if uid is None:
-                break
-            actions.append((uid, queues[uid].pop(0), {
-                "kind": "unopposed", "opponent_uid": None, "rounds": [], "won": False, "no_clash": True,
+    # 플레이어 행동이 끝난 뒤 남은 적 행동은 각각 지정된 상대가 있다면 그 대상으로 처리합니다.
+    for enemy_uid in enemies:
+        while queues.get(enemy_uid):
+            enemy_action = queues[enemy_uid].pop(0)
+            paired_actions.append((enemy_uid, enemy_action, {
+                "kind": "unopposed",
+                "opponent_uid": enemy_action.get("target_uid"),
+                "rounds": [],
+                "won": False,
+                "no_clash": True,
             }))
     actions = paired_actions + actions;
     battle["player_cursor"] = p_cursor
