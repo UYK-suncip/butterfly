@@ -825,6 +825,9 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
     mentality = clamp_mentality(mentality)
     rate = max(0, min(100, 50 + mentality))
     statuses = statuses or {}
+    if skill.get("ignore_external_power_modifiers"):
+        value = int(skill.get("value", 0))
+        return [value] * max(0, int(skill.get("coins", 0))), 100, 0
     reduction_scale = max(0.0, min(1.0, float(skill.get("power_reduction_resistance", 1.0))))
     value = int(skill["value"]) + int(statuses.get("신속", 0)) + 2 * int(statuses.get("질풍", 0)) + 6 * int(statuses.get("낭랑검법", 0)) - int(int(statuses.get("둔화", 0)) * reduction_scale) + skill_group_power_bonus(skill, statuses)
     value += int(statuses.get("금강초롱 아귀 위력", 0))
@@ -1437,6 +1440,9 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     reduction += 2 * int(defender.setdefault("statuses", {}).get("레바테인 절연", 0))
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
     reduction += 2 * int(defender.setdefault("statuses", {}).get("강제 각성", 0))
+    if "reunion" in skill.get("special_effects", []):
+        reduction = 0
+        outgoing = 0
     if attacker.get("enemy_preset") == "그리운 얼굴의 죽음":
         reduction = int(reduction * 0.5)
         outgoing = int(outgoing * 0.5)
@@ -1486,6 +1492,9 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         damage = int(damage * 0.5)
     if int(defender.setdefault("statuses", {}).get("술래", 0)) > 0:
         damage = int(damage * 1.8)
+    if attacker.get("enemy_preset") == "그리운 얼굴의 죽음" and skill.get("base_name", skill.get("name", "")).endswith("회고") and int(defender.setdefault("statuses", {}).get("그리움", 0)) > 0:
+        damage = int(damage * 1.3)
+        lines.append(f"{label}: 회고 — 그리움 보유 대상 피해량 +30%")
     return max(0, damage)
 
 
@@ -2151,8 +2160,8 @@ def apply_turn_start_effects(uid: str) -> list[str]:
                        if CHARACTERS.get(member_uid) is ch)
             activate_burning_field(active_battle, uid)
         lines.append("이카루스 [밀랍날개]: 정신력 20 이상 — E.G.O 개화, 전용 장비 장착")
-    if int(ch.setdefault("items", {}).get("아릿함", 0)) > 0:
-        actual = apply_mental_damage(ch, 10 * int(ch["items"]["아릿함"]), lines, "아릿함")
+    if int(ch.setdefault("items", {}).get("그리움", 0)) > 0:
+        actual = apply_mental_damage(ch, 10 * int(ch["items"]["그리움"]), lines, "아릿함")
         lines.append(f"아릿함: 정신력 -{actual}")
     if ch.get("artifact") == "따뜻한 바다 사진":
         before = int(ch.get("mentality", 0))
@@ -2474,6 +2483,9 @@ def load_skills() -> dict:
             skill["allow_negative_coin_value"] = True
             skill["enemy_effects"] = copy.deepcopy(entry.get("effects", []))
             skill["special_effects"] = copy.deepcopy([e.get("special") for e in entry.get("effects", []) if e.get("special")])
+            if "reunion" in skill["special_effects"]:
+                skill["always_max"] = True
+                skill["ignore_external_power_modifiers"] = True
             if entry.get("defense"):
                 skill["defense"].update(entry["defense"])
             for effect in skill["enemy_effects"]:
@@ -5885,7 +5897,7 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
         pass
     else:
         lines.append(f"{label}: {defender['name']}에게 피해 {actual} (체력 {defender['hp']})")
-    trigger_sinking_on_hit(defender, lines, label)
+    trigger_sinking_on_hit(defender, lines, label, attacker)
     apply_flower_skill_effects(attacker, defender, skill, lines, label)
     if skill.get("base_name", skill.get("name")) == "장검고용세" and is_dead(defender):
         if int(attacker.get("mentality", 0)) < 30:
@@ -5948,12 +5960,15 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
 
 
 
-def trigger_sinking_on_hit(target: dict, lines: list[str], label: str) -> None:
+def trigger_sinking_on_hit(target: dict, lines: list[str], label: str, attacker: Optional[dict] = None) -> None:
     """침잠 수치의 절반만큼 피격 정신력을 감소시키고 개화 회복을 처리합니다."""
     statuses = target.setdefault("statuses", {})
     stacks = max(0, int(statuses.get("침잠", 0)))
     if stacks <= 0:
         return
+    if attacker is not None and attacker.get("enemy_preset") == "그리운 얼굴의 죽음":
+        extra = apply_status_damage(target, stacks, can_stagger=False)
+        lines.append(f"신경 쇠약: 침잠 {stacks} 발동 — 추가 피해 {extra}")
     torn_wing = max(0, int(statuses.get("찢어진 날개", 0)))
     if torn_wing:
         extra = int(stacks * 1.5) * torn_wing
@@ -8318,7 +8333,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                             add_keyword(recipient, "죄", int(transfer * 1.5))
                             target_ch["statuses"]["죄"] = max(0, sin - transfer)
                             lines.append(f"죄는 나눌수록 편해지지: 죄 {transfer}를 아군 {recipient['name']}에게 1.5배 전가")
-                trigger_sinking_on_hit(target_ch, lines, "피격")
+                trigger_sinking_on_hit(target_ch, lines, "피격", ch)
                 apply_flower_skill_effects(ch, target_ch, found, lines, "공격")
                 if special["base_name"] == "장검고용세" and is_dead(target_ch):
                     if int(ch.get("mentality", 0)) < 30:
