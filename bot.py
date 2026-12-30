@@ -1282,7 +1282,7 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
             if allies:
                 recipient = max(allies, key=lambda ally: int(ally.get("hp", 0)))
                 ch["weapon_state"]["fate_link_redirecting"] = True
-                redirected = apply_damage(recipient, max(1, requested // 2), can_stagger)
+                redirected = apply_damage(recipient, max(1, requested // 2), can_stagger, damage_type=damage_type)
                 ch["weapon_state"].pop("fate_link_redirecting", None)
                 ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", []).append(
                     f"인연: 사망 피해 방지, {recipient['name']}에게 피해 {redirected} 전가"
