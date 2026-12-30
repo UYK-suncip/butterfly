@@ -1443,9 +1443,8 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     if "reunion" in skill.get("special_effects", []):
         reduction = 0
         outgoing = 0
-    if attacker.get("enemy_preset") == "그리운 얼굴의 죽음":
+    elif attacker.get("enemy_preset") == "그리운 얼굴의 죽음":
         reduction = int(reduction * 0.5)
-        outgoing = int(outgoing * 0.5)
     damage = max(0, int(final_power) - reduction - outgoing)
     if defender.get("enemy_preset") == "응룡":
         scale = max(0, min(20, int(defender.setdefault("statuses", {}).get("뒤덮은비늘", 20))))
