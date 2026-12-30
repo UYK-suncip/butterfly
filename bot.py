@@ -6258,8 +6258,13 @@ def attempt_evasion(defender: dict, attacker_clash_total: int, incoming_skill: d
     statuses = defender.setdefault("statuses", {})
     charges = max(0, int(statuses.get("예지안", 0)))
     bonus = evasion_modifier(defender)
-    if charges <= 0 and bonus <= 0:
+    잔영실_count = max(0, int(defender.setdefault("items", {}).get("잔영실", 0)))
+    잔영실_cost = int(defender.get("cost", 0))
+    잔영실_evasion = 잔영실_count > 0 and 잔영실_cost >= 4
+    if charges <= 0 and bonus <= 0 and not 잔영실_evasion:
         return False
+    if 잔영실_evasion:
+        lines.append(f"잔영실 [연교]: 남은 코스트 {잔영실_cost} — 회피 판정 발동")
 
     rolls, rate = roll_clash(int(defender.get("mentality", 0)))
     evasion_total = sum(rolls) + bonus
@@ -8668,10 +8673,11 @@ async def progress_turn(interaction: discord.Interaction):
                     continue
                 inventory = winner.setdefault("items", {})
                 inventory["천살성-희"] = int(inventory.get("천살성-희", 0)) + 1
-                winner["max_hp"] = max(1, int(winner.get("max_hp", 100))) + 250
+                inventory["잔영실"] = int(inventory.get("잔영실", 0)) + 1
+                winner["max_hp"] = max(1, int(winner.get("max_hp", 100))) + 600
                 winner["hp"] = min(int(winner.get("hp", 0)), int(winner["max_hp"]))
                 touched.add(winner_uid)
-            progress_lines.append("소지 아비 마리 격파 보상: 모든 승리자에게 **천살성-희 ×1** (최대 체력 +250)")
+            progress_lines.append("소지 아비 마리 격파 보상: 모든 승리자에게 비소모 아이템 **천살성-희 ×1**, **잔영실 ×1** (최대 체력 +250, +350)")
             save_characters()
         if outcome == "players" and any(
                 CHARACTERS.get(uid, {}).get("enemy_preset") == "놀아줄래" for uid in enemies):
