@@ -1500,7 +1500,7 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         lines.append(f"{label}: 강제 각성 {awakened_stacks} — 주는 위력 +{awakened_stacks * 3}")
     damage = calculate_damage(final_power, attacker, defender, skill)
     bird_skill = str(skill.get("base_name", skill.get("name", "")))
-    if attacker.get("enemy_preset") == "벽새" and bird_skill in ("새의 발버둥", "모조된 날개"):
+    if attacker.get("enemy_preset") == "벽새" and bird_skill in ("새의 발버둥", "모조된 날개") and skill.get("_wallbird_bonus_allowed", True):
         sinking = max(0, int(defender.setdefault("statuses", {}).get("침잠", 0)))
         multiplier = 1.5 if bird_skill == "새의 발버둥" else 5
         bonus = int(sinking * multiplier)
@@ -7360,6 +7360,22 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if special["base_name"] == "테스트:오버클럭":
         ch.setdefault("weapon_state", {})["test_overload_next_turn"] = True
     skill_activates = (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
+    if ch.get("enemy_preset") == "벽새":
+        bird_name = special["base_name"]
+        actual_clash = clash_context is not None and clash_context.get("kind") == "clash" and not no_clash_action
+        found["_wallbird_bonus_allowed"] = not actual_clash or clash_won
+        if bird_name == "모조된 날개":
+            ch.setdefault("statuses", {}).pop("오감", None)
+            lines.append("모조된 날개: 오감 소모")
+        if actual_clash and not clash_won and bird_name == "모조된 날개":
+            found["damage_bonus_percent"] = int(found.get("damage_bonus_percent", 0)) - 80
+            lines.append("모조된 날개: 합 패배 — 피해량 -80%, 추가 효과 무효")
+        if actual_clash and not clash_won and bird_name == "경고 울음" and target_ch is not None:
+            for enemy_uid in other_team:
+                enemy = CHARACTERS.get(enemy_uid)
+                if enemy is not None and not is_dead(enemy):
+                    add_keyword(enemy, "침잠", 5)
+            lines.append("경고 울음: 합 패배 — 모든 적에게 침잠 5")
     if ch.get("enemy_preset") == "응룡":
         actual_clash = clash_context is not None and clash_context.get("kind") == "clash" and not no_clash_action
         if special["base_name"] == "낙침" and actual_clash:
@@ -7640,6 +7656,17 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             lines.append(f"맹렬한 돌진: 앞면 적중 — 코인 수 +1 ({' + '.join(map(str, extra_rolls[:1]))})")
     if omitted:
         lines.append(f"상태 효과로 위력 코인 {omitted}개 누락")
+    if skill_activates and ch.get("enemy_preset") == "벽새" and results:
+        bird_name = special["base_name"]
+        reuse_count = 0
+        if bird_name == "쪼아대기" and int(ch.setdefault("statuses", {}).get("오감", 0)) > 0:
+            reuse_count = 1
+        elif bird_name == "그려내라" and target_ch is not None and int(target_ch.setdefault("statuses", {}).get("찢어진 날개", 0)) > 0 and clash_won:
+            reuse_count = 2
+        for _ in range(reuse_count):
+            reused = random.choice(results[:int(found.get("coins", len(results)))])
+            results.append(reused)
+            lines.append(f"벽새 [{bird_name}]: 코인 재사용 ({reused})")
     if skill_activates and ch.get("weapon") == "어느 가능성" and results and chance_hit(30):
         reused = random.choice(results)
         results.append(reused)
