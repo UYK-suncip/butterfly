@@ -2199,7 +2199,7 @@ def load_skills() -> dict:
                 print(f"적 스킬 건너뜀: {line!r} ({e})")
                 continue
             skill["enemy_preset"] = preset_name
-            if preset_name == "소지 아비 마리" and " - " in skill["name"]:
+            if preset_name in ("소지 아비 마리", "응룡") and " - " in skill["name"]:
                 skill["base_name"] = skill["name"].split(" - ", 1)[1]
             skill["allow_negative_coin_value"] = True
             skill["enemy_effects"] = copy.deepcopy(entry.get("effects", []))
@@ -5968,6 +5968,28 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
         extra_coins = stacks // 10
         skill["coins"] = min(100, int(skill.get("coins", 0)) + extra_coins)
         special["sanzan_extra_coins"] = extra_coins
+    if ch.get("enemy_preset") == "응룡":
+        statuses = ch.setdefault("statuses", {})
+        maehwa = max(0, int(statuses.get("매화침", 0)))
+        maehwacheom = max(0, int(ch.setdefault("weapon_state", {}).get("응룡_maehwacheom", 0)))
+        if name == "낙침":
+            skill["clash_modifier_bonus"] = int(skill.get("clash_modifier_bonus", 0)) + maehwa // 2
+            special["flat_power"] += (maehwa // 2) * 3
+        elif name == "적우":
+            skill["clash_modifier_bonus"] = int(skill.get("clash_modifier_bonus", 0)) + maehwa
+            if maehwa >= 5:
+                special["flat_power"] += 3
+                skill["coins"] = min(100, int(skill.get("coins", 0)) + 1)
+                skill["weight"] = int(skill.get("weight", 0)) + 1
+        elif name == "역린지화":
+            skill["clash_modifier_bonus"] = int(skill.get("clash_modifier_bonus", 0)) + 2
+            special["flat_power"] += maehwa * 20
+            special["consume_maehwa"] = True
+        elif name == "용루성도":
+            skill["clash_modifier_bonus"] = int(skill.get("clash_modifier_bonus", 0)) + maehwacheom
+            special["flat_power"] += maehwacheom * 5
+            skill["weight"] = int(skill.get("weight", 0)) + maehwacheom
+            special["dragon_final_skill"] = True
     
     conditional_status = skill.get("conditional_no_clash_status")
     if conditional_status and int(ch.setdefault("statuses", {}).get(conditional_status, 0)) > 0:
