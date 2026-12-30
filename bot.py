@@ -9637,7 +9637,12 @@ async def use_skill(
                 await reply_error(interaction, "적 스킬 대상 정보가 올바르지 않습니다. 자동완성 목록에서 다시 선택하세요.")
                 return
         opposing_team_ids = battle["enemies"] if uid in battle["players"] else battle["players"]
-        if target_uid and (target_uid not in participants or is_dead(CHARACTERS[target_uid])):
+        if target_uid and target_uid not in participants:
+            await reply_error(interaction, "대상은 현재 전투 참가자만 지정할 수 있습니다.")
+            return
+        # 적 스킬을 지정한 경우 대상은 생존 캐릭터가 아니라 해당 스킬의 소유 적이다.
+        # 예약 시점에는 캐릭터 생존 여부 검사로 잘못 거부하지 않는다.
+        if target_uid and not target_skill_name and is_dead(CHARACTERS[target_uid]):
             await reply_error(interaction, "대상은 현재 전투에 참가 중인 생존 캐릭터만 지정할 수 있습니다.")
             return
         if requires_enemy_target:
