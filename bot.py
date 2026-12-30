@@ -1829,9 +1829,17 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         carried_burn = max(0, int(statuses.get("화상", 0)))
         carried_sulfur = max(0, int(statuses.get("유황불", 0)))
         carried_blackflame = max(0, int(statuses.get("흑염", 0)))
-        actual = apply_status_damage(ch, 6666, can_stagger=False)
-        lines.append(f"죽음의 먹잇감: 고정 피해 {actual}")
-        if is_dead(ch) and (carried_burn or carried_sulfur or carried_blackflame):
+        execution_target = ch
+        sin_triggered = int(statuses.get("죄", 0)) >= 66 and int(statuses.get("이기심", 0)) > 0
+        if sin_triggered:
+            _, ch_uid, own_team, _ = fate_team(ch)
+            sin_allies = [CHARACTERS[x] for x in own_team if x in CHARACTERS and x != ch_uid and not is_dead(CHARACTERS[x])]
+            if sin_allies:
+                execution_target = random.choice(sin_allies)
+                lines.append(f"이기심: 죄 66 이상으로 발생한 죽음의 먹잇감 피해를 {execution_target['name']}에게 전가")
+        actual = apply_status_damage(execution_target, 6666, can_stagger=False)
+        lines.append(f"죽음의 먹잇감: {execution_target['name']}에게 고정 피해 {actual}")
+        if execution_target is ch and is_dead(ch) and (carried_burn or carried_sulfur or carried_blackflame):
             _, _, _, opponents = fate_team(ch)
             living = [CHARACTERS[x] for x in opponents if x in CHARACTERS and not is_dead(CHARACTERS[x])]
             if living:
