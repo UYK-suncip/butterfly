@@ -1415,6 +1415,8 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         damage += 1
     fracture = int(attacker.setdefault("statuses", {}).get("골절", 0))
     damage = max(0, damage - fracture)
+    if int(defender.setdefault("items", {}).get("용옥", 0)) > 0 and int(defender.get("hp", 0)) >= int(defender.get("max_hp", 100)) * 0.70:
+        damage += 5
 
     if int(defender.setdefault("statuses", {}).get("울림", 0)) and "타격" in skill.get("props", []):
         damage += 3 * int(defender["statuses"]["울림"])
@@ -1453,6 +1455,9 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         if revolving // 3:
             final_power += revolving // 3
             lines.append(f"{label}: 제독검보 [회법] — 회(廻) {revolving}, 최종 위력 +{revolving // 3}")
+    if int(attacker.setdefault("items", {}).get("용옥", 0)) > 0 and int(attacker.get("hp", 0)) >= int(attacker.get("max_hp", 100)) * 0.70:
+        final_power += 5
+        lines.append(f"{label}: 용옥 [매화] — 주는 위력 +5")
     damage = calculate_damage(final_power, attacker, defender, skill)
     damage += int(skill.get("damage_flat_bonus", 0))
     if attacker.get("enemy_preset") == "낙상(落想)":
@@ -6214,6 +6219,9 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         if skill.get("base_name", skill.get("name")) in ("공간참-잔", "극공간참-절연"):
             modifier += 3
     modifier += 9 * int(ch.setdefault("items", {}).get("천살성-희", 0))
+    modifier += 8 * int(ch.setdefault("items", {}).get("용옥", 0))
+    if int(ch.setdefault("statuses", {}).get("변덕스러운자비", 0)) > 0:
+        modifier += 3
     modifier += 2 * int(statuses.get("용의 기운", 0))
     modifier += 2 * int(ch.setdefault("items", {}).get("저주 인형", 0))
     modifier -= 3 * int(statuses.get("찜", 0))
