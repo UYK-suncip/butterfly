@@ -7321,6 +7321,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     other_team = enemy_team if uid in player_team else player_team
     living_enemy_uids_before = [enemy_uid for enemy_uid in other_team if not is_dead(CHARACTERS[enemy_uid])]
     found, special = prepare_effective_skill(base, ch, uid, own_team)
+    if int(ch.setdefault("items", {}).get("그리움", 0)) > 0:
+        special["flat_power"] = int(special.get("flat_power", 0)) + 10 * int(ch["items"]["그리움"])
     if int(ch.setdefault("statuses", {}).get("유혹", 0)) > 0:
         special["flat_power"] = int(special.get("flat_power", 0)) + 3
         if action.get("_temptation_convert"):
@@ -7330,6 +7332,16 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             found["no_clash"] = True
             special["base_name"] = "선과 악을 알게하는 열매"
             lines.append("유혹: 66% 발동 — 사용 스킬이 선과 악을 알게하는 열매로 변경")
+    if ch.get("enemy_preset") == "그리운 얼굴의 죽음":
+        if special["base_name"] == "그 날의 손길" and action.get("target_uid") in CHARACTERS:
+            target_longing = max(0, int(CHARACTERS[action["target_uid"]].setdefault("statuses", {}).get("그리움", 0)))
+            found["value"] = int(found.get("value", 0)) + target_longing
+            lines.append(f"그 날의 손길: 대상 그리움 {target_longing} — 코인값 +{target_longing}")
+        if special["base_name"] == "한 그리움이 다른 그리움에게" and clash_context.get("kind") == "clash" and not clash_context.get("won", False):
+            found["value"] = int(found.get("value", 0)) - 3
+            lines.append("한 그리움이 다른 그리움에게: 합 패배 — 코인값 -3")
+        if special["base_name"] == "한 그리움이 다른 그리움에게" and clash_context.get("kind") != "clash":
+            special["flat_power"] = int(special.get("flat_power", 0)) + 4
     if ch.get("enemy_preset") == "지혜의 뱀":
         if special["base_name"] == "죽음이 다가오겠지":
             found["power_reduction_resistance"] = 0.5
@@ -7420,11 +7432,15 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         area_attack_weight = 9
     elif special["base_name"] == "광란의 유열(流悅)":
         area_attack_weight = 3
+    elif ch.get("enemy_preset") == "그리운 얼굴의 죽음" and special["base_name"] == "한 그리움이 다른 그리움에게":
+        area_attack_weight = sum(1 for x in other_team if not is_dead(CHARACTERS[x]) and int(CHARACTERS[x].setdefault("statuses", {}).get("그리움", 0)) >= 4)
     elif "광역 난사" in found.get("notes", []) or special.get("spray_area"):
         area_attack_weight = 2
     area_attack_target_uids = []
     if area_attack_weight > 0 and int(found.get("coins", 0)) > 0:
         area_candidates = [x for x in other_team if not is_dead(CHARACTERS[x])]
+        if ch.get("enemy_preset") == "그리운 얼굴의 죽음" and special["base_name"] == "한 그리움이 다른 그리움에게":
+            area_candidates = [x for x in area_candidates if int(CHARACTERS[x].setdefault("statuses", {}).get("그리움", 0)) >= 4]
         if area_candidates:
             target_count = random.randint(1, min(area_attack_weight, len(area_candidates)))
             area_attack_target_uids = random.sample(area_candidates, target_count)
@@ -9844,6 +9860,20 @@ async def progress_turn(interaction: discord.Interaction):
                     inventory["저주 인형"] = 1
                 touched.add(winner_uid)
             progress_lines.append("놀아줄래 격파 보상: 승리자에게 비소모 아이템 **저주 인형 ×1** (합 위력 +2)")
+            save_characters()
+        if outcome == "players" and any(CHARACTERS.get(uid, {}).get("enemy_preset") == "그리운 얼굴의 죽음" for uid in enemies):
+            for winner_uid in players:
+                winner = CHARACTERS.get(winner_uid)
+                if not winner:
+                    continue
+                inventory = winner.setdefault("items", {})
+                inventory["그리움"] = int(inventory.get("그리움", 0)) + 1
+                inventory["과거의 손길"] = int(inventory.get("과거의 손길", 0)) + 1
+                increase_max_hp(winner, 444)
+                winner["max_hp"] = max(1, int(winner.get("max_hp", 100)) - 44)
+                winner["hp"] = min(int(winner.get("hp", 0)), winner["max_hp"])
+                touched.add(winner_uid)
+            progress_lines.append("그리운 얼굴의 죽음 격파 보상: 비소모 아이템 **그리움 ×1** (합 위력 +5, 최대 체력 +444, 매 턴 정신력 -10 및 위력 +10), **과거의 손길 ×1** (최대 체력 -44, 적중 시 정신력 -4 및 정신력 0 미만 대상 회피 불가)")
             save_characters()
         if outcome == "players":
             result_text = "플레이어 팀 승리!"
