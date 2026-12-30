@@ -1794,6 +1794,22 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         burn_reduction += 2
     if statuses.pop("흐트러짐", 0):
         lines.append("흐트러짐 소멸")
+    fruit_stacks = max(0, int(statuses.get("첫 죄의 과실", 0)))
+    if fruit_stacks:
+        mental_loss = apply_mental_damage(ch, fruit_stacks, lines, "첫 죄의 과실")
+        lines.append(f"첫 죄의 과실: 정신력 -{mental_loss}")
+    if int(statuses.get("유혹", 0)) > 0:
+        statuses.pop("유혹", None)
+        lines.append("유혹: 턴 종료로 소멸")
+    if int(statuses.get("이기심", 0)) > 0:
+        state = ch.setdefault("weapon_state", {})
+        remaining = int(state.get("이기심_남은턴", 2)) - 1
+        if remaining <= 0:
+            statuses.pop("이기심", None)
+            state.pop("이기심_남은턴", None)
+            lines.append("이기심: 효과 소멸")
+        else:
+            state["이기심_남은턴"] = remaining
     for keyword, stacks in list(statuses.items()):
         if is_dead(ch):
             break
