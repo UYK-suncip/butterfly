@@ -6917,8 +6917,6 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier -= int(ch.setdefault("weapon_state", {}).get("mi_reon_clash_penalty", 0))
     if int(statuses.get("갈 곳 잃은 분노", 0)) > 0:
         modifier += 1
-    if int(statuses.get("갈 곳 잃은 분노", 0)) > 0:
-        modifier += 1
     if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
         modifier += 1
         if skill.get("base_name", skill.get("name")) in ("공간참-잔", "극공간참-절연"):
@@ -10060,9 +10058,11 @@ async def progress_turn(interaction: discord.Interaction):
                 if not winner:
                     continue
                 inventory = winner.setdefault("items", {})
-                inventory["푸른 흉터"] = int(inventory.get("푸른 흉터", 0)) + 1
-                inventory["붉은 흉터"] = int(inventory.get("붉은 흉터", 0)) + 1
-                increase_max_hp(winner, 300)
+                if int(inventory.get("푸른 흉터", 0)) <= 0:
+                    inventory["푸른 흉터"] = 1
+                    increase_max_hp(winner, 300)
+                if int(inventory.get("붉은 흉터", 0)) <= 0:
+                    inventory["붉은 흉터"] = 1
                 touched.add(winner_uid)
             progress_lines.append("늑대 사냥 격파 보상: 비소모 아이템 **푸른 흉터 ×1** (최대 체력 +300), **붉은 흉터 ×1** (합 위력 +7)")
             save_characters()
