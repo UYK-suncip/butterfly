@@ -1443,7 +1443,8 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     fruit = max(0, int(defender.setdefault("statuses", {}).get("첫 죄의 과실", 0)))
     if fruit:
         damage = int(damage * (1 + 0.10 * fruit))
-    if defender.get("enemy_preset") == "지혜의 뱀" and "마법" in skill.get("props", []):
+    skill_props = {str(prop).replace(" ", "") for prop in skill.get("props", [])}
+    if defender.get("enemy_preset") == "지혜의 뱀" and ("마법" in skill_props or "마법/불" in skill_props):
         damage = int(damage * 0.5)
     defender_statuses = defender.setdefault("statuses", {})
     if int(defender_statuses.get("깍두기", 0)) > 0:
@@ -7200,7 +7201,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if ch.get("enemy_preset") == "지혜의 뱀":
         if special["base_name"] == "죽음이 다가오겠지":
             found["power_reduction_resistance"] = 0.5
-        if "마법" in found.get("props", []):
+        snake_props = {str(prop).replace(" ", "") for prop in found.get("props", [])}
+        if "마법" in snake_props or "마법/불" in snake_props:
             special["flat_power"] = int(special.get("flat_power", 0)) + 6
         if special["base_name"] == "이 꼴 좀 보라지":
             found["value"] = max(0, int(found.get("value", 0)) - 1)
