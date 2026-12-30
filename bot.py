@@ -8058,8 +8058,10 @@ async def progress_turn(interaction: discord.Interaction):
         e_uid, e_cursor = next_actor(enemies, queues, e_cursor)
         if p_uid is None or e_uid is None:
             if p_uid is not None:
-                paired_actions.append((p_uid, queues[p_uid].pop(0), {
-                    "kind": "unopposed", "opponent_uid": None, "rounds": [], "won": False, "no_clash": True,
+                p_action = queues[p_uid].pop(0)
+                paired_actions.append((p_uid, p_action, {
+                    "kind": "unopposed", "opponent_uid": p_action.get("target_uid"),
+                    "rounds": [], "won": False, "no_clash": True,
                 }))
             if e_uid is not None:
                 paired_actions.append((e_uid, queues[e_uid].pop(0), {
@@ -8068,6 +8070,49 @@ async def progress_turn(interaction: discord.Interaction):
             break
 
         p_action = queues[p_uid].pop(0)
+
+        # 적의 특정 스킬을 지정한 경우, 그 스킬 행동을 찾아 이 플레이어 행동과 먼저 연결합니다.
+        # 이미 다른 행동이 해당 적 스킬과 연결되어 큐에서 빠졌다면 이 행동은 일방 공격이 됩니다.
+        requested_enemy_uid = p_action.get("target_uid")
+        requested_skill = p_action.get("target_skill_name")
+        if requested_skill and requested_enemy_uid in enemies:
+            enemy_queue = queues.get(requested_enemy_uid, [])
+            match_index = next(
+                (i for i, queued in enumerate(enemy_queue)
+                 if queued.get("skill") == requested_skill and queued.get("enemy_ai")),
+                None,
+            )
+            if match_index is not None:
+                e_action = enemy_queue.pop(match_index)
+                e_skill = load_skills().get(e_action.get("skill"))
+                p_skill = load_skills().get(p_action.get("skill"))
+                can_clash = bool(
+                    p_skill and e_skill
+                    and p_skill.get("coins", 0) > 0 and e_skill.get("coins", 0) > 0
+                    and not p_skill.get("no_clash") and not e_skill.get("no_clash")
+                )
+                pair_state = {
+                    "_pair_state": True,
+                    "player_uid": p_uid,
+                    "enemy_uid": requested_enemy_uid,
+                    "player_action": p_action,
+                    "enemy_action": e_action,
+                    "can_clash": can_clash,
+                    "resolved": False,
+                    "contexts": {},
+                }
+                # 지정한 적 스킬을 상대로 하는 행동이 먼저 처리됩니다.
+                paired_actions.append((p_uid, p_action, pair_state))
+                paired_actions.append((requested_enemy_uid, e_action, pair_state))
+                continue
+
+            # 지정한 스킬이 이번 턴 실제 패턴에 없다면 해당 적 캐릭터를 향한 일방 공격으로 처리합니다.
+            paired_actions.append((p_uid, p_action, {
+                "kind": "unopposed", "opponent_uid": requested_enemy_uid,
+                "rounds": [], "won": False, "no_clash": True,
+            }))
+            continue
+
         e_action = queues[e_uid].pop(0)
         p_skill = load_skills().get(p_action["skill"])
         e_skill = load_skills().get(e_action["skill"])
@@ -9109,19 +9154,44 @@ async def skill_target_autocomplete(interaction: discord.Interaction, current: s
     _, battle = find_battle_for_interaction(interaction, uid)
     if battle and uid in battle["players"] + battle["enemies"]:
         opposing = battle["enemies"] if uid in battle["players"] else battle["players"]
-        candidates = [
-            target_uid for target_uid in opposing
-            if target_uid in CHARACTERS and not is_dead(CHARACTERS[target_uid])
-        ]
-        return [
-            app_commands.Choice(
-                name=f"{CHARACTERS[target_uid]['name']} ({'플레이어' if target_uid in battle['players'] else '적 프리셋'})"[:100],
-                value=str(target_uid)[:100],
-            )
-            for target_uid in candidates
-            if current.lower() in CHARACTERS[target_uid]["name"].lower()
-            or current.lower() in str(target_uid).lower()
-        ][:25]
+        choices = []
+        for target_uid in opposing:
+            target_ch = CHARACTERS.get(target_uid)
+            if not target_ch or is_dead(target_ch):
+                continue
+            target_name = str(target_ch.get("name", target_uid))
+            if current.lower() in target_name.lower() or current.lower() in str(target_uid).lower():
+                choices.append(app_commands.Choice(
+                    name=f"{target_name} ({'플레이어' if target_uid in battle['players'] else '적 프리셋'})"[:100],
+                    value=str(target_uid)[:100],
+                ))
+
+            # 보스/환상체의 자동 패턴에서 이번 전투에 등장할 수 있는 스킬도 대상으로 지정할 수 있습니다.
+            ai = battle.get("enemy_ai", {}).get(target_uid)
+            if target_uid in battle["enemies"] and ai:
+                preset = load_enemy_presets().get(ai.get("preset"), {})
+                pattern = preset.get("pattern", [])
+                pattern_names = []
+                if pattern:
+                    turn_actions = pattern[(int(battle.get("round", 1)) - 1) % len(pattern)]
+                    pattern_names = [str(entry[0]) for entry in turn_actions if entry]
+                else:
+                    pattern_names = [
+                        str(entry.get("name", ""))
+                        for entry in target_ch.get("skills", [])
+                        if isinstance(entry, dict) and entry.get("name")
+                    ]
+                # 강제 행동은 실제 턴 예약 시점에 우선되지만, 지정 대상 목록에는 현재 확인 가능한 강제 행동도 반영합니다.
+                forced = target_ch.setdefault("weapon_state", {}).get("낙상_강제행동")
+                if forced:
+                    pattern_names = [str(forced)]
+                for enemy_skill_name in dict.fromkeys(pattern_names):
+                    label = f"{target_name} — {enemy_skill_name}"
+                    value = f"__enemy_skill__:{target_uid}:{enemy_skill_name}"
+                    if len(value) <= 100 and current.lower() in label.lower():
+                        choices.append(app_commands.Choice(name=label[:100], value=value))
+
+        return choices[:25]
 
     return [
         app_commands.Choice(name=str(ch.get("name", target_uid))[:100], value=str(target_uid)[:100])
@@ -9247,6 +9317,13 @@ async def use_skill(
             await reply_error(interaction, "현재 전투의 참가자가 아닙니다.")
             return
         target_uid = str(target) if target else None
+        target_skill_name = None
+        if target_uid and target_uid.startswith("__enemy_skill__:"):
+            try:
+                _, target_uid, target_skill_name = target_uid.split(":", 2)
+            except ValueError:
+                await reply_error(interaction, "적 스킬 대상 정보가 올바르지 않습니다. 자동완성 목록에서 다시 선택하세요.")
+                return
         opposing_team_ids = battle["enemies"] if uid in battle["players"] else battle["players"]
         if target_uid and (target_uid not in participants or is_dead(CHARACTERS[target_uid])):
             await reply_error(interaction, "대상은 현재 전투에 참가 중인 생존 캐릭터만 지정할 수 있습니다.")
@@ -9254,6 +9331,9 @@ async def use_skill(
         if requires_enemy_target:
             if target_uid and target_uid not in opposing_team_ids:
                 await reply_error(interaction, "대상은 현재 전투 중인 상대 팀 캐릭터여야 합니다.")
+                return
+            if target_skill_name and target_uid not in battle["enemies"]:
+                await reply_error(interaction, "적 스킬 지정은 보스/환상체 등 적 프리셋에게만 사용할 수 있습니다.")
                 return
             if target_uid is None:
                 living_targets = [x for x in opposing_team_ids if not is_dead(CHARACTERS[x])]
@@ -9303,11 +9383,16 @@ async def use_skill(
             await reply_error(interaction, f"코스트가 부족합니다. (필요 {skill_cost} / 보유 {ch['cost']})")
             return
         ch["cost"] -= skill_cost
-        battle["queues"][uid].append({"skill": skill, "target_uid": target_uid,
-                                      "random_source": random_source})
+        battle["queues"][uid].append({
+            "skill": skill, "target_uid": target_uid,
+            "target_skill_name": target_skill_name,
+            "random_source": random_source,
+        })
         save_characters()
         await refresh_sheet(uid)
         target_name = CHARACTERS[target_uid]["name"] if target_uid else "미지정"
+        if target_skill_name:
+            target_name += f" — {target_skill_name}"
         info_embed = build_skill_info_embed(ch, found, cost_before, skill_cost)
         awaken_view = (
             EgoAwakenView(uid, battle_key)
