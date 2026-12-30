@@ -1662,8 +1662,19 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
     if sin_damage:
         nonlethal_room = max(0, int(defender.get("hp", 0)) - 1 - damage)
         actual_sin_damage = min(sin_damage, nonlethal_room)
-        damage += actual_sin_damage
-        lines.append(f"{label}: 원죄 [죄] — 코인당 추가 피해 {sin_damage}, 실제 적용 {actual_sin_damage} (체력 1 미만 방지)")
+        if actual_sin_damage and int(attacker_statuses.get("이기심", 0)) > 0:
+            _, attacker_uid, own_team, _ = fate_team(attacker)
+            allies = [CHARACTERS[x] for x in own_team if x in CHARACTERS and x != attacker_uid and not is_dead(CHARACTERS[x])]
+            if allies:
+                recipient = random.choice(allies)
+                redirected = apply_status_damage(recipient, actual_sin_damage, can_stagger=False)
+                lines.append(f"{label}: 이기심 — 원죄의 죄 피해 {actual_sin_damage}를 아군 {recipient['name']}에게 전가 (실제 {redirected})")
+            else:
+                damage += actual_sin_damage
+                lines.append(f"{label}: 원죄 [죄] — 코인당 추가 피해 {sin_damage}, 실제 적용 {actual_sin_damage}")
+        else:
+            damage += actual_sin_damage
+            lines.append(f"{label}: 원죄 [죄] — 코인당 추가 피해 {sin_damage}, 실제 적용 {actual_sin_damage} (체력 1 미만 방지)")
     return max(0, damage)
 
 
@@ -5896,7 +5907,7 @@ def apply_flower_skill_effects(attacker: dict, defender: dict, skill: dict,
         overflow = 0 if protected else max(0, -30 - (before_mental - mental_damage))
         lines.append(f"침잠쇄도: 정신력 피해 {actual_mental}")
         if overflow:
-            extra = apply_damage(defender, overflow)
+            extra = apply_status_damage(defender, overflow)
             lines.append(f"침잠쇄도: 정신력 -30 초과분 추가 피해 {extra}")
     elif name == "찬란한 봄바람":
         actual_mental = apply_mental_damage(defender, 10, lines, "찬란한 봄바람")
@@ -6351,7 +6362,7 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         add_keyword(defender, "방사능", 1)
         radiation_stacks = int(defender.setdefault("statuses", {}).get("방사능", 0))
         radiation = 3 * max(1, coin_count) * radiation_stacks
-        actual = apply_damage(defender, radiation)
+        actual = apply_status_damage(defender, radiation)
         lines.append(f"방사선: 방사능 {radiation_stacks} 부여 및 코인 피해 {actual}")
     fracture_chance = 10 if weapon == "뼈오함마" else 15 if weapon == "오함마" else 0
     if weapon == "후회-오함마":
