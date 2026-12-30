@@ -7534,6 +7534,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if skill_activates and special["base_name"] == "선과 악을 알게하는 열매":
         gained = add_keyword(ch, "첫 죄의 과실", 1)
         lines.append(f"선과 악을 알게하는 열매: 첫 죄의 과실 +{gained}")
+    if skill_activates and ch.get("enemy_preset") == "지혜의 뱀" and special["base_name"] == "어리석구나":
+        if int(ch.setdefault("statuses", {}).get("조롱", 0)) <= 0:
+            add_keyword(ch, "조롱", 1, cap=1)
+            lines.append("어리석구나: 자신에게 조롱 부여")
     if ch.get("enemy_preset") == "벽새":
         bird_name = special["base_name"]
         if target_ch is not None and int(target_ch.setdefault("statuses", {}).get("찢어진 날개", 0)) > 0:
@@ -8131,9 +8135,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         add_keyword(target_ch, "죄", 2)
                         grant_burn(ch, target_ch, 5, lines, "우둔하구나")
                     elif snake_skill == "어리석구나":
-                        if int(ch.setdefault("statuses", {}).get("조롱", 0)) <= 0:
-                            add_keyword(ch, "조롱", 1, cap=1)
-                            lines.append("어리석구나: 자신에게 조롱 부여")
                         if clash_won:
                             add_keyword(target_ch, "출혈", 3)
                             grant_burn(ch, target_ch, 6, lines, "어리석구나")
@@ -8830,7 +8831,11 @@ async def progress_turn(interaction: discord.Interaction):
                 if target_uid is None:
                     continue
             else:
-                target_uid = random.choice(living_targets) if int(skill.get("coins", 0)) > 0 else None
+                dynamic_target_skill = (
+                    enemy.get("enemy_preset") == "지혜의 뱀"
+                    and skill_name.endswith("어리석구나")
+                )
+                target_uid = random.choice(living_targets) if int(skill.get("coins", 0)) > 0 or dynamic_target_skill else None
             enemy["cost"] -= cost
             if int(skill.get("coins", 0)) == 0 and any(
                 int(amount) > 0 for amount in skill.get("defense", {}).values()
