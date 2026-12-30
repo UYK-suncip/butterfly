@@ -4962,6 +4962,26 @@ class BattlePlayerSelect(discord.ui.UserSelect):
                 self.view.selected_players.append(uid)
         await interaction.response.edit_message(content=self.view.summary())
 
+class BattlePlayerMonsterSelect(discord.ui.Select):
+    def __init__(self, owner_view):
+        self.owner_view = owner_view
+        options = owner_view.player_monster_options()
+        super().__init__(
+            placeholder="플레이어 측에 배치할 몹을 선택하세요",
+            min_values=0,
+            max_values=max(1, min(25, len(options))),
+            options=options or [discord.SelectOption(label="등록된 몹 프리셋이 없습니다", value="__none__")],
+            disabled=not options,
+            row=1,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        self.owner_view.selected_player_monsters = list(self.values)
+        await interaction.response.edit_message(
+            content=self.owner_view.summary(),
+            view=self.owner_view.rebuild(),
+        )
+
 
 class BattleEnemySelect(discord.ui.Select):
     def __init__(self, owner_view):
@@ -4995,6 +5015,7 @@ class BattleSetupView(discord.ui.View):
         super().__init__(timeout=600)
         self.requester_id = requester_id
         self.selected_players = []
+        self.selected_player_monsters = []
         self.selected_enemies = []
         self.enemy_page = 0
         self.enemy_entries = []
@@ -5004,8 +5025,14 @@ class BattleSetupView(discord.ui.View):
             name = str(character.get("name", uid))
             self.enemy_entries.append((f"character:{uid}", f"[캐릭터] {name}"))
         self.enemy_page_count = max(1, (len(self.enemy_entries) + self.PAGE_SIZE - 1) // self.PAGE_SIZE)
+        self.player_monster_entries = [
+            (f"preset:{name}", f"[{load_enemy_presets()[name].get('type', '몹')}] {name}")
+            for name in load_enemy_presets()
+        ]
         self.player_select = BattlePlayerSelect()
+        self.player_monster_select = BattlePlayerMonsterSelect(self)
         self.add_item(self.player_select)
+        self.add_item(self.player_monster_select)
         self.add_item(BattleEnemySelect(self))
         self.add_navigation()
         self.add_item(BattleConfirmButton())
@@ -5020,6 +5047,13 @@ class BattleSetupView(discord.ui.View):
             await interaction.response.send_message("이 명령어는 서버 관리자만 사용할 수 있습니다.", ephemeral=True)
             return False
         return True
+
+    def player_monster_options(self):
+        return [
+            discord.SelectOption(label=label[:100], value=value,
+                                 default=value in self.selected_player_monsters)
+            for value, label in self.player_monster_entries[:25]
+        ]
 
     def enemy_options_for_page(self):
         begin = self.enemy_page * self.PAGE_SIZE
@@ -5064,6 +5098,7 @@ class BattleSetupView(discord.ui.View):
     def rebuild(self):
         self.clear_items()
         self.add_item(self.player_select)
+        self.add_item(self.player_monster_select)
         self.add_item(BattleEnemySelect(self))
         self.add_navigation()
         self.add_item(BattleConfirmButton())
@@ -5093,7 +5128,7 @@ class BattleSetupView(discord.ui.View):
             enemy_text = "선택 안 됨"
         return (
             "**전투 편성**\n"
-            f"플레이어: {players}명 선택\n"
+            f"플레이어: {players}명 + 몹 {len(self.selected_player_monsters)}명 선택\n"
             f"적: {len(selected_labels)}명 ({enemy_text})\n\n"
             f"적 목록 페이지: {self.enemy_page + 1}/{self.enemy_page_count}"
         )
@@ -5105,17 +5140,17 @@ class BattleConfirmButton(discord.ui.Button):
 
     async def callback(self, interaction: discord.Interaction):
         view = self.view
-        if not view.selected_players:
-            await interaction.response.send_message("플레이어를 최소 1명 선택하세요.", ephemeral=True)
+        if not view.selected_players and not view.selected_player_monsters:
+            await interaction.response.send_message("플레이어 또는 플레이어 측 몹을 최소 1명 선택하세요.", ephemeral=True)
             return
         if not view.selected_enemies:
             await interaction.response.send_message("적을 최소 1명 선택하세요.", ephemeral=True)
             return
-        if len(view.selected_players) > 20 or len(view.selected_enemies) > 20:
+        if len(view.selected_players) + len(view.selected_player_monsters) > 20 or len(view.selected_enemies) > 20:
             await interaction.response.send_message("각 팀은 최대 20명까지 편성할 수 있습니다.", ephemeral=True)
             return
         await interaction.response.edit_message(content="전투 편성을 확정했습니다.", view=None)
-        await start_battle_from_selection(interaction, view.selected_players, view.selected_enemies)
+        await start_battle_from_selection(interaction, view.selected_players + [f"player_preset:{v.split(':', 1)[1]}" for v in view.selected_player_monsters], view.selected_enemies)
 
 
 class BattleClearPlayersButton(discord.ui.Button):
@@ -5194,12 +5229,35 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
     key = f"pending:{interaction.guild_id or interaction.channel_id}:{time.time_ns()}"
     temporary_enemies = []
     try:
-        players = parse_member_ids(player_ids)
+        player_tokens = [part.strip() for part in player_ids.split(",") if part.strip()]
+        player_preset_tokens = [token.split(":", 1)[1] for token in player_tokens if token.startswith("player_preset:")]
+        players = parse_member_ids(",".join(token for token in player_tokens if not token.startswith("player_preset:")))
         enemy_tokens = [part.strip() for part in enemy_ids.split(",") if part.strip()]
         if not enemy_tokens or len(enemy_tokens) > 20:
             raise ValueError("적 팀은 1~20명을 쉼표로 구분해 입력하세요.")
         presets = load_enemy_presets()
         enemies = []
+        for index, preset_name in enumerate(player_preset_tokens):
+            if preset_name not in presets:
+                raise ValueError(f"플레이어 측 몹 프리셋을 찾을 수 없습니다: {preset_name}")
+            preset = presets[preset_name]
+            uid = f"ally_enemy:{key}:{time.time_ns()}:{index}"
+            ally_monster = new_character(preset_name)
+            ally_monster.update({
+                "hp": int(preset["hp"]), "max_hp": int(preset["hp"]),
+                "min_cost": int(preset.get("cost_min", 0)), "max_cost": int(preset.get("cost_max", 10)),
+                "clash_settings": copy.deepcopy(preset.get("clash", {})),
+                "enemy_preset": preset_name, "enemy_type": preset.get("type", "적 프리셋"),
+                "enemy_grade": preset.get("grade"), "enemy_weapon": preset.get("weapon"),
+                "weapon": preset.get("weapon"), "enemy_weapon_bonus": copy.deepcopy(preset.get("weapon_bonus", {})),
+                "enemy_passive": preset.get("passive"), "armor": preset.get("armor"),
+                "artifact": preset.get("artifact"), "items": copy.deepcopy(preset.get("items", {})),
+                "skills": [parse_skill(str(entry.get("line", entry) if isinstance(entry, dict) else entry))["name"]
+                           for entry in preset.get("skills", [])],
+            })
+            CHARACTERS[uid] = ally_monster
+            players.append(uid)
+            temporary_enemies.append(uid)
         for index, token in enumerate(enemy_tokens):
             is_preset_token = token.startswith("preset:")
             preset_name = token.split(":", 1)[1] if is_preset_token else token
@@ -5403,6 +5461,7 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
         "enemy_ai": {
             uid: {"preset": CHARACTERS[uid]["enemy_preset"]}
             for uid in temporary_enemies
+            if CHARACTERS.get(uid, {}).get("enemy_preset") in load_enemy_presets()
         },
         "queues": {uid: [] for uid in players + enemies},
         "round": 1,
@@ -8796,7 +8855,7 @@ async def progress_turn(interaction: discord.Interaction):
                     phase_round = max(1, int(battle.get("round", 1)) - int(enemy.setdefault("weapon_state", {}).get("응룡_phase_start_round", 0))) if phase >= 2 else int(battle.get("round", 1))
                     turn_actions = phase_pattern[(phase_round - 1) % len(phase_pattern)]
                     planned = [skill_name for skill_name, count in turn_actions for _ in range(int(count))]
-                maehwa_uid = next((member_uid for member_uid in enemies if member_uid in CHARACTERS and str(CHARACTERS[member_uid].get("enemy_preset", "")).endswith("매화침") and not is_dead(CHARACTERS[member_uid])), None)
+                maehwa_uid = next((member_uid for member_uid in opposing_team if member_uid in CHARACTERS and str(CHARACTERS[member_uid].get("enemy_preset", "")).endswith("매화침") and not is_dead(CHARACTERS[member_uid])), None)
                 if maehwa_uid:
                     planned.append("응룡 - 낙뢰")
         else:
@@ -8836,7 +8895,8 @@ async def progress_turn(interaction: discord.Interaction):
             cost = effective_skill_cost(enemy, skill)
             if int(enemy.get("cost", 0)) < cost:
                 continue
-            living_targets = [uid for uid in players if not is_dead(CHARACTERS[uid])]
+            opposing_team = enemies if enemy_uid in players else players
+            living_targets = [uid for uid in opposing_team if not is_dead(CHARACTERS[uid])]
             if enemy.get("enemy_preset") == "지혜의 뱀":
                 charmed_targets = [target_uid for target_uid in living_targets if int(CHARACTERS[target_uid].setdefault("statuses", {}).get("유혹", 0)) > 0]
                 if charmed_targets:
