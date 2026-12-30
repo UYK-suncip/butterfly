@@ -5287,6 +5287,8 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
         lines.append(f"밀랍 날개: 화상 {wax * 2} 부여, 정신력 +5")
     bleed_multiplier = 2 if defender.get("weapon") == "매화첨" else 1
     bleed = int(defender.setdefault("statuses", {}).get("출혈", 0)) * int(skill.get("coins", 1)) * bleed_multiplier
+    if bleed and defender.get("enemy_preset") == "소지 아비 마리":
+        bleed = int(bleed * 0.5)
     if bleed:
         actual_bleed = apply_damage(defender, bleed)
         lines.append(f"{label} 출혈 발동: {actual_bleed}")
@@ -6690,6 +6692,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             lines.append(f"그날의 기억: 대상 침잠 {sinking} 비례 추가 피해 +{bonus}")
     if special["base_name"] == "깃털 방패" and target_ch is not None:
         special["feather_target_had_burn"] = int(target_ch.setdefault("statuses", {}).get("화상", 0)) > 0
+    if (special["base_name"] == "미래를 막지 못했군-잔흔참" and target_ch is not None):
+        marks = max(0, int(target_ch.setdefault("statuses", {}).get("검흔", 0)))
+        if marks:
+            special["flat_power"] = int(special.get("flat_power", 0)) + marks * 5
+            lines.append(f"잔흔참: 대상 검흔 {marks} — 최종 위력 +{marks * 5}")
     if (special["base_name"] == "삼연" and target_ch is not None
             and int(target_ch.setdefault("statuses", {}).get("검흔", 0)) > 0):
         special["flat_power"] = int(special.get("flat_power", 0)) + 2
