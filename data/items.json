@@ -423,6 +423,15 @@
         "battle_start_status_amount": 1
       },
       "consume_on_use": false
+    },
+    {
+      "name": "순수성",
+      "type": "passive",
+      "desc": "비소모 아이템. [최대 체력 +275] [찬송: 전투 시작 시 정신력 7 회복]",
+      "passive": {
+        "max_hp": 275,
+        "battle_start_mentality": 7
+      }
     }
   ]
 }
