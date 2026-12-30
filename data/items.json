@@ -354,7 +354,7 @@
       "name": "네뷸라이저",
       "type": "usable",
       "desc": "3턴간 턴 시작 시 호흡 3 획득.",
-      "consume_on_use": true,
+      "consume_on_use": false,
       "consumable_effect": {
         "turn_start_status": "호흡",
         "turn_start_amount": 3,
