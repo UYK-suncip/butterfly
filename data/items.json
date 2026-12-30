@@ -2,7 +2,15 @@
   "items": [
     {
       "name": "붕대",
-      "desc": "예시 - 자유롭게 수정하세요"
+      "type": "usable",
+      "desc": "체력 2 회복, 출혈 1 감소.",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "heal": 2,
+        "reduce_status": {
+          "출혈": 1
+        }
+      }
     },
     {
       "name": "응급 키트",
@@ -324,6 +332,86 @@
       "consume_on_use": true,
       "consumable_effect": {
         "heal": 2
+      }
+    },
+    {
+      "name": "낡은 녹음기",
+      "type": "passive",
+      "desc": "비소모 아이템. 전투 시작 시 정신력 4 회복.\n시지프 백화점에 오신 여러분들을…",
+      "passive": {
+        "battle_start_mentality": 4
+      }
+    },
+    {
+      "name": "담요",
+      "type": "passive",
+      "desc": "비소모 아이템. 전투 시작 시 정신력 +2.",
+      "passive": {
+        "battle_start_mentality": 2
+      }
+    },
+    {
+      "name": "네뷸라이저",
+      "type": "usable",
+      "desc": "3턴간 턴 시작 시 호흡 3 획득.",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "turn_start_status": "호흡",
+        "turn_start_amount": 3,
+        "duration": 3
+      }
+    },
+    {
+      "name": "모든 것이 들어있는 벽돌",
+      "type": "usable",
+      "desc": "한 턴 동안 모든 상태이상 중 하나를 무작위로 획득.",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "random_status": 1,
+        "random_status_duration": 1
+      }
+    },
+    {
+      "name": "코스트 가불권",
+      "type": "usable",
+      "desc": "이번 턴 코스트 +3, 다음 턴 코스트 -3.",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "current_cost": 3,
+        "next_turn_cost": -3
+      }
+    },
+    {
+      "name": "응급처치 키트",
+      "type": "usable",
+      "desc": "체력 3 회복, 출혈·화상·파열 각각 2 감소.",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "heal": 3,
+        "reduce_status": {
+          "출혈": 2,
+          "화상": 2,
+          "파열": 2
+        }
+      }
+    },
+    {
+      "name": "액막이 부적",
+      "type": "passive",
+      "desc": "비소모 아이템. 정신력이 감소할 때마다 정신력 2 회복.",
+      "passive": {
+        "mentality_loss_recovery": 2
+      }
+    },
+    {
+      "name": "(읍읍)",
+      "type": "usable",
+      "desc": "적 1~3명에게 흑역사를 부여한다. 흑역사: 매 턴 정신력 1~6 감소.",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "random_opponents_status": "흑역사",
+        "min_targets": 1,
+        "max_targets": 3
       }
     }
   ]
