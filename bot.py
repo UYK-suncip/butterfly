@@ -1288,6 +1288,8 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
         state = ch.setdefault("weapon_state", {})
         if int(state.get("응룡_phase", 1)) == 1:
             state["응룡_phase"] = 2
+            _, active_battle = find_battle_for_character(ch)
+            state["응룡_phase_start_round"] = int((active_battle or {}).get("round", 1))
             ch["max_hp"] = 1600
             ch["hp"] = 1600
             ch["statuses"] = {}
@@ -1859,6 +1861,16 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     statuses = ch.setdefault("statuses", {})
     lines = []
     weapon_state = ch.setdefault("weapon_state", {})
+    if ch.get("enemy_preset") == "응룡":
+        pending = int(weapon_state.pop("응룡_pending_maehwacheom", 0))
+        if pending:
+            weapon_state["응룡_maehwacheom"] = min(3, int(weapon_state.get("응룡_maehwacheom", 0)) + pending)
+            lines.append(f"용지첨: 매화첨 +{pending}")
+        vulnerable = int(weapon_state.pop("응룡_vulnerable_next", 0))
+        if vulnerable:
+            add_keyword(ch, "취약", vulnerable, lines=lines)
+            lines.append(f"용루성도: 취약 +{vulnerable}")
+        ch["mentality"] = 15
     for delayed in weapon_state.pop("next_turn_statuses", []):
         delayed_name = str(delayed.get("name", ""))
         delayed_amount = max(0, int(delayed.get("amount", 1)))
@@ -7034,6 +7046,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 lines.append("용루성도: 합 패배 — 다음 턴 취약 3 예약")
         if special["base_name"] in ("적우", "역린지화", "용루성도") and actual_clash and not clash_won:
             special["dragon_lose_power"] = True
+    if (skill_activates and ch.get("enemy_preset") == "응룡" and special["base_name"] == "낙뢰"
+            and target_ch is not None and str(target_ch.get("enemy_preset", "")).endswith("매화침")):
+        target_ch["hp"] = 0
+        lines.append("낙뢰: 매화침의 천벌 발동 — 즉시 처치")
     if (skill_activates and ch.get("artifact") == "사소취대(捨小取大)"
             and special["base_name"] == "이대도강(李代桃僵)"):
         gained_breath = add_keyword(ch, "호흡", 7)
@@ -8126,7 +8142,8 @@ async def progress_turn(interaction: discord.Interaction):
                 phase = int(enemy.setdefault("weapon_state", {}).get("응룡_phase", 1))
                 phase_pattern = preset.get("phase2_pattern", []) if phase >= 2 else pattern
                 if phase_pattern:
-                    turn_actions = phase_pattern[(int(battle.get("round", 1)) - 1) % len(phase_pattern)]
+                    phase_round = max(1, int(battle.get("round", 1)) - int(enemy.setdefault("weapon_state", {}).get("응룡_phase_start_round", 0))) if phase >= 2 else int(battle.get("round", 1))
+                    turn_actions = phase_pattern[(phase_round - 1) % len(phase_pattern)]
                     planned = [skill_name for skill_name, count in turn_actions for _ in range(int(count))]
                 maehwa_uid = next((member_uid for member_uid in enemies if member_uid in CHARACTERS and str(CHARACTERS[member_uid].get("enemy_preset", "")).endswith("매화침") and not is_dead(CHARACTERS[member_uid])), None)
                 if maehwa_uid:
@@ -8708,8 +8725,7 @@ async def progress_turn(interaction: discord.Interaction):
                 if not boss or boss.get("enemy_preset") != "응룡" or is_dead(boss):
                     continue
                 state = boss.setdefault("weapon_state", {})
-                if state.pop("응룡_pending_maehwacheom", None):
-                    state["응룡_maehwacheom"] = min(3, int(state.get("응룡_maehwacheom", 0)) + 1)
+                state.pop("응룡_pending_maehwacheom", None)
                 state["응룡_summon_count"] = int(state.get("응룡_summon_count", 0)) + 1
                 minion_uid = f"enemy:{key}:maehwacheom:{time.time_ns()}"
                 minion = new_character("매화침")
