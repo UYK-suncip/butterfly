@@ -7136,8 +7136,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             found["base_name"] = "선과 악을 알게하는 열매"
             special["base_name"] = "선과 악을 알게하는 열매"
             lines.append("유혹: 66% 발동 — 사용 스킬이 선과 악을 알게하는 열매로 변경")
-    if ch.get("enemy_preset") == "지혜의 뱀" and "마법" in found.get("props", []):
-        special["flat_power"] = int(special.get("flat_power", 0)) + 6
+    if ch.get("enemy_preset") == "지혜의 뱀":
+        if "마법" in found.get("props", []):
+            special["flat_power"] = int(special.get("flat_power", 0)) + 6
+        if special["base_name"] == "이 꼴 좀 보라지":
+            found["value"] = max(0, int(found.get("value", 0)) - 1)
+            found["clash_modifier_bonus"] = int(found.get("clash_modifier_bonus", 0)) + 1
     if ch.get("enemy_preset") == "놀아줄래":
         dead_children = sum(1 for member_uid in battle.get("enemies", [])
             if member_uid in CHARACTERS
@@ -7467,6 +7471,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if special["base_name"] == "테스트:오버클럭":
         ch.setdefault("weapon_state", {})["test_overload_next_turn"] = True
     skill_activates = (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
+    if (ch.get("enemy_preset") == "지혜의 뱀" and special["base_name"] == "너희의 권리다"
+            and clash_context is not None and clash_context.get("kind") == "clash" and not clash_won):
+        before_mental = int(ch.get("mentality", 0))
+        ch["mentality"] = clamp_mentality(before_mental + 6)
+        lines.append(f"너희의 권리다: 합 패배 — 정신력 +{ch['mentality'] - before_mental}")
     if skill_activates and special["base_name"] == "선과 악을 알게하는 열매":
         gained = add_keyword(ch, "첫 죄의 과실", 1)
         lines.append(f"선과 악을 알게하는 열매: 첫 죄의 과실 +{gained}")
