@@ -1832,6 +1832,18 @@
           "description": "장검고용세 사용 시 제독일검(提督一劍)을 소모해 치명타 피해량 +50%."
         }
       ]
+    },
+    {
+      "name": "천살성-희",
+      "slot": "weapon",
+      "max_hp_bonus": 250,
+      "clash_modifier_bonus": 9,
+      "passives": [
+        {
+          "name": "희",
+          "description": "자신의 천살성도 10당 받는 위력 -2."
+        }
+      ]
     }
   ],
   "armors": [
