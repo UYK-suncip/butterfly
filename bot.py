@@ -8728,6 +8728,10 @@ async def progress_turn(interaction: discord.Interaction):
             if int(enemy.get("cost", 0)) < cost:
                 continue
             living_targets = [uid for uid in players if not is_dead(CHARACTERS[uid])]
+            if enemy.get("enemy_preset") == "지혜의 뱀":
+                charmed_targets = [target_uid for target_uid in living_targets if int(CHARACTERS[target_uid].setdefault("statuses", {}).get("유혹", 0)) > 0]
+                if charmed_targets:
+                    living_targets = charmed_targets
             if not living_targets:
                 break
             if enemy.get("enemy_preset") == "응룡" and skill_name == "응룡 - 낙뢰":
