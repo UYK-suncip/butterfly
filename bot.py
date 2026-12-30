@@ -4990,7 +4990,12 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
     desc.extend(f"• {CHARACTERS[uid]['name']} — 코스트 {costs[uid]}" for uid in players)
     desc.append("")
     desc.append("**적 팀**")
-    desc.extend(f"• {CHARACTERS[uid]['name']} — 코스트 {costs[uid]}" for uid in enemies)
+    desc.extend(
+        f"• {CHARACTERS[uid]['name']}"
+        + (f" ({CHARACTERS[uid].get('enemy_type')})" if CHARACTERS[uid].get("enemy_type") else "")
+        + f" — 코스트 {costs[uid]}"
+        for uid in enemies
+    )
     desc.append("")
     for uid, effects in start_effects.items():
         if effects:
