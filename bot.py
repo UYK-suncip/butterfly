@@ -7319,7 +7319,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     living_enemy_uids_before = [enemy_uid for enemy_uid in other_team if not is_dead(CHARACTERS[enemy_uid])]
     found, special = prepare_effective_skill(base, ch, uid, own_team)
     if int(ch.setdefault("items", {}).get("그리움", 0)) > 0:
-        special["flat_power"] = int(special.get("flat_power", 0)) + 10 * int(ch["items"]["그리움"])
+        found["value"] = int(found.get("value", 0)) + 10 * int(ch["items"]["그리움"])
     if int(ch.setdefault("statuses", {}).get("유혹", 0)) > 0:
         special["flat_power"] = int(special.get("flat_power", 0)) + 3
         if action.get("_temptation_convert"):
@@ -7339,7 +7339,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             found["value"] = int(found.get("value", 0)) - 3
             lines.append("한 그리움이 다른 그리움에게: 합 패배 — 코인값 -3")
         if special["base_name"] == "한 그리움이 다른 그리움에게" and clash_context.get("kind") != "clash":
-            special["flat_power"] = int(special.get("flat_power", 0)) + 4
+            found["value"] = int(found.get("value", 0)) + 4
     if ch.get("enemy_preset") == "지혜의 뱀":
         if special["base_name"] == "죽음이 다가오겠지":
             found["power_reduction_resistance"] = 0.5
