@@ -7089,12 +7089,13 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
             lines.append("향수: 대상 그리움 5 이상 — 침잠 +5")
         elif name == "추억":
             target_statuses = target_ch.setdefault("statuses", {})
-            consumed = max(0, int(target_statuses.get("침잠", 0))) // 2
+            original_sinking = max(0, int(target_statuses.get("침잠", 0)))
+            consumed = original_sinking // 2
             if consumed:
                 target_statuses["침잠"] -= consumed
                 if target_statuses["침잠"] <= 0:
                     target_statuses.pop("침잠", None)
-                extra = apply_status_damage(target_ch, consumed, can_stagger=False)
+                extra = apply_status_damage(target_ch, original_sinking, can_stagger=False)
                 healed = apply_healing(ch, consumed)
                 lines.append(f"신경 쇠약: 침잠 {consumed} 소모 — 추가 피해 {extra}")
                 lines.append(f"추억: 대상 침잠 {consumed} 소모, 체력 +{healed}")
