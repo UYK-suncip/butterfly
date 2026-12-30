@@ -7463,6 +7463,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if special["base_name"] == "테스트:오버클럭":
         ch.setdefault("weapon_state", {})["test_overload_next_turn"] = True
     skill_activates = (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
+    if skill_activates and special["base_name"] == "선과 악을 알게하는 열매":
+        gained = add_keyword(ch, "첫 죄의 과실", 1)
+        lines.append(f"선과 악을 알게하는 열매: 첫 죄의 과실 +{gained}")
     if ch.get("enemy_preset") == "벽새":
         bird_name = special["base_name"]
         if target_ch is not None and int(target_ch.setdefault("statuses", {}).get("찢어진 날개", 0)) > 0:
@@ -8051,6 +8054,46 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     target_ch.setdefault("weapon_state", {})["microchip_next_turn"] = True
                     lines.append("테스트::마이크로: 다음 턴 마이크로칩 부여 예약")
                 lines.append(f"{target_ch['name']} 피해: {actual} (체력 {target_ch['hp']})")
+                if skill_activates and ch.get("enemy_preset") == "지혜의 뱀":
+                    snake_skill = special["base_name"]
+                    if snake_skill == "지혜를 누려라" and int(target_ch.setdefault("statuses", {}).get("유혹", 0)) > 0:
+                        lost = apply_mental_damage(target_ch, 10, lines, "지혜를 누려라")
+                        lines.append(f"지혜를 누려라: 유혹 대상 정신력 -{lost}")
+                    elif snake_skill == "우둔하구나":
+                        add_keyword(target_ch, "죄", 2)
+                        grant_burn(ch, target_ch, 5, lines, "우둔하구나")
+                    elif snake_skill == "죽음이 다가오겠지":
+                        add_keyword(target_ch, "죽음의 먹잇감", 1, cap=1)
+                        lines.append("죽음이 다가오겠지: 다음 턴 죽음의 먹잇감 부여")
+                    elif snake_skill == "이 꼴 좀 보라지":
+                        sin = max(0, int(target_ch.setdefault("statuses", {}).get("죄", 0)))
+                        lost = apply_mental_damage(target_ch, sin // 2, lines, "이 꼴 좀 보라지")
+                        before_mental = int(ch.get("mentality", 0))
+                        ch["mentality"] = clamp_mentality(before_mental + 10)
+                        lines.append(f"이 꼴 좀 보라지: 대상 정신력 -{lost}, 자신 정신력 +{ch['mentality'] - before_mental}")
+                    elif snake_skill == "죄는 나눌수록 편해지지":
+                        add_keyword(target_ch, "이기심", 1, cap=1)
+                        target_ch.setdefault("weapon_state", {})["이기심_남은턴"] = 2
+                        sin = max(0, int(target_ch.setdefault("statuses", {}).get("죄", 0)))
+                        transfer = int(sin * 0.2)
+                        allies = [x for x in own_team if x != target_uid and x in CHARACTERS and not is_dead(CHARACTERS[x])]
+                        if transfer and allies:
+                            recipient = CHARACTERS[random.choice(allies)]
+                            add_keyword(recipient, "죄", int(transfer * 1.5))
+                            target_ch["statuses"]["죄"] = max(0, sin - transfer)
+                            lines.append(f"죄는 나눌수록 편해지지: 죄 {transfer}를 {recipient['name']}에게 1.5배 전가")
+                    elif snake_skill == "모두 지옥으로 오라" and clash_won:
+                        total_fruit = 0
+                        for member_uid in other_team:
+                            member = CHARACTERS.get(member_uid)
+                            if member and not is_dead(member):
+                                total_fruit += max(0, int(member.setdefault("statuses", {}).get("첫 죄의 과실", 0)))
+                                add_keyword(member, "첫 죄의 과실", 1)
+                        for member_uid in other_team:
+                            member = CHARACTERS.get(member_uid)
+                            if member and not is_dead(member):
+                                grant_burn(ch, member, total_fruit, lines, "모두 지옥으로 오라")
+                        lines.append(f"모두 지옥으로 오라: 첫 죄의 과실 합계 {total_fruit}, 모든 적에게 화상 부여")
                 trigger_sinking_on_hit(target_ch, lines, "피격")
                 apply_flower_skill_effects(ch, target_ch, found, lines, "공격")
                 if special["base_name"] == "장검고용세" and is_dead(target_ch):
