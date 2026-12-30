@@ -1492,9 +1492,6 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         damage = int(damage * 0.5)
     if int(defender.setdefault("statuses", {}).get("술래", 0)) > 0:
         damage = int(damage * 1.8)
-    if attacker.get("enemy_preset") == "그리운 얼굴의 죽음" and skill.get("base_name", skill.get("name", "")).endswith("회고") and int(defender.setdefault("statuses", {}).get("그리움", 0)) > 0:
-        damage = int(damage * 1.3)
-        lines.append(f"{label}: 회고 — 그리움 보유 대상 피해량 +30%")
     return max(0, damage)
 
 
@@ -1533,6 +1530,10 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         if fruit:
             lines.append(f"먹어보고 싶지 않나?: 첫 죄의 과실 {fruit} — 최종 위력 -{3 * fruit}")
     damage = calculate_damage(final_power, attacker, defender, skill)
+    if attacker.get("enemy_preset") == "그리운 얼굴의 죽음" and skill.get("base_name", skill.get("name", "")).endswith("회고") and int(defender.setdefault("statuses", {}).get("그리움", 0)) > 0:
+        before_reminiscence = damage
+        damage = int(damage * 1.3)
+        lines.append(f"{label}: 회고 — 그리움 보유 대상 피해량 +30% ({before_reminiscence} → {damage})")
     if attacker.get("enemy_preset") == "지혜의 뱀" and serpent_skill == "먹어보고 싶지 않나?" and int(defender.setdefault("statuses", {}).get("첫 죄의 과실", 0)) <= 0:
         damage = int(damage * 1.5)
         lines.append("먹어보고 싶지 않나?: 첫 죄의 과실이 없는 대상 — 피해량 +50%")
