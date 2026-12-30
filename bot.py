@@ -1730,25 +1730,6 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
                 lines.append("이기심: 효과 소멸")
             else:
                 state["이기심_남은턴"] = remaining
-        sulfur = max(0, int(statuses.get("유황불", 0)))
-        if sulfur:
-            actual = apply_damage(ch, sulfur, can_stagger=False)
-            pull = int(sulfur / 10)
-            state["flow_line_pull"] = int(state.get("flow_line_pull", 0)) + pull
-            lines.append(f"유황불: 피해 {actual}, 흐트선 {pull}% 당김")
-        if int(statuses.get("죽음의 먹잇감", 0)) and (int(ch.get("hp", 0)) <= 10 or int(statuses.get("죄", 0)) >= 66):
-            carried = int(statuses.get("화상", 0)) + sulfur
-            actual = apply_damage(ch, 6666, can_stagger=False)
-            lines.append(f"죽음의 먹잇감: 고정 피해 {actual}")
-            if is_dead(ch) and carried:
-                _, _, _, opponents = fate_team(ch)
-                living = [CHARACTERS[x] for x in opponents if x in CHARACTERS and not is_dead(CHARACTERS[x])]
-                if living:
-                    share = max(1, carried // len(living))
-                    for target in living:
-                        add_keyword(target, "화상", share)
-                    lines.append(f"죽음의 먹잇감: 화상 {carried} 분배")
-        statuses.pop("죽음의 먹잇감", None)
     if ch.get("enemy_preset") == "낙상(落想)":
         statuses.pop("이번턴_위력", None)
     if ch.get("enemy_preset") == "낙상(落想)" and int(statuses.get("공간시_활성", 0)) > 0:
@@ -1818,6 +1799,26 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             lines.append("이기심: 효과 소멸")
         else:
             state["이기심_남은턴"] = remaining
+    sulfur = max(0, int(statuses.get("유황불", 0)))
+    if sulfur:
+        actual = apply_damage(ch, sulfur, can_stagger=False)
+        pull = int(sulfur / 10)
+        if pull:
+            add_keyword(ch, "흐트선 당김", pull)
+        lines.append(f"유황불: 피해 {actual}, 흐트선 {pull}% 당김")
+    if int(statuses.get("죽음의 먹잇감", 0)) > 0 and (int(ch.get("hp", 0)) <= 10 or int(statuses.get("죄", 0)) >= 66):
+        carried = int(statuses.get("화상", 0)) + sulfur
+        actual = apply_damage(ch, 6666, can_stagger=False)
+        lines.append(f"죽음의 먹잇감: 고정 피해 {actual}")
+        if is_dead(ch) and carried:
+            _, _, _, opponents = fate_team(ch)
+            living = [CHARACTERS[x] for x in opponents if x in CHARACTERS and not is_dead(CHARACTERS[x])]
+            if living:
+                share = max(1, carried // len(living))
+                for target in living:
+                    add_keyword(target, "화상", share)
+                lines.append(f"죽음의 먹잇감: 화상 {carried} 분배")
+        statuses.pop("죽음의 먹잇감", None)
     for keyword, stacks in list(statuses.items()):
         if is_dead(ch):
             break
