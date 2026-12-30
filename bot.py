@@ -9188,8 +9188,9 @@ async def progress_turn(interaction: discord.Interaction):
                         and not is_dead(CHARACTERS[p_uid]) and not is_dead(CHARACTERS[e_uid])):
                     p_skill = load_skills()[clash_holder["player_action"]["skill"]]
                     e_skill = load_skills()[clash_holder["enemy_action"]["skill"]]
-                    p_found, _ = prepare_effective_skill(p_skill, CHARACTERS[p_uid], p_uid, set(players))
-                    e_found, _ = prepare_effective_skill(e_skill, CHARACTERS[e_uid], e_uid, set(enemies))
+                    p_char, e_char = CHARACTERS[p_uid], CHARACTERS[e_uid]
+                    p_found, _ = prepare_effective_skill(p_skill, p_char, p_uid, set(players))
+                    e_found, _ = prepare_effective_skill(e_skill, e_char, e_uid, set(enemies))
                     if p_char.get("enemy_preset") == "지혜의 뱀" and p_found.get("base_name") == "어리석구나":
                         p_found["coins"] = max(0, int(e_char.setdefault("statuses", {}).get("죄", 0)) // 2)
                     if e_char.get("enemy_preset") == "지혜의 뱀" and e_found.get("base_name") == "어리석구나":
