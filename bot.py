@@ -7684,7 +7684,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if unused_weight:
             found["damage_bonus_percent"] = int(found.get("damage_bonus_percent", 0)) + unused_weight * 50
             lines.append(f"식검사적세-극: 남은 가중치 {unused_weight} — 피해량 +{unused_weight * 50}%")
-    is_opponent = bool(target_uid and target_ch is not None and (target_uid in other_team or ch.get("weapon") == "혈겁마도-업(業)"))
+    is_opponent = bool(target_uid and target_ch is not None and (target_uid in other_team or ch.get("weapon") == "혈겁마도-업(業)" or special.get("wolf_hunt_all_targets")))
     is_ally = bool(target_uid and target_uid in own_team and target_ch is not None)
     evaded = False
     touched = {uid}
@@ -8194,7 +8194,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             found["damage_flat_bonus"] = int(st.get("制", 0)) + int(st.get("獨", 0)) // 2
     if ch.get("enemy_preset") == "붉은 두건의 용병":
         if int(ch.setdefault("statuses", {}).get("갈 곳 잃은 분노", 0)) > 0:
-            special["indiscriminate"] = True
+            special["wolf_hunt_all_targets"] = True
         anger = max(0, int(ch.setdefault("statuses", {}).get("분노", 0)))
         special["flat_power"] = int(special.get("flat_power", 0)) + anger // 3
         if int(ch.setdefault("statuses", {}).get("갈 곳 잃은 분노", 0)) > 0:
