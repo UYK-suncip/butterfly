@@ -825,13 +825,14 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
     mentality = clamp_mentality(mentality)
     rate = max(0, min(100, 50 + mentality))
     statuses = statuses or {}
-    value = int(skill["value"]) + int(statuses.get("신속", 0)) + 2 * int(statuses.get("질풍", 0)) + 6 * int(statuses.get("낭랑검법", 0)) - int(statuses.get("둔화", 0)) + skill_group_power_bonus(skill, statuses)
+    reduction_scale = max(0.0, min(1.0, float(skill.get("power_reduction_resistance", 1.0))))
+    value = int(skill["value"]) + int(statuses.get("신속", 0)) + 2 * int(statuses.get("질풍", 0)) + 6 * int(statuses.get("낭랑검법", 0)) - int(int(statuses.get("둔화", 0)) * reduction_scale) + skill_group_power_bonus(skill, statuses)
     value += int(statuses.get("금강초롱 아귀 위력", 0))
     if statuses.get("기법") == "세법(勢法)" and "베기" in skill.get("props", []):
         value += 2
 
-    value -= (max(0, int(statuses.get("서리", 0))) // 3) * 2
-    value -= int(statuses.get("주는 위력 감소", 0))
+    value -= int(((max(0, int(statuses.get("서리", 0))) // 3) * 2) * reduction_scale)
+    value -= int(int(statuses.get("주는 위력 감소", 0)) * reduction_scale)
     value += 5 * int(statuses.get("절연", 0))
     value += 2 * int(statuses.get("레바테인 절연", 0))
     if int(statuses.get("티비아 절연", 0)) > 0:
@@ -839,7 +840,7 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
         value += int(statuses.get("티비아 위력", 0))
     for verdict in ("재판", "징역", "벌금", "사형"):
         if int(statuses.get(verdict, 0)) > 0:
-            value -= {"재판": 3, "징역": 5, "벌금": 1, "사형": 5}[verdict]
+            value -= int({"재판": 3, "징역": 5, "벌금": 1, "사형": 5}[verdict] * reduction_scale)
     if "베기" in skill.get("props", []):
         value += 4 * int(int(statuses.get("제독검세(提督劍勢)", 0)) > 0)
         value += int(statuses.get("制", 0)) // 2
@@ -1333,6 +1334,9 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
 def apply_status_damage(ch: dict, amount: int, can_stagger: bool = False) -> int:
     """상태이상으로 발생한 체력 피해. 지혜의 뱀은 상태이상 피해를 절반만 받습니다."""
     requested = max(0, int(amount))
+    fruit = max(0, int(ch.setdefault("statuses", {}).get("첫 죄의 과실", 0)))
+    if fruit:
+        requested = int(requested * (1 + 0.10 * fruit))
     if ch.get("enemy_preset") == "지혜의 뱀":
         requested //= 2
     return apply_damage(ch, requested, can_stagger=can_stagger)
@@ -7186,6 +7190,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             special["base_name"] = "선과 악을 알게하는 열매"
             lines.append("유혹: 66% 발동 — 사용 스킬이 선과 악을 알게하는 열매로 변경")
     if ch.get("enemy_preset") == "지혜의 뱀":
+        if special["base_name"] == "죽음이 다가오겠지":
+            found["power_reduction_resistance"] = 0.5
         if "마법" in found.get("props", []):
             special["flat_power"] = int(special.get("flat_power", 0)) + 6
         if special["base_name"] == "이 꼴 좀 보라지":
