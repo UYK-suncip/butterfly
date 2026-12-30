@@ -1369,13 +1369,10 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
             reduction += 10
         elif defender.get("weapon") == "모글레이":
             reduction += 2
-        elif defender.get("weapon") == "천살성-희":
-            fate_stacks = max(0, int(defender.setdefault("statuses", {}).get("천살성도", 0)))
-            fate_reduction = (fate_stacks // 10) * 2
-            reduction += fate_reduction
-            if fate_reduction:
-                # 계산 로그는 별도 공격 로그에서 최종 피해량에 반영됩니다.
-                pass
+    fate_hope_count = max(0, int(defender.setdefault("items", {}).get("천살성-희", 0)))
+    fate_stacks = max(0, int(defender.setdefault("statuses", {}).get("천살성도", 0)))
+    fate_reduction = fate_hope_count * (fate_stacks // 10) * 2
+    reduction += fate_reduction
     reduction += 2 * int(defender.setdefault("statuses", {}).get("레바테인 절연", 0))
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
     damage = max(0, int(final_power) - reduction - outgoing)
@@ -3558,14 +3555,6 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
 def equip_character_item(ch: dict, slot: str, selected: Optional[str]) -> None:
     """장비 슬롯을 변경하고 무기 장착 시 필요한 초기 효과를 적용합니다."""
     previous = ch.get(slot)
-    if slot == "weapon":
-        weapon_entries = {str(entry.get("name")): entry for entry in load_equipment().get("weapons", [])}
-        previous_bonus = int(weapon_entries.get(str(previous), {}).get("max_hp_bonus", 0))
-        selected_bonus = int(weapon_entries.get(str(selected), {}).get("max_hp_bonus", 0))
-        bonus_delta = selected_bonus - previous_bonus
-        if bonus_delta:
-            ch["max_hp"] = max(1, int(ch.get("max_hp", 100)) + bonus_delta)
-            ch["hp"] = min(int(ch.get("hp", 0)), int(ch["max_hp"]))
     ch[slot] = selected
     if slot == "artifact":
         if selected == "예지안" and previous != "예지안":
@@ -6179,8 +6168,7 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier += 1
         if skill.get("base_name", skill.get("name")) in ("공간참-잔", "극공간참-절연"):
             modifier += 3
-    if ch.get("weapon") == "천살성-희" and weapon_effects_enabled(ch):
-        modifier += 9
+    modifier += 9 * int(ch.setdefault("items", {}).get("천살성-희", 0))
     modifier += 2 * int(statuses.get("용의 기운", 0))
     modifier += 2 * int(ch.setdefault("items", {}).get("저주 인형", 0))
     modifier -= 3 * int(statuses.get("찜", 0))
@@ -8677,13 +8665,12 @@ async def progress_turn(interaction: discord.Interaction):
                 winner = CHARACTERS.get(winner_uid)
                 if not winner:
                     continue
-                inventory = winner.setdefault("equipment_inventory", {})
+                inventory = winner.setdefault("items", {})
                 inventory["천살성-희"] = int(inventory.get("천살성-희", 0)) + 1
-                discovered = winner.setdefault("crafted_recipes", [])
-                if "천살성-희" not in discovered:
-                    discovered.append("천살성-희")
+                winner["max_hp"] = max(1, int(winner.get("max_hp", 100))) + 250
+                winner["hp"] = min(int(winner.get("hp", 0)), int(winner["max_hp"]))
                 touched.add(winner_uid)
-            progress_lines.append("소지 아비 마리 격파 보상: 모든 승리자에게 **천살성-희 ×1**")
+            progress_lines.append("소지 아비 마리 격파 보상: 모든 승리자에게 **천살성-희 ×1** (최대 체력 +250)")
             save_characters()
         if outcome == "players" and any(
                 CHARACTERS.get(uid, {}).get("enemy_preset") == "놀아줄래" for uid in enemies):
