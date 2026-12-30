@@ -5899,6 +5899,9 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
     else:
         lines.append(f"{label}: {defender['name']}에게 피해 {actual} (체력 {defender['hp']})")
     trigger_sinking_on_hit(defender, lines, label, attacker)
+    if int(attacker.setdefault("items", {}).get("과거의 손길", 0)) > 0 and not is_dead(defender):
+        mental = apply_mental_damage(defender, 4 * int(attacker["items"]["과거의 손길"]), lines, "과거의 손길")
+        lines.append(f"과거의 손길: {defender['name']} 정신력 -{mental}")
     apply_flower_skill_effects(attacker, defender, skill, lines, label)
     if skill.get("base_name", skill.get("name")) == "장검고용세" and is_dead(defender):
         if int(attacker.get("mentality", 0)) < 30:
@@ -7091,7 +7094,9 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
                 target_statuses["침잠"] -= consumed
                 if target_statuses["침잠"] <= 0:
                     target_statuses.pop("침잠", None)
+                extra = apply_status_damage(target_ch, consumed, can_stagger=False)
                 healed = apply_healing(ch, consumed)
+                lines.append(f"신경 쇠약: 침잠 {consumed} 소모 — 추가 피해 {extra}")
                 lines.append(f"추억: 대상 침잠 {consumed} 소모, 체력 +{healed}")
         elif name == "회고" and int(target_ch.setdefault("statuses", {}).get("그리움", 0)) >= 3:
             add_keyword(target_ch, "그리움", 1, lines=lines)
@@ -8200,6 +8205,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 original_attack_total = (
                     int(clash_rounds[-1].get("attack_sum", 0)) if clash_rounds else 0
                 )
+                if int(ch.setdefault("items", {}).get("과거의 손길", 0)) > 0 and int(target_ch.get("mentality", 0)) < 0:
+                    found["raw"] = str(found.get("raw", "")) + " [상대의 회피 무시]"
                 evaded = attempt_evasion(target_ch, original_attack_total, found, battle, lines)
             if guarded or evaded or not skill_activates:
                 reason = "원호방어" if guarded else ("회피" if evaded else "합 판정")
@@ -8351,6 +8358,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                             target_ch["statuses"]["죄"] = max(0, sin - transfer)
                             lines.append(f"죄는 나눌수록 편해지지: 죄 {transfer}를 아군 {recipient['name']}에게 1.5배 전가")
                 trigger_sinking_on_hit(target_ch, lines, "피격", ch)
+                if int(ch.setdefault("items", {}).get("과거의 손길", 0)) > 0 and not is_dead(target_ch):
+                    mental = apply_mental_damage(target_ch, 4 * int(ch["items"]["과거의 손길"]), lines, "과거의 손길")
+                    lines.append(f"과거의 손길: {target_ch['name']} 정신력 -{mental}")
                 apply_flower_skill_effects(ch, target_ch, found, lines, "공격")
                 if special["base_name"] == "장검고용세" and is_dead(target_ch):
                     if int(ch.get("mentality", 0)) < 30:
