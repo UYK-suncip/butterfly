@@ -3032,7 +3032,43 @@ def next_actor(team: list[str], queues: dict, cursor: int) -> tuple[Optional[str
 
 
 def battle_outcome(battle: dict) -> Optional[str]:
-    """한쪽 팀이 전멸했으면 승리 팀을, 양쪽 모두 전멸했으면 무승부를 반환합니다."""
+    """한쪽 팀이 전멸했으면 승리 팀을 반환하며 늑대 사냥의 2단계 전환도 처리합니다."""
+    participants = battle.get("players", []) + battle.get("enemies", [])
+    merc_uid = next((uid for uid in participants if CHARACTERS.get(uid, {}).get("enemy_preset") == "붉은 두건의 용병"), None)
+    wolf_uid = next((uid for uid in participants if CHARACTERS.get(uid, {}).get("enemy_preset") == "커다랗고 나쁠 늑대"), None)
+    if merc_uid and wolf_uid:
+        merc = CHARACTERS[merc_uid]
+        wolf = CHARACTERS[wolf_uid]
+        state = battle.setdefault("wolf_hunt_state", {})
+        if is_dead(merc) and not is_dead(wolf) and not state.get("mercenary_fell_first"):
+            state["mercenary_fell_first"] = True
+            for ally_uid in list(battle.get("players", [])):
+                if ally_uid == merc_uid or ally_uid not in CHARACTERS or is_dead(CHARACTERS[ally_uid]):
+                    continue
+                actual = apply_damage(CHARACTERS[ally_uid], 30, can_stagger=False)
+                battle.setdefault("ai_setup_lines", []).append(f"악몽의 끝: 용병이 늑대보다 먼저 쓰러짐 — {CHARACTERS[ally_uid]['name']} 체력 -{actual}")
+            return "enemies"
+        if is_dead(wolf) and not state.get("phase_two"):
+            killer_uid = wolf.setdefault("weapon_state", {}).get("last_damage_source_uid")
+            if killer_uid == merc_uid:
+                state["wolf_killed_by_mercenary"] = True
+                return "players"
+            if not is_dead(merc):
+                state["phase_two"] = True
+                if wolf_uid in battle.get("enemies", []):
+                    battle["enemies"].remove(wolf_uid)
+                if merc_uid in battle.get("players", []):
+                    battle["players"].remove(merc_uid)
+                if merc_uid not in battle.get("enemies", []):
+                    battle["enemies"].append(merc_uid)
+                merc.setdefault("statuses", {})["갈 곳 잃은 분노"] = 1
+                healed = apply_healing(merc, max(1, int(merc.get("max_hp", 800)) // 2))
+                merc.setdefault("statuses", {}).pop("흐트러짐", None)
+                merc.setdefault("weapon_state", {}).pop("staggered_this_turn", None)
+                merc.setdefault("weapon_state", {}).pop("staggered_next_turn", None)
+                battle.setdefault("queues", {})[merc_uid] = []
+                battle.setdefault("ai_setup_lines", []).append(f"갈 곳 잃은 분노: 플레이어가 늑대를 처치 — 용병이 적으로 전환, 체력 +{healed}, 흐트러짐 회복")
+                return None
     players_alive = any(not is_dead(CHARACTERS[uid]) for uid in battle["players"])
     enemies_alive = any(not is_dead(CHARACTERS[uid]) for uid in battle["enemies"])
     if players_alive and enemies_alive:
@@ -5905,6 +5941,9 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
         lines.append(f"천살성도-아라야시키 [삼생연분]: 상대 검흔 {fate_mark_stacks} — 위력 +{fate_mark_bonus}")
     damage = calculate_attack_damage(power, attacker, defender, skill, lines, label, unopposed=True)
     hp_before = int(defender.get("hp", 0))
+    attacker_uid = next((uid for uid, candidate in CHARACTERS.items() if candidate is attacker), None)
+    if defender.get("enemy_preset") == "커다랗고 나쁠 늑대" and attacker_uid:
+        defender.setdefault("weapon_state", {})["last_damage_source_uid"] = attacker_uid
     actual = apply_damage(defender, damage)
     if power > hp_before and damage < hp_before and not is_dead(defender):
         try_first_ego_awakening(defender, "survived_overkill", lines)
@@ -8327,7 +8366,18 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                             f"({before_reduction} → {damage})"
                         )
                 target_hp_before = int(target_ch.get("hp", 0))
+                if target_ch.get("enemy_preset") == "커다랗고 나쁠 늑대":
+                    target_ch.setdefault("weapon_state", {})["last_damage_source_uid"] = uid
                 actual = apply_damage(target_ch, damage)
+                if (ch.get("enemy_preset") == "커다랗고 나쁠 늑대"
+                        and target_ch.get("hp", 0) > 0
+                        and int(target_ch.get("hp", 0)) * 20 < max(1, int(target_ch.get("max_hp", 100)))):
+                    eaten = ch.setdefault("weapon_state", {}).setdefault("wolf_eaten_targets", [])
+                    if target_uid not in eaten:
+                        eaten.append(target_uid)
+                        target_ch.setdefault("weapon_state", {}).setdefault("turn_start_timers", []).append({"status": "식사", "amount": 1, "remaining": 1, "label": "잡아먹어버린다!"})
+                        target_ch.setdefault("weapon_state", {})["식사_대기"] = 3
+                        output.append(f"커다랗고 나쁠 늑대: {target_ch['name']}에게 잡아먹어버린다! — 다음 턴 식사 부여")
                 if (ch.get("enemy_preset") == "응룡" and special["base_name"] == "낙뢰"
                         and str(target_ch.get("enemy_preset", "")).endswith("매화침")):
                     target_ch["hp"] = 0
@@ -9123,7 +9173,12 @@ async def progress_turn(interaction: discord.Interaction):
                 "skill": skill_name, "target_uid": target_uid, "enemy_ai": True,
             })
     for participant_uid in players + enemies:
-        state = CHARACTERS[participant_uid].setdefault("weapon_state", {})
+        participant = CHARACTERS[participant_uid]
+        if int(participant.setdefault("statuses", {}).get("식사", 0)) > 0:
+            if queues.get(participant_uid):
+                queues[participant_uid].clear()
+                battle.setdefault("ai_setup_lines", []).append(f"{participant['name']}: 식사 상태 — 이번 턴 행동 불가")
+        state = participant.setdefault("weapon_state", {})
         if state.pop("staggered_next_turn", False):
             state["staggered_this_turn"] = True
     forced_corrosion = []
@@ -9964,6 +10019,18 @@ async def progress_turn(interaction: discord.Interaction):
                     inventory["저주 인형"] = 1
                 touched.add(winner_uid)
             progress_lines.append("놀아줄래 격파 보상: 승리자에게 비소모 아이템 **저주 인형 ×1** (합 위력 +2)")
+            save_characters()
+        if outcome == "players" and any(CHARACTERS.get(uid, {}).get("enemy_preset") in ("붉은 두건의 용병", "커다랗고 나쁠 늑대") for uid in battle.get("temporary_participants", [])):
+            for winner_uid in players:
+                winner = CHARACTERS.get(winner_uid)
+                if not winner:
+                    continue
+                inventory = winner.setdefault("items", {})
+                inventory["푸른 흉터"] = int(inventory.get("푸른 흉터", 0)) + 1
+                inventory["붉은 흉터"] = int(inventory.get("붉은 흉터", 0)) + 1
+                increase_max_hp(winner, 300)
+                touched.add(winner_uid)
+            progress_lines.append("늑대 사냥 격파 보상: 비소모 아이템 **푸른 흉터 ×1** (최대 체력 +300), **붉은 흉터 ×1** (합 위력 +7)")
             save_characters()
         if outcome == "players" and any(CHARACTERS.get(uid, {}).get("enemy_preset") == "그리운 얼굴의 죽음" for uid in enemies):
             for winner_uid in players:
