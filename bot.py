@@ -1435,6 +1435,9 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     reduction += 2 * int(defender.setdefault("statuses", {}).get("레바테인 절연", 0))
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
     reduction += 2 * int(defender.setdefault("statuses", {}).get("강제 각성", 0))
+    if attacker.get("enemy_preset") == "그리운 얼굴의 죽음":
+        reduction = int(reduction * 0.5)
+        outgoing = int(outgoing * 0.5)
     damage = max(0, int(final_power) - reduction - outgoing)
     if defender.get("enemy_preset") == "응룡":
         scale = max(0, min(20, int(defender.setdefault("statuses", {}).get("뒤덮은비늘", 20))))
@@ -2069,6 +2072,15 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         if int(timer.get("remaining", 0)) > 0:
             remaining_start_timers.append(timer)
     weapon_state["turn_start_timers"] = remaining_start_timers
+    if ch.get("enemy_preset") == "그리운 얼굴의 죽음":
+        _, active_battle = find_battle_for_character(ch)
+        if active_battle:
+            opposing = active_battle.get("players", []) if uid in active_battle.get("enemies", []) else active_battle.get("enemies", [])
+            living = [x for x in opposing if x in CHARACTERS and not is_dead(CHARACTERS[x])]
+            selected = random.sample(living, random.randint(0, min(5, len(living)))) if living else []
+            for target_uid in selected:
+                add_keyword(CHARACTERS[target_uid], "그리움", 1)
+                lines.append(f"그리운 나날: {CHARACTERS[target_uid]['name']}에게 그리움 +1")
     if ch.get("enemy_preset") == "지혜의 뱀":
         base_clash = weapon_state.setdefault("지혜의 뱀_기본합설정", copy.deepcopy(ch.get("clash_settings", {"coins": 1, "coin_value": 15, "power_bonus": 0})))
         extra = random.randint(0, 4)
@@ -2452,10 +2464,11 @@ def load_skills() -> dict:
                 print(f"적 스킬 건너뜀: {line!r} ({e})")
                 continue
             skill["enemy_preset"] = preset_name
-            if preset_name in ("소지 아비 마리", "응룡", "지혜의 뱀") and " - " in skill["name"]:
+            if preset_name in ("소지 아비 마리", "응룡", "지혜의 뱀", "그리운 얼굴의 죽음") and " - " in skill["name"]:
                 skill["base_name"] = skill["name"].split(" - ", 1)[1]
             skill["allow_negative_coin_value"] = True
             skill["enemy_effects"] = copy.deepcopy(entry.get("effects", []))
+            skill["special_effects"] = copy.deepcopy([e.get("special") for e in entry.get("effects", []) if e.get("special")])
             if entry.get("defense"):
                 skill["defense"].update(entry["defense"])
             for effect in skill["enemy_effects"]:
@@ -5942,7 +5955,7 @@ def trigger_sinking_on_hit(target: dict, lines: list[str], label: str) -> None:
         actual_extra = apply_status_damage(target, extra, can_stagger=False)
         if actual_extra:
             lines.append(f"찢어진 날개: 침잠 {stacks} 비례 추가 피해 {actual_extra}")
-    mental_damage = stacks // 2
+    mental_damage = stacks // 2 + max(0, int(statuses.get("그리움", 0))) // 3
     if mental_damage > 0 and not (int(statuses.get("자의식", 0)) > 0 and ego_is_active(target)):
         actual = apply_mental_damage(target, mental_damage, lines, f"{label}: 침잠 {stacks}")
         lines.append(f"{label}: 침잠 {stacks} 발동, 정신력 -{actual}")
@@ -6798,6 +6811,7 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         if skill.get("base_name", skill.get("name")) in ("공간참-잔", "극공간참-절연"):
             modifier += 3
     modifier += 9 * int(ch.setdefault("items", {}).get("천살성-희", 0))
+    modifier += 5 * int(ch.setdefault("items", {}).get("그리움", 0))
     modifier += int(statuses.get("강제 각성", 0))
     modifier += 3 * int(statuses.get("유혹", 0))
     modifier += int(ch.setdefault("weapon_state", {}).get("consumable_clash_bonus", 0))
