@@ -141,6 +141,20 @@
           "description": "합 위력 +2."
         }
       ]
+    },
+    {
+      "name": "천살성-희",
+      "type": "passive",
+      "desc": "[합 위력 +9, 최대 체력 +250] [희: 자신의 천살성도 10당 받는 위력 -2]",
+      "passive": {
+        "clash_power": 9,
+        "max_hp": 250,
+        "damage_reduction": {
+          "status": "천살성도",
+          "per": 10,
+          "amount": 2
+        }
+      }
     }
   ]
 }
