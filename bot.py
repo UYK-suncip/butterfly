@@ -1428,6 +1428,13 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     if defender.get("enemy_preset") == "응룡":
         scale = max(0, min(20, int(defender.setdefault("statuses", {}).get("뒤덮은비늘", 20))))
         damage = int(damage * (2.0 - scale * 0.05))
+    if defender.get("enemy_preset") == "지혜의 뱀":
+        fruit = max(0, int(defender.setdefault("statuses", {}).get("첫 죄의 과실", 0)))
+        damage = int(damage * (1 + 0.10 * fruit))
+    if attacker.get("enemy_preset") == "지혜의 뱀" and "마법" in skill.get("props", []):
+        damage = int(damage * 1.5)
+    if defender.get("enemy_preset") == "지혜의 뱀" and "마법" in skill.get("props", []):
+        damage = int(damage * 0.5)
     defender_statuses = defender.setdefault("statuses", {})
     if int(defender_statuses.get("깍두기", 0)) > 0:
         return 0
@@ -1701,6 +1708,39 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         if repentance_damage:
             actual = apply_damage(ch, repentance_damage, can_stagger=False)
             lines.append(f"원죄 [참회]: 체력 -{actual} (턴당 최대 체력의 0.5%)")
+    if ch.get("enemy_preset") == "지혜의 뱀":
+        fruit = max(0, int(statuses.get("첫 죄의 과실", 0)))
+        if fruit:
+            mental = apply_mental_damage(ch, fruit, lines, "첫 죄의 과실")
+            lines.append(f"첫 죄의 과실: 정신력 -{mental}")
+        statuses.pop("유혹", None)
+        if int(statuses.get("이기심", 0)) > 0:
+            remaining = int(state.get("이기심_남은턴", 2)) - 1
+            if remaining <= 0:
+                statuses.pop("이기심", None)
+                state.pop("이기심_남은턴", None)
+                lines.append("이기심: 효과 소멸")
+            else:
+                state["이기심_남은턴"] = remaining
+        sulfur = max(0, int(statuses.get("유황불", 0)))
+        if sulfur:
+            actual = apply_damage(ch, sulfur, can_stagger=False)
+            pull = int(sulfur / 10)
+            state["flow_line_pull"] = int(state.get("flow_line_pull", 0)) + pull
+            lines.append(f"유황불: 피해 {actual}, 흐트선 {pull}% 당김")
+        if int(statuses.get("죽음의 먹잇감", 0)) and (int(ch.get("hp", 0)) <= 10 or int(statuses.get("죄", 0)) >= 66):
+            carried = int(statuses.get("화상", 0)) + sulfur
+            actual = apply_damage(ch, 6666, can_stagger=False)
+            lines.append(f"죽음의 먹잇감: 고정 피해 {actual}")
+            if is_dead(ch) and carried:
+                _, _, _, opponents = fate_team(ch)
+                living = [CHARACTERS[x] for x in opponents if x in CHARACTERS and not is_dead(CHARACTERS[x])]
+                if living:
+                    share = max(1, carried // len(living))
+                    for target in living:
+                        add_keyword(target, "화상", share)
+                    lines.append(f"죽음의 먹잇감: 화상 {carried} 분배")
+        statuses.pop("죽음의 먹잇감", None)
     if ch.get("enemy_preset") == "낙상(落想)":
         statuses.pop("이번턴_위력", None)
     if ch.get("enemy_preset") == "낙상(落想)" and int(statuses.get("공간시_활성", 0)) > 0:
@@ -1968,6 +2008,24 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         if int(timer.get("remaining", 0)) > 0:
             remaining_start_timers.append(timer)
     weapon_state["turn_start_timers"] = remaining_start_timers
+    if ch.get("enemy_preset") == "지혜의 뱀":
+        base_clash = weapon_state.setdefault("지혜의 뱀_기본합설정", copy.deepcopy(ch.get("clash_settings", {"coins": 1, "coin_value": 15, "power_bonus": 0})))
+        extra = random.randint(0, 4)
+        ch["clash_settings"] = {"coins": max(1, int(base_clash.get("coins", 1)) + extra), "coin_value": max(0, int(base_clash.get("coin_value", 15)) - int(extra * 3.5)), "power_bonus": int(base_clash.get("power_bonus", 0))}
+        lines.append(f"간교함: 합 코인 +{extra}, 코인값 -{int(extra * 3.5)}")
+        _, active_battle = find_battle_for_character(ch)
+        if active_battle:
+            opponents = active_battle.get("players", []) if uid in active_battle.get("enemies", []) else active_battle.get("enemies", [])
+            living = [x for x in opponents if x in CHARACTERS and not is_dead(CHARACTERS[x])]
+            if living:
+                chosen = random.choice(living)
+                add_keyword(CHARACTERS[chosen], "유혹", 1, cap=1)
+                lines.append(f"뱀의 유혹: {CHARACTERS[chosen]['name']}에게 유혹 부여")
+            total_fruit = sum(int(CHARACTERS[x].setdefault("statuses", {}).get("첫 죄의 과실", 0)) for x in living)
+            for x in living:
+                add_keyword(CHARACTERS[x], "죄", 1 + total_fruit)
+            if living:
+                lines.append(f"대죄: 모든 적에게 죄 +{1 + total_fruit}")
     if ch.get("enemy_preset") == "응룡":
         pending = int(weapon_state.pop("응룡_pending_maehwacheom", 0))
         if pending:
@@ -1990,6 +2048,9 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         statuses.pop("신체관극", None)
         weapon_state.pop("신체관극 만료 라운드", None)
         lines.append("신체관극 효과 종료")
+    if int(statuses.get("유혹", 0)) > 0:
+        ch["cost"] = max(int(ch.get("cost", 0)), int(ch.get("max_cost", 10)))
+        lines.append("유혹: 이번 턴 코스트 최댓값 고정")
     weapon_state["mental_at_turn_start"] = int(ch.get("mentality", 0))
     weapon_state["mental_decreased_this_turn"] = False
     if ch.get("artifact") in ("이카루스", "e.g.o::밀랍날개 - 추락"):
