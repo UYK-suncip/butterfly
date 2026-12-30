@@ -6978,6 +6978,40 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if special["base_name"] == "테스트:오버클럭":
         ch.setdefault("weapon_state", {})["test_overload_next_turn"] = True
     skill_activates = (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
+    if ch.get("enemy_preset") == "응룡":
+        actual_clash = clash_context is not None and clash_context.get("kind") == "clash" and not no_clash_action
+        if special["base_name"] == "낙침" and actual_clash:
+            if clash_won:
+                gained = add_keyword(ch, "매화침", 1)
+                lines.append(f"낙침: 합 승리 — 매화침 +{gained}")
+            else:
+                actual = apply_damage(ch, 100)
+                if target_ch is not None:
+                    before = int(target_ch.get("mentality", 0))
+                    target_ch["mentality"] = clamp_mentality(before + 5)
+                    lines.append(f"낙침: 합 패배 — {target_ch['name']} 정신력 +{target_ch['mentality'] - before}")
+                scale = max(0, int(ch.setdefault("statuses", {}).get("뒤덮은비늘", 0)) - 1)
+                if scale:
+                    ch["statuses"]["뒤덮은비늘"] = scale
+                else:
+                    ch["statuses"].pop("뒤덮은비늘", None)
+                lines.append(f"낙침: 합 패배 — 체력 -{actual}, 뒤덮은비늘 {scale}")
+        if special["base_name"] == "용권" and actual_clash and not clash_won and target_ch is not None:
+            add_keyword(target_ch, "변덕스러운자비", 1)
+            lines.append(f"용권: 합 패배 — {target_ch['name']}에게 변덕스러운자비 부여")
+        if special["base_name"] == "용지첨" and skill_activates:
+            ch.setdefault("weapon_state", {})["응룡_pending_maehwacheom"] = 1
+            lines.append("용지첨: 다음 턴 매화첨 +1 예약")
+        if special.get("consume_maehwa") and skill_activates:
+            spent = int(ch.setdefault("statuses", {}).pop("매화침", 0))
+            lines.append(f"역린지화: 매화침 {spent} 전부 소모")
+        if special.get("dragon_final_skill"):
+            ch.setdefault("weapon_state", {})["응룡_maehwacheom"] = 1
+            if actual_clash and not clash_won:
+                ch.setdefault("weapon_state", {})["응룡_vulnerable_next"] = 3
+                lines.append("용루성도: 합 패배 — 다음 턴 취약 3 예약")
+        if special["base_name"] in ("적우", "역린지화", "용루성도") and actual_clash and not clash_won:
+            special["dragon_lose_power"] = True
     if (skill_activates and ch.get("artifact") == "사소취대(捨小取大)"
             and special["base_name"] == "이대도강(李代桃僵)"):
         gained_breath = add_keyword(ch, "호흡", 7)
@@ -7285,6 +7319,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     lines.append("판돌리기 14~15: 코스트가 부족하여 추가 효과 발동 실패")
     total = sum(results)
     final_total = 0 if pandolligi_power_fixed_zero else total + int(special.get("flat_power", 0)) + weapon_bonus
+    if special.get("dragon_lose_power"):
+        before_power = final_total
+        final_total = int(final_total * 0.1)
+        lines.append(f"{special['base_name']}: 합 패배 — 위력 -90% ({before_power} → {final_total})")
+    if ch.get("enemy_preset") == "응룡" and special["base_name"] == "낙뢰" and target_ch is not None and str(target_ch.get("enemy_preset", "")).endswith("매화침"):
+        final_total = max(final_total, int(target_ch.get("hp", 0)))
     if ch.get("enemy_preset") == "놀아줄래":
         base_name = special["base_name"]
         actual_clash = clash_context.get("kind") == "clash"
