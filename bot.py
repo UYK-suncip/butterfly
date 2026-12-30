@@ -8982,6 +8982,10 @@ async def progress_turn(interaction: discord.Interaction):
                 and not is_dead(CHARACTERS[member_uid]) for member_uid in enemies)
             if not kids_alive or enemy.setdefault("weapon_state", {}).pop("toy_repeat_next_turn", False):
                 planned = ["영원히 같이 놀자~!"]
+        if enemy.get("enemy_preset") == "그리운 얼굴의 죽음":
+            opposing_for_reunion = players if enemy_uid in enemies else enemies
+            if any(x in CHARACTERS and not is_dead(CHARACTERS[x]) and int(CHARACTERS[x].setdefault("statuses", {}).get("그리움", 0)) >= 10 for x in opposing_for_reunion):
+                planned = ["그리운 얼굴의 죽음 - 재회"]
         exclusive_planned = next(
             (name for name in planned if name in EXCLUSIVE_CURRENT_COST_SKILLS),
             None,
@@ -8997,8 +9001,6 @@ async def progress_turn(interaction: discord.Interaction):
                 continue
             opposing_team = enemies if enemy_uid in players else players
             living_targets = [uid for uid in opposing_team if not is_dead(CHARACTERS[uid])]
-            if enemy.get("enemy_preset") == "그리운 얼굴의 죽음" and any(int(CHARACTERS[x].setdefault("statuses", {}).get("그리움", 0)) >= 10 for x in living_targets):
-                planned = ["그리운 얼굴의 죽음 - 재회"]
             if enemy.get("enemy_preset") == "지혜의 뱀":
                 charmed_targets = [target_uid for target_uid in living_targets if int(CHARACTERS[target_uid].setdefault("statuses", {}).get("유혹", 0)) > 0]
                 if charmed_targets:
