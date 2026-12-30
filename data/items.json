@@ -432,6 +432,27 @@
         "max_hp": 275,
         "battle_start_mentality": 7
       }
+    },
+    {
+      "name": "그리움",
+      "type": "passive",
+      "desc": "비소모 아이템. [합 위력 +5, 최대 체력 +444] [아릿함: 매 턴 정신력이 10 감소하고 위력 +10]",
+      "passive": {
+        "clash_power": 5,
+        "max_hp": 444,
+        "turn_mental_drain": 10,
+        "power_bonus": 10
+      }
+    },
+    {
+      "name": "과거의 손길",
+      "type": "passive",
+      "desc": "비소모 아이템. [최대 체력 -44] [놓쳐버린 손: 공격 적중시 대상의 정신력 4 감소하고 대상의 정신력이 0 미만이면 장착자의 공격을 회피할 수 없음]",
+      "passive": {
+        "max_hp": -44,
+        "on_hit_mental_damage": 4,
+        "cannot_be_evaded_if_target_mentality_below": 0
+      }
     }
   ]
 }
