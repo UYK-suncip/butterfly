@@ -3047,7 +3047,8 @@ def battle_outcome(battle: dict) -> Optional[str]:
             return "enemies"
         if state.get("wolf_killed_by_mercenary"):
             return "players"
-        if is_dead(merc) and not is_dead(wolf) and not state.get("mercenary_fell_first"):
+        if (is_dead(merc) and not state.get("mercenary_fell_first")
+                and (not is_dead(wolf) or wolf.setdefault("weapon_state", {}).get("last_damage_source_uid") != merc_uid)):
             state["mercenary_fell_first"] = True
             for ally_uid in list(battle.get("players", [])):
                 if ally_uid == merc_uid or ally_uid not in CHARACTERS or is_dead(CHARACTERS[ally_uid]):
@@ -10053,6 +10054,8 @@ async def progress_turn(interaction: discord.Interaction):
             save_characters()
         if outcome == "players" and any(CHARACTERS.get(uid, {}).get("enemy_preset") in ("붉은 두건의 용병", "커다랗고 나쁠 늑대") for uid in battle.get("temporary_participants", [])):
             for winner_uid in players:
+                if winner_uid in battle.get("temporary_participants", []):
+                    continue
                 winner = CHARACTERS.get(winner_uid)
                 if not winner:
                     continue
