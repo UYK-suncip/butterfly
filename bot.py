@@ -1293,6 +1293,8 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
             ch["max_hp"] = 1600
             ch["hp"] = 1600
             ch["statuses"] = {}
+            ch["turn_defenses"] = []
+            ch["shield"] = 0
             ch["mentality"] = 15
             state["응룡_maehwacheom"] = 0
             state.pop("응룡_pending_maehwacheom", None)
