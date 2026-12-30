@@ -7533,6 +7533,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         lines.append("테스트::최종 버전 합 패배: 다음 턴 과부하 예약")
     if special["base_name"] == "테스트:오버클럭":
         ch.setdefault("weapon_state", {})["test_overload_next_turn"] = True
+    if ch.get("enemy_preset") == "지혜의 뱀" and special["base_name"] == "어리석구나":
+        if int(ch.setdefault("statuses", {}).get("조롱", 0)) <= 0:
+            add_keyword(ch, "조롱", 1, cap=1)
+            lines.append("어리석구나: 자신에게 조롱 부여")
     skill_activates = (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
     if (ch.get("enemy_preset") == "지혜의 뱀" and special["base_name"] == "너희의 권리다"
             and clash_context is not None and clash_context.get("kind") == "clash" and not clash_won):
@@ -7542,10 +7546,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if skill_activates and special["base_name"] == "선과 악을 알게하는 열매":
         gained = add_keyword(ch, "첫 죄의 과실", 1)
         lines.append(f"선과 악을 알게하는 열매: 첫 죄의 과실 +{gained}")
-    if skill_activates and ch.get("enemy_preset") == "지혜의 뱀" and special["base_name"] == "어리석구나":
-        if int(ch.setdefault("statuses", {}).get("조롱", 0)) <= 0:
-            add_keyword(ch, "조롱", 1, cap=1)
-            lines.append("어리석구나: 자신에게 조롱 부여")
     if ch.get("enemy_preset") == "벽새":
         bird_name = special["base_name"]
         if target_ch is not None and int(target_ch.setdefault("statuses", {}).get("찢어진 날개", 0)) > 0:
