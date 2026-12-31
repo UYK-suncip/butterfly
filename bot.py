@@ -6314,17 +6314,31 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
     if fate_mark_bonus:
         power += fate_mark_bonus
         lines.append(f"천살성도-아라야시키 [삼생연분]: 상대 검흔 {fate_mark_stacks} — 위력 +{fate_mark_bonus}")
+    wedge_skill = is_wedge_spear_skill(skill)
     if str(skill.get("base_name", skill.get("name", ""))).startswith("쐐기 찌르기"):
         statuses = attacker.setdefault("statuses", {})
         if int(statuses.get("질풍", 0)) > 0 or int(statuses.get("신속", 0)) > 0:
             power += 1
             lines.append(f"{label}: 질풍/신속 보유 — 피해량 +1")
+    if wedge_skill and attacker.get("artifact") == "쐐기 창날" and weapon_effects_enabled(attacker):
+        add_vibration(defender, 2)
+        gained_breath = add_keyword(attacker, "호흡", 1, lines=lines)
+        lines.append(f"울리는 쐐기: 스킬 사용 — {defender['name']}에게 진동 2 부여, 호흡 +{gained_breath}")
     damage = calculate_attack_damage(power, attacker, defender, skill, lines, label, unopposed=True)
     hp_before = int(defender.get("hp", 0))
     attacker_uid = next((uid for uid, candidate in CHARACTERS.items() if candidate is attacker), None)
     if defender.get("enemy_preset") == "커다랗고 나쁠 늑대" and attacker_uid:
         defender.setdefault("weapon_state", {})["last_damage_source_uid"] = attacker_uid
     actual = apply_damage(defender, damage)
+    if actual > 0 and wedge_skill:
+        if attacker.get("artifact") == "쐐기 창날" and weapon_effects_enabled(attacker):
+            add_vibration(defender, 2)
+            gained_breath = add_keyword(attacker, "호흡", 1, lines=lines)
+            lines.append(f"울리는 쐐기: 적중 — {defender['name']}에게 진동 2 부여, 호흡 +{gained_breath}")
+        if attacker.get("armor") == "하얀 트리코튼":
+            mark = random.choice(("금색 표식", "은색 표식"))
+            gained_mark = add_keyword(defender, mark, 1, lines=lines)
+            lines.append(f"쐐기 표식: {defender['name']}에게 {mark} {gained_mark} 부여")
     if attacker.get("enemy_preset") == "커다랗고 나쁠 늑대" and defender.get("hp", 0) > 0 and int(defender.get("hp", 0)) * 20 < max(1, int(defender.get("max_hp", 100))):
         eaten = attacker.setdefault("weapon_state", {}).setdefault("wolf_eaten_targets", [])
         defender_uid = next((uid for uid, candidate in CHARACTERS.items() if candidate is defender), None)
