@@ -634,7 +634,15 @@ def configure_projection_form(uid: str, ch: dict, battle: dict, mode: str,
                               lines: Optional[list[str]] = None) -> None:
     """현상된 물체에 전생 적의 패턴과 패시브를 입히되 체력/합 설정은 보존합니다."""
     presets = load_enemy_presets()
-    candidates = [name for name in presets if name != "현상소"]
+    excluded_presets = {
+        "현상소",
+        "낙상", "낙상(落想)",
+        "네임리스", "놀아줄래", "소지 아비 마리",
+        "응룡", "벽새", "지혜의 뱀", "그리운 얼굴의 죽음",
+        "붉은 두건의 용병", "커다랗고 나쁠 늑대",
+        "노동과 헌신", "지난 날의 침낭",
+    }
+    candidates = [name for name in presets if name not in excluded_presets]
     if not candidates:
         return
     selected = random.choice(candidates)
