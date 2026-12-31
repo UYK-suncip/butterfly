@@ -9655,6 +9655,8 @@ async def progress_turn(interaction: discord.Interaction):
                 copied_skill = copy.deepcopy(source_skill)
                 copied_skill["name"] = copied_name
                 copied_skill["base_name"] = source_skill.get("base_name", source_skill_name)
+                # 촬영은 스킬을 복제해 발동하는 효과이므로 원본 스킬 코스트를 지불하지 않습니다.
+                copied_skill["cost"] = 0
                 copied_skill["raw"] = str(source_skill.get("raw", "")).replace(
                     str(source_skill.get("name", source_skill_name)), copied_name, 1
                 )
