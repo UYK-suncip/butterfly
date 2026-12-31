@@ -1662,8 +1662,13 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     damage = max(0, int(final_power) - reduction - outgoing)
     if attacker.get("weapon") == "쐐기 창날" and weapon_effects_enabled(attacker) and is_wedge_spear_skill(skill):
         silver = max(0, int(defender.setdefault("statuses", {}).get("은색 표식", 0))) // 2
-        gold = (max(0, int(defender.setdefault("statuses", {}).get("금색 표식", 0)))
-                if int(defender.setdefault("statuses", {}).get("흐트러짐", 0)) > 0 else 0)
+        defender_state = defender.setdefault("weapon_state", {})
+        is_staggered = (
+            int(defender.setdefault("statuses", {}).get("흐트러짐", 0)) > 0
+            or bool(defender_state.get("staggered_this_turn"))
+            or bool(defender_state.get("staggered_next_turn"))
+        )
+        gold = max(0, int(defender.setdefault("statuses", {}).get("금색 표식", 0))) if is_staggered else 0
         if silver or gold:
             damage += silver + gold
     if defender.get("enemy_preset") == "응룡":
