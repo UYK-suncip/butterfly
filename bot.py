@@ -8211,6 +8211,44 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         attack_state["current_attack_token"] = int(attack_state.get("current_attack_token", 0)) + 1
         attack_state["devil_bullet_attack_stacks"] = int(ch.setdefault("statuses", {}).get("악마의 탄환", 0))
         prepare_new_skill_costs(ch, found, special, lines)
+        if ch.get("enemy_preset") == "노동과 헌신":
+            labor_statuses = ch.setdefault("statuses", {})
+            if special["base_name"] == "거부된 휴가":
+                spent = min(5, max(0, int(labor_statuses.get("피로", 0))))
+                if spent:
+                    labor_statuses["피로"] -= spent
+                    if labor_statuses["피로"] <= 0:
+                        labor_statuses.pop("피로", None)
+                    special["flat_power"] = int(special.get("flat_power", 0)) + spent * 2
+                lines.append(f"거부된 휴가: 피로 {spent} 소모, 최종 위력 +{spent * 2}")
+            elif special["base_name"] == "끝나지 않는 야근":
+                fatigue = max(0, int(labor_statuses.get("피로", 0)))
+                if fatigue:
+                    labor_statuses.pop("피로", None)
+                    self_damage = apply_damage(ch, fatigue * 10, can_stagger=False)
+                    special["flat_power"] = int(special.get("flat_power", 0)) + fatigue
+                    lines.append(f"야근: 피로 {fatigue} 전부 소모, 자신에게 피해 {self_damage}, 최종 위력 +{fatigue}")
+                if target_ch is not None:
+                    target_statuses = target_ch.setdefault("statuses", {})
+                    labor = max(0, int(target_statuses.get("근로", 0)))
+                    if labor:
+                        target_statuses.pop("근로", None)
+                        special["labor_bonus_damage"] = labor * 3
+                        lines.append(f"끝나지 않는 야근: 대상 근로 {labor} 제거, 추가 피해 {labor * 3}")
+            elif special["base_name"] == "사직서 던지기":
+                spent = min(7, max(0, int(labor_statuses.get("피로", 0))))
+                if spent:
+                    labor_statuses["피로"] -= spent
+                    if labor_statuses["피로"] <= 0:
+                        labor_statuses.pop("피로", None)
+                    healed = apply_healing(ch, spent * 3)
+                    mental = clamp_mentality(int(ch.get("mentality", 0)) + spent * 2) - int(ch.get("mentality", 0))
+                    ch["mentality"] = clamp_mentality(int(ch.get("mentality", 0)) + spent * 2)
+                    lines.append(f"사직서 던지기: 피로 {spent} 소모, 체력 +{healed}, 정신력 {mental:+d}")
+        if int(ch.setdefault("weapon_state", {}).get("비자유노동_윤허되지_않은_사직_합보정", 0)) > 0:
+            special["clash_modifier_bonus"] = int(special.get("clash_modifier_bonus", 0)) + int(ch["weapon_state"]["비자유노동_윤허되지_않은_사직_합보정"])
+        if int(special.get("labor_bonus_damage", 0)) > 0:
+            found["labor_bonus_damage"] = int(special["labor_bonus_damage"])
         if int(ch.setdefault("statuses", {}).get("유죄", 0)) > 0 and found.get("coins", 0) > 0:
             guilt_damage = apply_status_damage(ch, 7)
             guilt_mental = apply_mental_damage(ch, 2, lines, "유죄")
@@ -8542,10 +8580,18 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                             f"달빛 효과: 육참 합 패배로 받는 피해 -{lunar_reduction} "
                             f"({before_reduction} → {damage})"
                         )
+                labor_extra_damage = max(0, int(found.pop("labor_bonus_damage", 0)))
+                if labor_extra_damage:
+                    damage += labor_extra_damage
+                    lines.append(f"끝나지 않는 야근: 추가 피해 +{labor_extra_damage}")
                 target_hp_before = int(target_ch.get("hp", 0))
                 if target_ch.get("enemy_preset") == "커다랗고 나쁠 늑대":
                     target_ch.setdefault("weapon_state", {})["last_damage_source_uid"] = uid
                 actual = apply_damage(target_ch, damage)
+                if actual > 0 and ch.get("enemy_preset") == "노동과 헌신":
+                    fatigue_gained = add_keyword(ch, "피로", 1)
+                    labor_gained = add_keyword(target_ch, "근로", 1)
+                    lines.append(f"노동이 그대를 자유롭게 하리라: 피로 +{fatigue_gained}, {target_ch.get('name', '대상')} 근로 +{labor_gained}")
                 if (ch.get("enemy_preset") == "커다랗고 나쁠 늑대"
                         and target_ch.get("hp", 0) > 0
                         and int(target_ch.get("hp", 0)) * 20 < max(1, int(target_ch.get("max_hp", 100)))):
