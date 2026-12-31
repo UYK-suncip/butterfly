@@ -677,9 +677,10 @@ def spawn_photocopied_objects(owner_uid: str, battle: dict,
             battle["enemies"].remove(uid)
             battle.setdefault("enemy_ai", {}).pop(uid, None)
             battle.setdefault("queues", {}).pop(uid, None)
-            if uid in battle.setdefault("temporary_participants", []):
-                battle["temporary_participants"].remove(uid)
-            CHARACTERS.pop(uid, None)
+            # 이미 이번 턴 행동 목록에 들어간 객체가 있을 수 있으므로 즉시 삭제하지 않고
+            # 전투불능 처리합니다. 남은 예약 행동은 액션 루프에서 안전하게 건너뜁니다.
+            ch["hp"] = 0
+            ch.setdefault("weapon_state", {})["현상된물체_퇴장"] = True
             removed.append(uid)
     if removed and lines is not None:
         lines.append(f"재상영: 기존 현상된 물체 {len(removed)}개 제거")
