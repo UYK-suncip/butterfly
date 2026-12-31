@@ -2347,6 +2347,9 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     if ch.get("artifact") == "쐐기 창날" and weapon_effects_enabled(ch):
         gained = add_keyword(ch, "전장 파악", 1)
         lines.append(f"도시의 사냥꾼: 전장 파악 +{gained}")
+    if ch.get("weapon") == "쌍 쐐기 창" and weapon_effects_enabled(ch):
+        gained = add_keyword(ch, "신속", 1)
+        lines.append(f"쌍 쐐기 창 [신속한 쐐기]: 신속 +{gained}")
     if ch.get("armor") == "하얀 트리코튼":
         _, active_battle = find_battle_for_character(ch)
         allies = (active_battle.get("players", []) if uid in active_battle.get("players", []) else active_battle.get("enemies", [])) if active_battle else []
@@ -6335,6 +6338,13 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
             mark = random.choice(("금색 표식", "은색 표식"))
             gained_mark = add_keyword(defender, mark, 1, lines=lines)
             lines.append(f"쐐기 표식: {defender['name']}에게 {mark} {gained_mark} 부여")
+    named_wedge_skill = str(skill.get("base_name", skill.get("name", "")))
+    if named_wedge_skill == "쐐기 찌르기[파멜라]":
+        gained_mark = add_keyword(defender, "은색 표식", 1, lines=lines)
+        lines.append(f"{label}: 은색 표식 +{gained_mark}")
+    elif named_wedge_skill == "쐐기 찌르기[파멜리]":
+        gained_mark = add_keyword(defender, "금색 표식", 1, lines=lines)
+        lines.append(f"{label}: 금색 표식 +{gained_mark}")
     if attacker.get("enemy_preset") == "커다랗고 나쁠 늑대" and defender.get("hp", 0) > 0 and int(defender.get("hp", 0)) * 20 < max(1, int(defender.get("max_hp", 100))):
         eaten = attacker.setdefault("weapon_state", {}).setdefault("wolf_eaten_targets", [])
         defender_uid = next((uid for uid, candidate in CHARACTERS.items() if candidate is defender), None)
@@ -6904,11 +6914,11 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
                 applied = add_keyword(defender, "진동", 1, lines=lines)
                 lines.append(f"쌍 쐐기 창 [꽤뚫어 흔들기]: 대상에게 진동 {applied} 부여")
             gained = add_keyword(attacker, "승기", 1, lines=lines)
-            state.setdefault("next_turn_statuses", []).append({"name": "승기", "amount": 1})
-            lines.append(f"쌍 쐐기 창 [가속 랜스]: 이번 턴 승기 +{gained}, 다음 턴 승기 +1 예약")
+            lines.append(f"쌍 쐐기 창 [가속 랜스]: 적중 — 승기 +{gained}")
             if skill.get("_last_clash_won"):
+                extra_gain = add_keyword(attacker, "승기", 1, lines=lines)
                 wind = add_keyword(attacker, "질풍", 1, lines=lines)
-                lines.append(f"쌍 쐐기 창 [가속 랜스]: 합 승리 — 질풍 +{wind}")
+                lines.append(f"쌍 쐐기 창 [가속 랜스]: 합 승리 — 승기 +{extra_gain}, 질풍 +{wind}")
             battle = next((b for b in ACTIVE_BATTLES.values()
                            if any(CHARACTERS.get(x) is attacker for x in b.get("players", []) + b.get("enemies", []))), None)
             turn = int(battle.get("round", 1)) if battle else 1
@@ -7246,6 +7256,10 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
             if linked:
                 skill["name"], skill["coins"], skill["value"] = skill["name"] + "[연계]", 5, 8
                 special["linked_uid"], special["variant"], special["mental_gain"] = linked, "연계", 20
+    if name == "쐐기 대형 전개" and ch.get("armor") == "하얀 트리코튼":
+        skill["coins"] = int(skill.get("coins", 0)) + 3
+        skill["value"] = 5
+        special["tricotton_wedge_formation"] = True
     if name == "꿰뚫기":
         if ch.get("artifact") == "쐐기 창날" and weapon_effects_enabled(ch):
             field_reading = max(0, int(ch.setdefault("statuses", {}).get("전장 파악", 0)))
@@ -7373,6 +7387,9 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier += 1
     if ch.get("artifact") == "쐐기 창날" and weapon_effects_enabled(ch) and is_wedge_spear_skill(skill):
         modifier += max(0, int(statuses.get("전장 파악", 0))) // 7
+    if (ch.get("weapon") == "쌍 쐐기 창" and weapon_effects_enabled(ch)
+            and "베기" in skill.get("props", []) and int(statuses.get("신속", 0)) > 0):
+        modifier += 1
     if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
         modifier += 1
         if skill.get("base_name", skill.get("name")) in ("공간참-잔", "극공간참-절연"):
@@ -8213,6 +8230,15 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             if x not in (uid, target_uid) and not is_dead(CHARACTERS[x])
         ]
         extra_target_uids = random.sample(extra_target_candidates, min(weight, len(extra_target_candidates)))
+    if (ch.get("artifact") == "쐐기 창날" and weapon_effects_enabled(ch)
+            and found.get("base_name", found.get("name", "")) in ("꿰뚫기", "꿰뚫기[연계]")):
+        wedge_weight = max(0, int(found.get("weight", 0)))
+        actual_target_count = (1 if target_uid and target_ch is not None else 0) + len(extra_target_uids)
+        excess_weight = max(0, wedge_weight - actual_target_count)
+        if excess_weight:
+            bonus_percent = excess_weight * 33
+            found["damage_bonus_percent"] = int(found.get("damage_bonus_percent", 0)) + bonus_percent
+            lines.append(f"바람 휘감기: 공격 대상 부족 — 초과 가중치 {excess_weight}, 피해량 +{bonus_percent}%")
     if special.get("je_dok_extreme_weight", 0) > 0 and ch.get("weapon") == "제독살검(提督殺劍)":
         unused_weight = max(0, weight - len(extra_target_uids))
         if unused_weight:
@@ -8370,6 +8396,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         and not special.get("oracle_evaded")
         and not actor_staggered
     )
+    if (skill_activates and special.get("base_name") == "격돌"
+            and int(ch.setdefault("statuses", {}).get("원호방어", 0)) > 0):
+        ch.setdefault("turn_defenses", []).append({
+            "kind": "incoming_damage_reduction", "amount": 3, "turns": 1
+        })
+        lines.append("격돌: 원호방어 보유 — 이번 턴 자신이 받는 피해 -3")
     if (skill_activates and target_ch is not None and ch.get("artifact") == "쐐기 창날"
             and weapon_effects_enabled(ch) and is_wedge_spear_skill(found)):
         add_vibration(target_ch, 2)
@@ -9104,6 +9136,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         mark = random.choice(("금색 표식", "은색 표식"))
                         gained_mark = add_keyword(target_ch, mark, 1, lines=lines)
                         lines.append(f"쐐기 표식: {target_ch['name']}에게 {mark} {gained_mark} 부여")
+                    if found.get("base_name", found.get("name", "")) == "쐐기 찌르기[파멜라]":
+                        gained_mark = add_keyword(target_ch, "은색 표식", 1, lines=lines)
+                        lines.append(f"쐐기 찌르기[파멜라]: 은색 표식 +{gained_mark}")
+                    elif found.get("base_name", found.get("name", "")) == "쐐기 찌르기[파멜리]":
+                        gained_mark = add_keyword(target_ch, "금색 표식", 1, lines=lines)
+                        lines.append(f"쐐기 찌르기[파멜리]: 금색 표식 +{gained_mark}")
                 if not is_dead(target_ch):
                     counter_damage = sum(int(e.get("amount", 0)) for e in target_ch.setdefault("turn_defenses", [])
                                           if e.get("kind") == "counter_damage")
@@ -9966,6 +10004,19 @@ async def progress_turn(interaction: discord.Interaction):
                 participant["ego_corrosion_pending"] = False
                 ego_corrosion_turn_uids.add(participant_uid)
                 forced_corrosion.append(participant["name"])
+    # 쐐기 창날의 창의 격돌: 원호방어 보유자는 격돌을 자동 예약합니다.
+    for participant_uid in players + enemies:
+        participant = CHARACTERS.get(participant_uid)
+        if not participant:
+            continue
+        queue = queues.setdefault(participant_uid, [])
+        if (participant.get("artifact") == "쐐기 창날"
+                and weapon_effects_enabled(participant)
+                and int(participant.setdefault("statuses", {}).get("원호방어", 0)) > 0
+                and not any(action.get("forced_ego_corrosion") for action in queue)):
+            if not any(action.get("skill") == "격돌" for action in queue):
+                queue.insert(0, {"skill": "격돌", "target_uid": None, "wedge_auto_clash": True})
+        queue.sort(key=lambda action: 0 if action.get("skill") == "격돌" else 1)
     if not any(queues.values()):
         await reply_error(interaction, "예약된 스킬이 없습니다. `/스킬사용`으로 먼저 예약하세요.")
         return
@@ -10008,13 +10059,18 @@ async def progress_turn(interaction: discord.Interaction):
             # 적 캐릭터를 지정했다면 다른 적의 행동 큐를 절대 가져오지 않습니다.
             enemy_queue = queues.get(requested_enemy_uid, [])
             match_index = next(
-                (
-                    i for i, queued in enumerate(enemy_queue)
-                    if queued.get("skill")
-                    and (not requested_skill or queued.get("skill") == requested_skill)
-                ),
+                (i for i, queued in enumerate(enemy_queue) if queued.get("skill") == "격돌"),
                 None,
             )
+            if match_index is None:
+                match_index = next(
+                    (
+                        i for i, queued in enumerate(enemy_queue)
+                        if queued.get("skill")
+                        and (not requested_skill or queued.get("skill") == requested_skill)
+                    ),
+                    None,
+                )
             if match_index is not None:
                 e_uid = requested_enemy_uid
                 e_action = enemy_queue.pop(match_index)
@@ -10351,8 +10407,20 @@ async def progress_turn(interaction: discord.Interaction):
                             if candidates:
                                 p_rolls[random.choice(candidates)] = 0
                                 removed_p = 1
-                        p_total = 0 if p_force_zero else sum(p_rolls) + p_mod
-                        e_total = 0 if e_force_zero else sum(e_rolls) + e_mod
+                        p_impact_bonus = (
+                            sum(1 for value in p_rolls if p_coin_value > 0 and value == p_coin_value)
+                            if p_found.get("base_name") == "격돌" else 0
+                        )
+                        e_impact_bonus = (
+                            sum(1 for value in e_rolls if e_coin_value > 0 and value == e_coin_value)
+                            if e_found.get("base_name") == "격돌" else 0
+                        )
+                        p_total = 0 if p_force_zero else sum(p_rolls) + p_mod + p_impact_bonus
+                        e_total = 0 if e_force_zero else sum(e_rolls) + e_mod + e_impact_bonus
+                        if p_impact_bonus:
+                            progress_lines.append(f"격돌: 최댓값 코인 {p_impact_bonus}개 — 합 위력 +{p_impact_bonus}")
+                        if e_impact_bonus:
+                            progress_lines.append(f"격돌: 최댓값 코인 {e_impact_bonus}개 — 합 위력 +{e_impact_bonus}")
                         round_data = {
                             "attack": p_rolls, "defend": e_rolls,
                             "attack_rate": p_rate, "defend_rate": e_rate,
@@ -10396,7 +10464,7 @@ async def progress_turn(interaction: discord.Interaction):
                     loser_char = e_char if p_won else p_char
                     loser_skill = e_found if p_won else p_found
                     if loser_char.get("artifact") == "쐐기 창날" and weapon_effects_enabled(loser_char):
-                        gained = add_keyword(loser_char, "전장 파악", 3, lines=progress_lines)
+                        gained = add_keyword(loser_char, "전장 파악", 1, lines=progress_lines)
                         progress_lines.append(f"도시의 사냥꾼: 합 패배 — {loser_char['name']} 전장 파악 +{gained}")
                     winner_uid = p_uid if p_won else e_uid
                     resolve_naksang_clash(CHARACTERS[winner_uid], CHARACTERS[e_uid if p_won else p_uid], progress_lines)
