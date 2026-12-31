@@ -6125,10 +6125,6 @@ def equipped_armor_entry(ch: dict) -> dict:
     return next((e for e in load_equipment().get("armors", []) if e.get("name") == ch.get("armor")), {})
 
 
-def equipped_artifact_entry(ch: dict) -> dict:
-    return next((e for e in load_equipment().get("artifacts", []) if e.get("name") == ch.get("artifact")), {})
-
-
 def add_temporary_skill(ch: dict, name: str, battle: Optional[dict] = None) -> bool:
     temporary = ch.setdefault("temporary_skills", [])
     if name not in load_skills():
@@ -6774,11 +6770,6 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
         lines.append("제발 한 번만 발동: 위력 +3")
     if weapon == "코프레 드 샹드르":
         bonus += 2 * int(skill.get("coins", 0))
-    if ch.get("artifact") == "쐐기 창날":
-        artifact_bonus = weapon_property_power_bonus(equipped_artifact_entry(ch), props)
-        if artifact_bonus:
-            bonus += artifact_bonus
-            lines.append(f"쐐기 창날: 아티팩트 위력 +{artifact_bonus}")
     if weapon == "천퇴성도":
         uses = int(ch.setdefault("weapon_state", {}).get("천퇴성도_uses", 0))
         if uses < 4:
@@ -7258,10 +7249,10 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     if name == "꿰뚫기":
         if ch.get("artifact") == "쐐기 창날" and weapon_effects_enabled(ch):
             field_reading = max(0, int(ch.setdefault("statuses", {}).get("전장 파악", 0)))
-            if field_reading >= 7:
-                skill["weight"] = max(int(skill.get("weight", 0)), 2)
             if field_reading >= 14:
-                skill["weight"] = max(int(skill.get("weight", 0)), 3)
+                skill["weight"] = 3
+            elif field_reading >= 7:
+                skill["weight"] = 2
         linked = find_ally_with_gear(own_team, uid, "라미에르[여명]", "라미에르[황혼]", "여명", "황혼")
         if linked:
             skill["name"], skill["coins"], skill["value"] = "꿰뚫기[연계]", 4, 3
@@ -9092,27 +9083,27 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     lines.append("변덕스러운자비: 공격을 받아 효과 제거")
                 apply_fate_sword_target_effects(ch, target_ch, found, lines, "공격")
                 apply_wax_skill_hit_effects(ch, target_ch, found, int(found.get("coins", 1)), lines, "공격")
-                if (skill_activates and not evaded and ch.get("artifact") == "쐐기 창날"
-                        and weapon_effects_enabled(ch) and is_wedge_spear_skill(found)):
-                    add_vibration(target_ch, 2)
-                    gained_breath = add_keyword(ch, "호흡", 1, lines=lines)
-                    lines.append(f"울리는 쐐기: 적중 — {target_ch['name']}에게 진동 2 부여, 호흡 +{gained_breath}")
+                if skill_activates and not evaded and is_wedge_spear_skill(found):
+                    if ch.get("artifact") == "쐐기 창날" and weapon_effects_enabled(ch):
+                        add_vibration(target_ch, 2)
+                        gained_breath = add_keyword(ch, "호흡", 1, lines=lines)
+                        lines.append(f"울리는 쐐기: 적중 — {target_ch['name']}에게 진동 2 부여, 호흡 +{gained_breath}")
+                        if found.get("base_name", found.get("name", "")) in ("꿰뚫기", "꿰뚫기[연계]"):
+                            exploded, pull, staggered = explode_vibration(target_ch)
+                            if exploded:
+                                lines.append(f"바람 휘감기: 진동 {exploded} 폭발, 흐트선 {pull}% 당김" + (" — 흐트러짐" if staggered else ""))
+                            remaining_vibration = max(0, int(target_ch.setdefault("statuses", {}).pop("진동", 0)))
+                            if remaining_vibration:
+                                add_keyword(target_ch, "진동-붕괴", remaining_vibration, lines=lines)
+                                lines.append(f"바람 휘감기: 남은 진동 {remaining_vibration}을 진동-붕괴로 변환")
+                            collapse = max(0, int(target_ch.setdefault("statuses", {}).get("진동-붕괴", 0)))
+                            if exploded and collapse:
+                                extra_damage = apply_damage(target_ch, collapse // 2)
+                                lines.append(f"쐐기 박기: 진동 폭발 — 진동-붕괴 {collapse} ÷ 2, 추가 피해 {extra_damage}")
                     if ch.get("armor") == "하얀 트리코튼":
                         mark = random.choice(("금색 표식", "은색 표식"))
                         gained_mark = add_keyword(target_ch, mark, 1, lines=lines)
                         lines.append(f"쐐기 표식: {target_ch['name']}에게 {mark} {gained_mark} 부여")
-                    if found.get("base_name", found.get("name", "")) in ("꿰뚫기", "꿰뚫기[연계]"):
-                        exploded, pull, staggered = explode_vibration(target_ch)
-                        if exploded:
-                            lines.append(f"바람 휘감기: 진동 {exploded} 폭발, 흐트선 {pull}% 당김" + (" — 흐트러짐" if staggered else ""))
-                        remaining_vibration = max(0, int(target_ch.setdefault("statuses", {}).pop("진동", 0)))
-                        if remaining_vibration:
-                            add_keyword(target_ch, "진동-붕괴", remaining_vibration, lines=lines)
-                            lines.append(f"바람 휘감기: 남은 진동 {remaining_vibration}을 진동-붕괴로 변환")
-                        collapse = max(0, int(target_ch.setdefault("statuses", {}).get("진동-붕괴", 0)))
-                        if collapse:
-                            extra_damage = apply_damage(target_ch, collapse // 2)
-                            lines.append(f"쐐기 박기: 진동-붕괴 {collapse} ÷ 2 — 추가 피해 {extra_damage}")
                 if not is_dead(target_ch):
                     counter_damage = sum(int(e.get("amount", 0)) for e in target_ch.setdefault("turn_defenses", [])
                                           if e.get("kind") == "counter_damage")
@@ -10283,10 +10274,10 @@ async def progress_turn(interaction: discord.Interaction):
                         progress_lines.append(f"개와 늑대의 시간 [개]: 늑대와 합 시작 — 정신력 -{mental_loss}")
                     p_wolf_bonus = 1 if int(p_status.get("늑대", 0)) > 0 and int(e_status.get("개", 0)) > 0 else 0
                     e_wolf_bonus = 1 if int(e_status.get("늑대", 0)) > 0 and int(p_status.get("개", 0)) > 0 else 0
-                    if p_char.get("artifact") == "쐐기 창날" and weapon_effects_enabled(p_char) and is_wedge_spear_skill(p_found):
+                    if p_char.get("artifact") == "쐐기 창날" and weapon_effects_enabled(p_char):
                         gained = add_keyword(p_char, "전장 파악", 1, lines=progress_lines)
                         progress_lines.append(f"도시의 사냥꾼: 합 시작 — {p_char['name']} 전장 파악 +{gained}")
-                    if e_char.get("artifact") == "쐐기 창날" and weapon_effects_enabled(e_char) and is_wedge_spear_skill(e_found):
+                    if e_char.get("artifact") == "쐐기 창날" and weapon_effects_enabled(e_char):
                         gained = add_keyword(e_char, "전장 파악", 1, lines=progress_lines)
                         progress_lines.append(f"도시의 사냥꾼: 합 시작 — {e_char['name']} 전장 파악 +{gained}")
                     p_mod = (clash_modifier(p_char, True, p_found)
@@ -10404,7 +10395,7 @@ async def progress_turn(interaction: discord.Interaction):
                     p_won = p_total > e_total
                     loser_char = e_char if p_won else p_char
                     loser_skill = e_found if p_won else p_found
-                    if loser_char.get("artifact") == "쐐기 창날" and weapon_effects_enabled(loser_char) and is_wedge_spear_skill(loser_skill):
+                    if loser_char.get("artifact") == "쐐기 창날" and weapon_effects_enabled(loser_char):
                         gained = add_keyword(loser_char, "전장 파악", 3, lines=progress_lines)
                         progress_lines.append(f"도시의 사냥꾼: 합 패배 — {loser_char['name']} 전장 파악 +{gained}")
                     winner_uid = p_uid if p_won else e_uid
