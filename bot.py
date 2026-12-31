@@ -6840,6 +6840,8 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
             if chance_hit(50):
                 extra_skill = load_skills().get(extra_name)
                 if extra_skill and not is_dead(defender):
+                    lines.append("파멜리: 아이... 씨.. 야! 너 안돕고 뭐해!")
+                    lines.append("파멜라: 돕고 있잖아. 눈은 장식이야? 너나 좀 도와.")
                     state["쌍쐐기창_추가효과처리중"] = True
                     try:
                         extra_skill = copy.deepcopy(extra_skill)
