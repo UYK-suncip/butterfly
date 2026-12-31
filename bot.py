@@ -8489,11 +8489,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             consumed = max(0, int(ch.setdefault("statuses", {}).pop("오감", 0)))
             lines.append(f"모조된 날개: 합 패배 — 피해량 -80%, 오감 {consumed} 소모, 침잠 비례 추가 피해 ×2")
         if actual_clash and not clash_won and bird_name == "경고 울음" and target_ch is not None:
-            for enemy_uid in other_team:
-                enemy = CHARACTERS.get(enemy_uid)
-                if enemy is not None and not is_dead(enemy):
-                    add_keyword(enemy, "침잠", 10)
-            lines.append("경고 울음: 합 패배 — 모든 적에게 침잠 10")
+            for affected_uid in (player_team | enemy_team):
+                affected = CHARACTERS.get(affected_uid)
+                if affected is not None and not is_dead(affected):
+                    add_keyword(affected, "침잠", 10)
+            lines.append("경고 울음: 합 패배 — 모든 전투원에게 침잠 10")
     if ch.get("enemy_preset") == "응룡":
         actual_clash = clash_context is not None and clash_context.get("kind") == "clash" and not no_clash_action
         if special["base_name"] == "낙침" and actual_clash:
