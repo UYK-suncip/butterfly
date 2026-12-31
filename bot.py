@@ -1771,6 +1771,14 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         final_power = max(0, int(final_power) - 3 * fruit)
         if fruit:
             lines.append(f"먹어보고 싶지 않나?: 첫 죄의 과실 {fruit} — 최종 위력 -{3 * fruit}")
+    bird_skill = str(skill.get("base_name", skill.get("name", "")))
+    if (attacker.get("enemy_preset") == "벽새" and bird_skill == "새의 발버둥"
+            and skill.get("_wallbird_bonus_allowed", True)):
+        sinking = max(0, int(defender.setdefault("statuses", {}).get("침잠", 0)))
+        power_bonus = min(5, sinking // 2)
+        final_power += power_bonus
+        if power_bonus:
+            lines.append(f"새의 발버둥: 침잠 {sinking} — 최종 위력 +{power_bonus}")
     damage = calculate_damage(final_power, attacker, defender, skill)
     if attacker.get("enemy_preset") == "그리운 얼굴의 죽음" and skill.get("base_name", skill.get("name", "")).endswith("회고") and int(defender.setdefault("statuses", {}).get("그리움", 0)) > 0:
         before_reminiscence = damage
@@ -1785,15 +1793,7 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
     bird_skill = str(skill.get("base_name", skill.get("name", "")))
     if attacker.get("enemy_preset") == "벽새" and bird_skill in ("새의 발버둥", "모조된 날개") and skill.get("_wallbird_bonus_allowed", True):
         sinking = max(0, int(defender.setdefault("statuses", {}).get("침잠", 0)))
-        if bird_skill == "새의 발버둥":
-            power_bonus = min(5, sinking // 2)
-            final_power += power_bonus
-            bonus = int(sinking * 1.5)
-            if power_bonus:
-                lines.append(f"새의 발버둥: 침잠 {sinking} — 최종 위력 +{power_bonus}")
-        else:
-            bonus = int(sinking * (2 if skill.get("_wallbird_loss_extra_damage") else 5))
-        damage = calculate_damage(final_power, attacker, defender, skill)
+        bonus = int(sinking * (1.5 if bird_skill == "새의 발버둥" else (2 if skill.get("_wallbird_loss_extra_damage") else 5)))
         if bonus:
             if skill.get("_wallbird_loss_extra_damage"):
                 skill["_wallbird_extra_after_percent"] = bonus
