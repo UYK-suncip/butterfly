@@ -8156,7 +8156,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if ch.get("enemy_preset") == "그리운 얼굴의 죽음" and special["base_name"] == "한 그리움이 다른 그리움에게":
             area_candidates = [x for x in area_candidates if int(CHARACTERS[x].setdefault("statuses", {}).get("그리움", 0)) >= 4]
         if area_candidates:
-            target_count = random.randint(1, min(area_attack_weight, len(area_candidates)))
+            rolled_weight = random.randint(1, area_attack_weight)
+            target_count = min(rolled_weight, len(area_candidates))
             area_attack_target_uids = random.sample(area_candidates, target_count)
             target_uid = area_attack_target_uids[0]
     if ch.get("enemy_preset") == "붉은 두건의 용병" and special["base_name"] == "광분":
