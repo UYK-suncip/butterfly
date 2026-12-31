@@ -187,6 +187,34 @@ def load_characters() -> dict:
 CHARACTERS: dict = load_characters()
 
 
+def item_max_hp_bonus(ch: dict) -> int:
+    """보유 아이템의 passive.max_hp 합계를 계산한다."""
+    catalog = {str(entry.get("name")): entry for entry in load_items()}
+    total = 0
+    for name, amount in ch.get("items", {}).items():
+        passive = catalog.get(str(name), {}).get("passive", {})
+        if isinstance(passive, dict):
+            total += int(passive.get("max_hp", 0)) * max(0, int(amount))
+    return total
+
+
+def sync_item_max_hp(ch: dict) -> int:
+    """아이템 최대 체력 보너스의 획득·제거 차이를 캐릭터 능력치에 반영한다."""
+    current_bonus = item_max_hp_bonus(ch)
+    if "_item_max_hp_applied" not in ch:
+        ch["_item_max_hp_applied"] = current_bonus
+        return 0
+    previous_bonus = int(ch.get("_item_max_hp_applied", 0))
+    delta = current_bonus - previous_bonus
+    if delta > 0:
+        increase_max_hp(ch, delta)
+    elif delta < 0:
+        ch["max_hp"] = max(1, int(ch.get("max_hp", 100)) + delta)
+        ch["hp"] = min(max(0, int(ch.get("hp", 0))), ch["max_hp"])
+    ch["_item_max_hp_applied"] = current_bonus
+    return delta
+
+
 def increase_max_hp(ch: dict, amount: int) -> int:
     """최대 체력 증가와 동일한 양의 현재 체력 회복을 함께 적용한다."""
     amount = max(0, int(amount))
@@ -197,8 +225,13 @@ def increase_max_hp(ch: dict, amount: int) -> int:
     return amount
 
 
+# 기존 캐릭터는 현재 최대 체력 상태를 기준으로 삼고 이후 아이템 변동분만 반영합니다.
+# load_items 정의 이후 실행되도록 초기화는 아래 데이터 로더 구간에서 수행합니다.
+
+
 def save_characters() -> None:
     for character in CHARACTERS.values():
+        sync_item_max_hp(character)
         character["mentality"] = clamp_mentality(character.get("mentality", 0))
         character["max_hp"] = max(1, int(character.get("max_hp", 100)))
         character["hp"] = min(max(0, int(character.get("hp", 0))), character["max_hp"])
@@ -315,6 +348,10 @@ def load_catalog(path: Path, default: dict, key: str) -> list:
 
 def load_items() -> list:
     return load_catalog(ITEM_FILE, DEFAULT_ITEMS, "items")
+
+# 기존 캐릭터의 최대 체력 보너스 적용량을 초기 기준값으로 기록합니다.
+for _character in CHARACTERS.values():
+    _character["_item_max_hp_applied"] = item_max_hp_bonus(_character)
 
 
 def item_is_non_stackable(name: str) -> bool:
@@ -9999,7 +10036,6 @@ async def progress_turn(interaction: discord.Interaction):
                 gear_inventory["당신의 이름은?"] = int(gear_inventory.get("당신의 이름은?", 0)) + 1
                 item_inventory = winner.setdefault("items", {})
                 item_inventory["헌 종이"] = int(item_inventory.get("헌 종이", 0)) + 1
-                increase_max_hp(winner, 1)
                 touched.add(winner_uid)
             progress_lines.append("네임리스 격파 보상: 모든 승리자에게 **당신의 이름은? ×1**, **헌 종이 ×1** (최대 체력 +1)")
             save_characters()
@@ -10010,7 +10046,6 @@ async def progress_turn(interaction: discord.Interaction):
                     continue
                 inventory = winner.setdefault("items", {})
                 inventory["순수성"] = int(inventory.get("순수성", 0)) + 1
-                increase_max_hp(winner, 275)
                 currencies = winner.setdefault("currencies", {})
                 currencies["지혜 나무의 열매"] = int(currencies.get("지혜 나무의 열매", 0)) + 1
                 touched.add(winner_uid)
@@ -10033,7 +10068,6 @@ async def progress_turn(interaction: discord.Interaction):
                     continue
                 inventory = winner.setdefault("items", {})
                 inventory["용옥"] = int(inventory.get("용옥", 0)) + 1
-                increase_max_hp(winner, 260)
                 gear_inventory = winner.setdefault("equipment_inventory", {})
                 gear_inventory["매화첨"] = int(gear_inventory.get("매화첨", 0)) + 1
                 touched.add(winner_uid)
@@ -10048,7 +10082,6 @@ async def progress_turn(interaction: discord.Interaction):
                 inventory = winner.setdefault("items", {})
                 inventory["천살성-희"] = int(inventory.get("천살성-희", 0)) + 1
                 inventory["잔영실"] = int(inventory.get("잔영실", 0)) + 1
-                increase_max_hp(winner, 600)
                 touched.add(winner_uid)
             progress_lines.append("소지 아비 마리 격파 보상: 모든 승리자에게 비소모 아이템 **천살성-희 ×1**, **잔영실 ×1** (최대 체력 +250, +350)")
             save_characters()
@@ -10074,7 +10107,6 @@ async def progress_turn(interaction: discord.Interaction):
                 inventory = winner.setdefault("items", {})
                 if int(inventory.get("푸른 흉터", 0)) <= 0:
                     inventory["푸른 흉터"] = 1
-                    increase_max_hp(winner, 300)
                 if int(inventory.get("붉은 흉터", 0)) <= 0:
                     inventory["붉은 흉터"] = 1
                 touched.add(winner_uid)
@@ -10088,9 +10120,6 @@ async def progress_turn(interaction: discord.Interaction):
                 inventory = winner.setdefault("items", {})
                 inventory["그리움"] = int(inventory.get("그리움", 0)) + 1
                 inventory["과거의 손길"] = int(inventory.get("과거의 손길", 0)) + 1
-                increase_max_hp(winner, 444)
-                winner["max_hp"] = max(1, int(winner.get("max_hp", 100)) - 44)
-                winner["hp"] = min(int(winner.get("hp", 0)), winner["max_hp"])
                 touched.add(winner_uid)
             progress_lines.append("그리운 얼굴의 죽음 격파 보상: 비소모 아이템 **그리움 ×1** (합 위력 +5, 최대 체력 +444, 매 턴 정신력 -10 및 위력 +10), **과거의 손길 ×1** (최대 체력 -44, 적중 시 정신력 -4 및 정신력 0 미만 대상 회피 불가)")
             save_characters()
@@ -10710,7 +10739,7 @@ async def skill_target_autocomplete(interaction: discord.Interaction, current: s
                     value=str(target_uid)[:100],
                 ))
 
-            # 보스/환상체의 자동 패턴에서 이번 전투에 등장할 수 있는 스킬도 대상으로 지정할 수 있습니다.
+            # 보스/환상체의 자동 패턴 스킬은 적 이름과 별개로 검색할 수 있습니다.
             ai = battle.get("enemy_ai", {}).get(target_uid)
             if target_uid in battle["enemies"] and ai:
                 preset = load_enemy_presets().get(ai.get("preset"), {})
@@ -10725,7 +10754,6 @@ async def skill_target_autocomplete(interaction: discord.Interaction, current: s
                         for entry in target_ch.get("skills", [])
                         if isinstance(entry, dict) and entry.get("name")
                     ]
-                # 강제 행동은 실제 턴 예약 시점에 우선되지만, 지정 대상 목록에는 현재 확인 가능한 강제 행동도 반영합니다.
                 forced = target_ch.setdefault("weapon_state", {}).get("낙상_강제행동")
                 extra_forced = target_ch.setdefault("weapon_state", {}).get("낙상_추가행동")
                 if forced:
