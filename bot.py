@@ -2415,8 +2415,18 @@ def load_enemy_presets() -> dict:
     if not ENEMY_PRESET_FILE.exists():
         return {}
     try:
-        return json.loads(ENEMY_PRESET_FILE.read_text(encoding="utf-8")).get("enemies", {})
-    except (json.JSONDecodeError, OSError):
+        data = json.loads(ENEMY_PRESET_FILE.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("최상위 데이터가 객체가 아닙니다.")
+        enemies = data.get("enemies", {})
+        if not isinstance(enemies, dict):
+            raise ValueError("'enemies'가 객체가 아닙니다.")
+        # 잘못된 null/비객체 프리셋 하나가 전체 턴 진행을 중단시키지 않도록 제외
+        return {
+            name: preset for name, preset in enemies.items()
+            if isinstance(preset, dict)
+        }
+    except (json.JSONDecodeError, OSError, ValueError):
         print("enemy_presets.json 형식 오류 - 적 프리셋을 불러오지 못했습니다.")
         return {}
 
@@ -9120,12 +9130,21 @@ async def progress_turn(interaction: discord.Interaction):
     queues = battle["queues"]
     players, enemies = battle["players"], battle["enemies"]
     # 적 프리셋의 자동 행동을 플레이어 예약 행동과 함께 이번 턴 큐에 넣습니다.
-    for enemy_uid, ai in battle.get("enemy_ai", {}).items():
+    enemy_ai = battle.get("enemy_ai") or {}
+    if not isinstance(enemy_ai, dict):
+        enemy_ai = {}
+    enemy_presets = load_enemy_presets()
+    for enemy_uid, ai in enemy_ai.items():
         enemy = CHARACTERS.get(enemy_uid)
         if not enemy or is_dead(enemy) or queues.get(enemy_uid):
             continue
         opposing_team = enemies if enemy_uid in players else players
-        preset = load_enemy_presets().get(ai.get("preset"), {})
+        # 저장된 전투 데이터의 AI 항목이 null/비정상이어도 턴 진행은 계속한다.
+        if not isinstance(ai, dict):
+            ai = {}
+        preset = enemy_presets.get(ai.get("preset")) or {}
+        if not isinstance(preset, dict):
+            preset = {}
         skills = load_skills()
         pattern = preset.get("pattern", [])
         boss_lines = prepare_naksang_turn(enemy_uid, battle)
