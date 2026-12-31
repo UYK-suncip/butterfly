@@ -1490,6 +1490,11 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     armor_entry = equipped_armor_entry(defender)
     reduction += int(armor_entry.get("incoming_power_reduction", 0))
     reduction += int(armor_entry.get("incoming_damage_reduction", 0))
+    if "베기" in skill.get("props", []):
+        if armor_entry.get("name") == "판금 갑옷":
+            reduction += 5
+        elif armor_entry.get("name") == "사슬 갑옷" and chance_hit(50):
+            reduction += 2
     if defender.get("artifact") == "당신의 이름은?":
         reduction += 2
     if defender.get("artifact") == "시계태엽 오렌지":
@@ -2929,6 +2934,8 @@ def add_vibration(target: dict, amount: int = 1, explode_on_threshold: bool = Fa
     amount = max(0, int(amount))
     if amount <= 0:
         return 0, 0, False
+    if equipped_armor_entry(target).get("name") == "판금 갑옷":
+        amount += 2
     special = special_vibration_keywords(statuses)
     if special:
         keyword = special[0]
@@ -5835,6 +5842,9 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
     """상태 키워드를 부여합니다. 카토우의 그리스는 실제 패 획득량마다 별도로 판정합니다."""
     statuses = ch.setdefault("statuses", {})
     amount = max(0, int(amount))
+    armor_entry = equipped_armor_entry(ch)
+    if amount > 0 and (keyword == "진동" or str(keyword).startswith("진동-")) and armor_entry.get("name") == "판금 갑옷":
+        amount += 2
     if keyword == "죄" and amount > 0 and int(statuses.get("이기심", 0)) > 0:
         amount += int(statuses.get("이기심", 0))
     if (keyword == "호흡" and amount > 0
