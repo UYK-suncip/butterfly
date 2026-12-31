@@ -7322,6 +7322,9 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
             special["mind_sword"] = True
     if ch.get("artifact") == "제독검보(提督劒譜)":
         special["admiral_blade_skill"] = "베기" in skill.get("props", [])
+    if ch.get("weapon") == "쐐기 창날" and weapon_effects_enabled(ch) and is_wedge_spear_skill(skill):
+        field_reading = max(0, int(ch.setdefault("statuses", {}).get("전장 파악", 0)))
+        skill["value"] = int(skill.get("value", 0)) + field_reading // 4
     return skill, special
 
 
@@ -8270,11 +8273,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             lines.append(f"악독: 합 중 코인 {removed_total}개 제거로 피해 {actual}")
     # 합 판정은 턴 진행 단계에서만 생성합니다. 여기서는 두 번째 합을 굴리지 않습니다.
     if (clash_context is not None and not no_clash_action and not found.get("no_clash", False)
-            and ch.get("weapon") == "쐐기 창날" and weapon_effects_enabled(ch)
-            and is_wedge_spear_skill(found)):
-        gained = add_keyword(ch, "전장 파악", 1, lines=lines)
-        lines.append(f"도시의 사냥꾼: 합 시작 — 전장 파악 +{gained}")
-    if (clash_context is not None and not no_clash_action and not found.get("no_clash", False)
             and ch.get("weapon") == "원죄" and weapon_effects_enabled(ch)):
         gained_sin = add_keyword(ch, "죄", 1)
         lines.append(f"원죄 [내 탓이오]: 합 시작 — 죄 +{gained_sin}")
@@ -8346,6 +8344,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         add_vibration(target_ch, 2)
         gained_breath = add_keyword(ch, "호흡", 1, lines=lines)
         lines.append(f"울리는 쐐기: 스킬 사용 — {target_ch['name']}에게 진동 2 부여, 호흡 +{gained_breath}")
+    if (clash_won and target_ch is not None and ch.get("weapon") == "쐐기 창날"
+            and weapon_effects_enabled(ch) and is_wedge_spear_skill(found)):
+        add_vibration(target_ch, 2)
+        gained_breath = add_keyword(ch, "호흡", 1, lines=lines)
+        lines.append(f"울리는 쐐기: 합 승리 — {target_ch['name']}에게 진동 2 부여, 호흡 +{gained_breath}")
     if (ch.get("enemy_preset") == "노동과 헌신"
             and special["base_name"] == "사직서 던지기"
             and clash_context.get("kind") == "clash" and not actual_clash_won):
@@ -10240,6 +10243,12 @@ async def progress_turn(interaction: discord.Interaction):
                         progress_lines.append(f"개와 늑대의 시간 [개]: 늑대와 합 시작 — 정신력 -{mental_loss}")
                     p_wolf_bonus = 1 if int(p_status.get("늑대", 0)) > 0 and int(e_status.get("개", 0)) > 0 else 0
                     e_wolf_bonus = 1 if int(e_status.get("늑대", 0)) > 0 and int(p_status.get("개", 0)) > 0 else 0
+                    if p_char.get("weapon") == "쐐기 창날" and weapon_effects_enabled(p_char) and is_wedge_spear_skill(p_found):
+                        gained = add_keyword(p_char, "전장 파악", 1, lines=progress_lines)
+                        progress_lines.append(f"도시의 사냥꾼: 합 시작 — {p_char['name']} 전장 파악 +{gained}")
+                    if e_char.get("weapon") == "쐐기 창날" and weapon_effects_enabled(e_char) and is_wedge_spear_skill(e_found):
+                        gained = add_keyword(e_char, "전장 파악", 1, lines=progress_lines)
+                        progress_lines.append(f"도시의 사냥꾼: 합 시작 — {e_char['name']} 전장 파악 +{gained}")
                     p_mod = (clash_modifier(p_char, True, p_found)
                              + int(p_char.get("clash_settings", {}).get("power_bonus", 0)) + p_wolf_bonus
                              - 2 * int(e_status.get("신체관극", 0) > 0))
@@ -10353,6 +10362,11 @@ async def progress_turn(interaction: discord.Interaction):
                         await update_progress()
 
                     p_won = p_total > e_total
+                    loser_char = e_char if p_won else p_char
+                    loser_skill = e_found if p_won else p_found
+                    if loser_char.get("weapon") == "쐐기 창날" and weapon_effects_enabled(loser_char) and is_wedge_spear_skill(loser_skill):
+                        gained = add_keyword(loser_char, "전장 파악", 3, lines=progress_lines)
+                        progress_lines.append(f"도시의 사냥꾼: 합 패배 — {loser_char['name']} 전장 파악 +{gained}")
                     winner_uid = p_uid if p_won else e_uid
                     resolve_naksang_clash(CHARACTERS[winner_uid], CHARACTERS[e_uid if p_won else p_uid], progress_lines)
                     winner = CHARACTERS[winner_uid]
