@@ -2147,6 +2147,44 @@
           "description": "50% 확률로 베기로 받는 피해 -2."
         }
       ]
+    },
+    {
+      "name": "하얀 트리코튼",
+      "tier": "1급",
+      "slot": "armor",
+      "incoming_damage_reduction": 3,
+      "materials": [
+        {
+          "name": "가죽",
+          "amount": 19
+        },
+        {
+          "name": "수정",
+          "amount": 10
+        },
+        {
+          "name": "백옥",
+          "amount": 3
+        },
+        {
+          "name": "청춘석",
+          "amount": 1
+        }
+      ],
+      "passives": [
+        {
+          "name": "불굴",
+          "description": "전투중 처음으로 체력이 0이되는 피해를 받으면 피해를 1회 무시하고 최대체력의 50% 회복."
+        },
+        {
+          "name": "쐐기 원호",
+          "description": "턴 시작시 흐트러진 아군이 있으면 원호 방어를 2 얻음."
+        },
+        {
+          "name": "쐐기 표식",
+          "description": "쐐기 창술 스킬 적중시 금색 표식 혹은 은색 표식을 1 부여함."
+        }
+      ]
     }
   ],
   "artifacts": [
