@@ -2021,13 +2021,15 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
         if int(ch.get("hp", 0)) <= int(ch.get("max_hp", 100)) * 0.40:
             actual = apply_damage(ch, 2)
             lines.append(f"갈망: 체력 40% 이하, 턴 종료 체력 -{actual}")
-    if int(statuses.get("천살성도", 0)) >= 50:
+    if (ch.get("weapon") == "천살성도-아라야시키"
+            and weapon_effects_enabled(ch)
+            and int(statuses.get("천살성도", 0)) >= 50):
         statuses["천살성도"] = int(statuses.get("천살성도", 0)) - 50
         if statuses["천살성도"] <= 0:
             statuses.pop("천살성도", None)
         add_keyword(ch, "잔", 1)
         _, uid, _, opposing = fate_team(ch)
-        targets = [x for x in opposing if not is_dead(CHARACTERS[x])]
+        targets = [x for x in opposing if x in CHARACTERS and not is_dead(CHARACTERS[x])]
         skill = load_skills().get("공간참-연")
         if uid and targets and skill:
             target_uid = random.choice(targets)
@@ -7938,7 +7940,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if ch.get("enemy_preset") == "응룡":
         actual_clash = clash_context is not None and clash_context.get("kind") == "clash" and not no_clash_action
         if special["base_name"] == "낙침" and actual_clash:
-            if clash_won:
+            # 실제 합 판정 결과를 사용한다. 스킬 효과 처리 중 변경될 수 있는
+            # clash_won 대신 합 판정 직후 고정한 actual_clash_won을 기준으로 한다.
+            if actual_clash_won:
                 gained = add_keyword(ch, "매화침", 1, cap=10)
                 minion_uid = f"enemy:{battle.get('thread_id', 'battle')}:maehwa:{time.time_ns()}"
                 minion = new_character("매화침")
