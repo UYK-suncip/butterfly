@@ -6107,6 +6107,11 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
     if fate_mark_bonus:
         power += fate_mark_bonus
         lines.append(f"천살성도-아라야시키 [삼생연분]: 상대 검흔 {fate_mark_stacks} — 위력 +{fate_mark_bonus}")
+    if str(skill.get("base_name", skill.get("name", ""))).startswith("쐐기 찌르기"):
+        statuses = attacker.setdefault("statuses", {})
+        if int(statuses.get("질풍", 0)) > 0 or int(statuses.get("신속", 0)) > 0:
+            power += 1
+            lines.append(f"{label}: 질풍/신속 보유 — 피해량 +1")
     damage = calculate_attack_damage(power, attacker, defender, skill, lines, label, unopposed=True)
     hp_before = int(defender.get("hp", 0))
     attacker_uid = next((uid for uid, candidate in CHARACTERS.items() if candidate is attacker), None)
@@ -6184,11 +6189,12 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
         chance = float(effect.get("chance", 100))
         keyword = str(effect.get("keyword", "")).strip()
         if keyword and chance_hit(chance):
+            amount = max(1, int(effect.get("amount", 1)))
             if keyword == "화상":
-                grant_burn(attacker, defender, 1, lines, label)
+                grant_burn(attacker, defender, amount, lines, label)
             else:
-                add_keyword(defender, keyword, lines=lines)
-            lines.append(f"{label}: {keyword} 부여 ({chance:g}%)")
+                add_keyword(defender, keyword, amount, lines=lines)
+            lines.append(f"{label}: {keyword} {amount} 부여 ({chance:g}%)")
     wax = int(attacker.setdefault("statuses", {}).get("밀랍 날개", 0))
     if wax:
         grant_burn(attacker, defender, wax * 2, lines, "밀랍 날개")
@@ -6671,6 +6677,44 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         if stage == 3:
             self_burn = grant_burn(attacker, attacker, 1, lines, "레바테인 해방")
             lines.append(f"레바테인 해방: 자신에게 화상 {self_burn} 부여")
+    if weapon == "쌍 쐐기 창":
+        state = attacker.setdefault("weapon_state", {})
+        if not state.get("쌍쐐기창_추가효과처리중"):
+            if random.choice((True, False)):
+                gained = add_keyword(attacker, "호흡", 1, lines=lines)
+                lines.append(f"쌍 쐐기 창 [꽤뚫기]: 자신에게 호흡 {gained} 획득")
+            else:
+                applied = add_keyword(defender, "진동", 1, lines=lines)
+                lines.append(f"쌍 쐐기 창 [꽤뚫어 흔들기]: 대상에게 진동 {applied} 부여")
+            gained = add_keyword(attacker, "승기", 1, lines=lines)
+            state.setdefault("next_turn_statuses", []).append({"name": "승기", "amount": 1})
+            lines.append(f"쌍 쐐기 창 [가속 랜스]: 이번 턴 승기 +{gained}, 다음 턴 승기 +1 예약")
+            if skill.get("_last_clash_won"):
+                wind = add_keyword(attacker, "질풍", 1, lines=lines)
+                lines.append(f"쌍 쐐기 창 [가속 랜스]: 합 승리 — 질풍 +{wind}")
+            battle = next((b for b in ACTIVE_BATTLES.values()
+                           if any(CHARACTERS.get(x) is attacker for x in b.get("players", []) + b.get("enemies", []))), None)
+            turn = int(battle.get("round", 1)) if battle else 1
+            extra_name = "쐐기 찌르기[파멜라]" if turn % 2 else "쐐기 찌르기[파멜리]"
+            if chance_hit(50):
+                extra_skill = load_skills().get(extra_name)
+                if extra_skill and not is_dead(defender):
+                    state["쌍쐐기창_추가효과처리중"] = True
+                    try:
+                        extra_skill = copy.deepcopy(extra_skill)
+                        extra_rolls, _, omitted = roll_skill(
+                            extra_skill, attacker.get("mentality", 0),
+                            attacker.setdefault("statuses", {}), artifact=attacker.get("artifact")
+                        )
+                        extra_power = sum(extra_rolls) + weapon_attack_bonus(attacker, extra_skill, lines)
+                        if omitted:
+                            lines.append(f"{extra_name}: 누락 코인 {omitted}")
+                        lines.append(f"쌍 쐐기 창: {extra_name} 발동 (50%) — 위력 {' + '.join(map(str, extra_rolls))} = {extra_power}")
+                        apply_unopposed_hit(attacker, defender, extra_skill, extra_power, lines, extra_name)
+                    finally:
+                        state.pop("쌍쐐기창_추가효과처리중", None)
+            else:
+                lines.append(f"쌍 쐐기 창: {extra_name} 발동 실패 (50%)")
     if weapon == "창포검":
         gained = add_keyword(attacker, "호흡", 1)
         lines.append(f"창포검: 적중, 호흡 +{gained}")
@@ -8673,6 +8717,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     final_total, ch, target_ch, found, lines, "공격",
                     unopposed=(no_clash_action or bool(found.get("no_clash", False))),
                 )
+                if (ch.get("enemy_preset") == "지난 날의 침낭"
+                        and special["base_name"] == "고통 함께하기"
+                        and clash_context.get("kind") == "clash" and not clash_won):
+                    before_shared_pain = damage
+                    damage = int(damage * 0.25)
+                    lines.append(f"고통 함께하기: 합 패배 — 피해량 75% 감소 ({before_shared_pain} → {damage})")
                 if (clash_context is not None
                         and clash_context.get("opponent_skill_name") == "이대도강(李代桃僵)"
                         and not no_clash_action):
@@ -8867,6 +8917,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         add_keyword(target_ch, "출혈", 2)
                         add_keyword(ch, "호흡", 3)
                         lines.append("삼생연분: 합 위력 +1, 대상 화상 2·출혈 2, 자신 호흡 3")
+                    found["_last_clash_won"] = bool(clash_context is not None and clash_context.get("kind") == "clash" and clash_won)
                     apply_weapon_hit_passives(ch, target_ch, found, found["coins"], lines)
                     apply_blood_calamity(ch, target_ch, lines, "공격")
                     if special["base_name"] == "연계:타겟 지정" and ch.get("weapon") == "로직 아틀리에제 소총" and not is_dead(target_ch):
