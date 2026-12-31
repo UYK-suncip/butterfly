@@ -7809,7 +7809,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     base = load_skills().get(action["skill"])
     if base is None and ch.get("enemy_preset") == "현상소":
         copied = ch.setdefault("weapon_state", {}).get("현상소_촬영스킬")
-        if copied and copied.get("name") == action.get("skill"):
+        if copied and ch.setdefault("weapon_state", {}).get("현상소_촬영스킬명") == action.get("skill"):
             base = copy.deepcopy(copied)
     if base is None:
         raise KeyError(f"스킬 데이터를 찾을 수 없습니다: {action.get('skill')}")
@@ -9655,13 +9655,12 @@ async def progress_turn(interaction: discord.Interaction):
                 source_ch, source_skill_name, source_skill = random.choice(source_candidates)
                 copied_name = f"현상소 - 촬영: {source_skill_name}"
                 copied_skill = copy.deepcopy(source_skill)
-                copied_skill["name"] = copied_name
+                # 파싱된 스킬 내부 이름은 원본 그대로 둬야 스킬 고유 기믹도 함께 작동합니다.
+                copied_skill["name"] = source_skill_name
                 copied_skill["base_name"] = source_skill.get("base_name", source_skill_name)
                 # 촬영은 스킬을 복제해 발동하는 효과이므로 원본 스킬 코스트를 지불하지 않습니다.
                 copied_skill["cost"] = 0
-                copied_skill["raw"] = str(source_skill.get("raw", "")).replace(
-                    str(source_skill.get("name", source_skill_name)), copied_name, 1
-                )
+                copied_skill["raw"] = str(source_skill.get("raw", ""))
                 enemy.setdefault("weapon_state", {})["현상소_촬영스킬"] = copied_skill
                 enemy["weapon_state"]["현상소_촬영스킬명"] = copied_name
                 skills[copied_name] = copied_skill
