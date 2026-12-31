@@ -629,6 +629,96 @@ def new_character(name: str) -> dict:
     }
 
 
+
+def configure_projection_form(uid: str, ch: dict, battle: dict, mode: str,
+                              lines: Optional[list[str]] = None) -> None:
+    """현상된 물체에 전생 적의 패턴과 패시브를 입히되 체력/합 설정은 보존합니다."""
+    presets = load_enemy_presets()
+    candidates = [name for name in presets if name.startswith("과거(")]
+    if not candidates:
+        return
+    selected = random.choice(candidates)
+    preset = presets[selected]
+    state = ch.setdefault("weapon_state", {})
+    statuses = ch.setdefault("statuses", {})
+    statuses.pop("투영", None)
+    statuses.pop("반투영", None)
+    state["현상된물체_형태"] = mode
+    state["현상된물체_전생프리셋"] = selected
+    state["현상된물체_형태시작턴"] = int(battle.get("round", 1))
+    ch["enemy_preset"] = selected
+    ch["name"] = f"현상된 물체 ({mode}: {selected})"
+    ch["enemy_type"] = "현상된 물체"
+    ch["enemy_grade"] = "TETH"
+    ch["enemy_weapon"] = preset.get("weapon")
+    ch["weapon"] = preset.get("weapon")
+    ch["enemy_weapon_bonus"] = copy.deepcopy(preset.get("weapon_bonus", {}))
+    ch["enemy_passive"] = preset.get("passive")
+    ch["skills"] = [
+        parse_skill(str(entry.get("line", entry) if isinstance(entry, dict) else entry))["name"]
+        for entry in preset.get("skills", [])
+    ]
+    ch["max_hp"] = 80
+    ch["hp"] = min(80, max(0, int(ch.get("hp", 80))))
+    ch["clash_settings"] = {"coins": 6, "coin_value": 1, "power_bonus": 0}
+    statuses[mode] = 1
+    battle.setdefault("enemy_ai", {})[uid] = {"preset": selected}
+    if lines is not None:
+        lines.append(f"{ch['name']}: 전생 기믹 적용 (체력 80, 합 6코인/코인값 +1 유지)")
+
+
+def spawn_photocopied_objects(owner_uid: str, battle: dict,
+                              lines: Optional[list[str]] = None) -> list[str]:
+    """현상소가 소환한 투영체를 3개 생성하거나 기존 투영체를 교체합니다."""
+    removed = []
+    for uid in list(battle.get("enemies", [])):
+        ch = CHARACTERS.get(uid)
+        if ch and ch.setdefault("weapon_state", {}).get("현상된물체_소환주"):
+            battle["enemies"].remove(uid)
+            battle.setdefault("enemy_ai", {}).pop(uid, None)
+            battle.setdefault("queues", {}).pop(uid, None)
+            if uid in battle.setdefault("temporary_participants", []):
+                battle["temporary_participants"].remove(uid)
+            CHARACTERS.pop(uid, None)
+            removed.append(uid)
+    if removed and lines is not None:
+        lines.append(f"재상영: 기존 현상된 물체 {len(removed)}개 제거")
+    created = []
+    for index in range(3):
+        uid = f"projection:{owner_uid}:{time.time_ns()}:{index}"
+        obj = new_character("현상된 물체")
+        obj.update({
+            "hp": 80, "max_hp": 80, "cost": 0, "min_cost": 0, "max_cost": 0,
+            "clash_settings": {"coins": 6, "coin_value": 1, "power_bonus": 0},
+            "enemy_type": "현상된 물체", "enemy_grade": "TETH",
+            "weapon_state": {"현상된물체_소환주": owner_uid}, "statuses": {},
+        })
+        CHARACTERS[uid] = obj
+        battle.setdefault("enemies", []).append(uid)
+        battle.setdefault("temporary_participants", []).append(uid)
+        battle.setdefault("queues", {})[uid] = []
+        configure_projection_form(uid, obj, battle, "투영", lines)
+        created.append(uid)
+    if lines is not None:
+        lines.append(f"현상소: 현상된 물체 {len(created)}개 소환")
+    return created
+
+
+def advance_projection_modes(battle: dict, lines: list[str]) -> None:
+    """투영/반투영을 각각 3턴 유지한 뒤 반대 형태로 전환합니다."""
+    for uid in list(battle.get("enemies", [])):
+        ch = CHARACTERS.get(uid)
+        if not ch:
+            continue
+        state = ch.setdefault("weapon_state", {})
+        if not state.get("현상된물체_소환주"):
+            continue
+        mode = str(state.get("현상된물체_형태", "투영"))
+        started = int(state.get("현상된물체_형태시작턴", battle.get("round", 1)))
+        if int(battle.get("round", 1)) - started >= 3:
+            configure_projection_form(uid, ch, battle, "반투영" if mode == "투영" else "투영", lines)
+
+
 # ==================================
 # 스킬 파싱 / 굴림
 # ==================================
@@ -1357,6 +1447,17 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
                 )
                 return 0
     ch["hp"] = current_hp - damage
+    if (damage > 0 and ch.get("enemy_preset") == "현상소"
+            and int(ch.get("hp", 0)) * 2 < max(1, int(ch.get("max_hp", 250)))
+            and not ch.setdefault("weapon_state", {}).get("현상소_재상영_발동")):
+        _, projection_battle = find_battle_for_character(ch)
+        if projection_battle:
+            ch["weapon_state"]["현상소_재상영_발동"] = True
+            transition_lines = []
+            boss_uid = next((x for x in projection_battle.get("enemies", []) if CHARACTERS.get(x) is ch), None)
+            if boss_uid:
+                spawn_photocopied_objects(boss_uid, projection_battle, transition_lines)
+                ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", []).extend(transition_lines)
     if damage > 0 and ch.get("enemy_preset") == "낙상(落想)" and int(ch.setdefault("statuses", {}).get("공간시_활성", 0)) > 0:
         ch["statuses"]["공간시_획득량"] = max(0, int(ch["statuses"].get("공간시_획득량", 3)) - 1)
     if damage > 0 and ch.get("weapon") == "티비아":
@@ -5663,6 +5764,8 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
     for uid in players + enemies:
         ch = CHARACTERS[uid]
         ch["mentality"] = 0
+        ch.setdefault("weapon_state", {}).pop("비디오테이프_사용횟수", None)
+        ch.setdefault("weapon_state", {}).pop("비디오테이프_할인스킬", None)
         ch["temporary_skills"] = []
         ch["temporary_skill_expiry"] = {}
         # 레바테인 해방 단계와 전투 중 누적 화상은 전투마다 새로 시작합니다.
@@ -5715,6 +5818,10 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
         "parent_channel_id": int(parent_channel.id),
         "guild_id": int(interaction.guild_id) if interaction.guild_id else None,
     }
+    for boss_uid in list(enemies):
+        if CHARACTERS.get(boss_uid, {}).get("enemy_preset") == "현상소":
+            spawn_photocopied_objects(boss_uid, ACTIVE_BATTLES[key])
+            break
     toy_children = [(uid, CHARACTERS[uid]) for uid in enemies
                     if str(CHARACTERS[uid].get("enemy_preset", "")).startswith("놀아줄래 - ")]
     if toy_children:
@@ -7157,6 +7264,7 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier += 1
         if skill.get("base_name", skill.get("name")) in ("공간참-잔", "극공간참-절연"):
             modifier += 3
+    modifier += 3 * int(ch.setdefault("items", {}).get("비디오테이프", 0))
     modifier += 9 * int(ch.setdefault("items", {}).get("천살성-희", 0))
     modifier += 5 * int(ch.setdefault("items", {}).get("그리움", 0))
     modifier += 4 * int(ch.setdefault("items", {}).get("비자유노동", 0))
@@ -7696,12 +7804,27 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             gained = dead_allies - previous_dead
             ch.setdefault("statuses", {})["복수"] = int(ch["statuses"].get("복수", 0)) + gained
             ch["weapon_state"]["revenge_deaths"] = dead_allies
-    base = load_skills()[action["skill"]]
+    base = load_skills().get(action["skill"])
+    if base is None and ch.get("enemy_preset") == "현상소":
+        copied = ch.setdefault("weapon_state", {}).get("현상소_촬영스킬")
+        if copied and copied.get("name") == action.get("skill"):
+            base = copy.deepcopy(copied)
+    if base is None:
+        raise KeyError(f"스킬 데이터를 찾을 수 없습니다: {action.get('skill')}")
     player_team, enemy_team = set(battle["players"]), set(battle["enemies"])
     own_team = player_team if uid in player_team else enemy_team
     other_team = enemy_team if uid in player_team else player_team
     living_enemy_uids_before = [enemy_uid for enemy_uid in other_team if not is_dead(CHARACTERS[enemy_uid])]
     found, special = prepare_effective_skill(base, ch, uid, own_team)
+    if int(ch.setdefault("items", {}).get("비디오테이프", 0)) > 0:
+        state = ch.setdefault("weapon_state", {})
+        if not state.get("비디오테이프_할인스킬"):
+            counts = state.setdefault("비디오테이프_사용횟수", {})
+            tape_skill_name = str(found.get("base_name", found.get("name", action.get("skill", ""))))
+            counts[tape_skill_name] = int(counts.get(tape_skill_name, 0)) + 1
+            if counts[tape_skill_name] >= 3:
+                state["비디오테이프_할인스킬"] = found.get("name", action.get("skill"))
+                lines.append(f"비디오테이프 [경험, 기억]: {tape_skill_name} 3회 사용 — 해당 스킬 코스트 -1 (이번 전투 1회 한정)")
     if int(ch.setdefault("items", {}).get("그리움", 0)) > 0:
         found["value"] = int(found.get("value", 0)) + 10 * int(ch["items"]["그리움"])
     if int(ch.setdefault("statuses", {}).get("유혹", 0)) > 0:
@@ -9516,6 +9639,33 @@ async def progress_turn(interaction: discord.Interaction):
         if boss_lines:
             battle.setdefault("ai_setup_lines", []).extend(f"{enemy['name']}: {x}" for x in boss_lines)
         planned = []
+        if enemy.get("enemy_preset") == "현상소":
+            source_candidates = []
+            for player_uid in players:
+                source_ch = CHARACTERS.get(player_uid)
+                if not source_ch or is_dead(source_ch):
+                    continue
+                for source_skill_name in available_character_skills(source_ch) + list(source_ch.get("temporary_skills", [])):
+                    source_skill = skills.get(source_skill_name)
+                    if source_skill:
+                        source_candidates.append((source_ch, source_skill_name, source_skill))
+            if source_candidates:
+                source_ch, source_skill_name, source_skill = random.choice(source_candidates)
+                copied_name = f"현상소 - 촬영: {source_skill_name}"
+                copied_skill = copy.deepcopy(source_skill)
+                copied_skill["name"] = copied_name
+                copied_skill["base_name"] = source_skill.get("base_name", source_skill_name)
+                copied_skill["raw"] = str(source_skill.get("raw", "")).replace(
+                    str(source_skill.get("name", source_skill_name)), copied_name, 1
+                )
+                enemy.setdefault("weapon_state", {})["현상소_촬영스킬"] = copied_skill
+                enemy["weapon_state"]["현상소_촬영스킬명"] = copied_name
+                skills[copied_name] = copied_skill
+                enemy["skills"] = [copied_name]
+                planned = [copied_name]
+                battle.setdefault("ai_setup_lines", []).append(
+                    f"현상소: {source_ch.get('name', '플레이어')}의 {source_skill_name} 촬영"
+                )
         forced = enemy.setdefault("weapon_state", {}).pop("낙상_강제행동", None)
         extra_forced = enemy.setdefault("weapon_state", {}).pop("낙상_추가행동", None)
         if forced:
@@ -9555,7 +9705,7 @@ async def progress_turn(interaction: discord.Interaction):
                 maehwa_uid = next((member_uid for member_uid in opposing_team if member_uid in CHARACTERS and str(CHARACTERS[member_uid].get("enemy_preset", "")).endswith("매화침") and not is_dead(CHARACTERS[member_uid])), None)
                 if maehwa_uid:
                     planned.append("응룡 - 낙뢰")
-        else:
+        elif not planned:
             budget = max(0, int(enemy.get("cost", 0)))
             candidates = [
                 name for name in enemy.get("skills", [])
@@ -10371,7 +10521,16 @@ async def progress_turn(interaction: discord.Interaction):
             boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: E.G.O 침식 종료 — 정신력 0으로 초기화")
 
     for participant_uid in players + enemies:
-        ch = CHARACTERS[participant_uid]
+        ch = CHARACTERS.get(participant_uid)
+        if not ch:
+            continue
+        if ch.get("enemy_preset") == "현상소":
+            state = ch.setdefault("weapon_state", {})
+            copied = state.pop("현상소_촬영스킬", None)
+            copied_name = state.pop("현상소_촬영스킬명", None)
+            if copied:
+                ch["skills"] = []
+                boundary_lines.append(f"**{ch['name']}**: 촬영한 스킬 {copied_name or copied.get('name', '')} 제거")
         expiry = ch.setdefault("temporary_skill_expiry", {})
         expired = [
             name for name, expire_round in expiry.items()
@@ -10433,6 +10592,17 @@ async def progress_turn(interaction: discord.Interaction):
         for participant_uid in players + enemies:
             if participant_uid not in temporary_ids:
                 await refresh_sheet(participant_uid)
+        if outcome == "players" and any(
+                CHARACTERS.get(uid, {}).get("enemy_preset") == "현상소"
+                for uid in enemies):
+            for winner_uid in players:
+                winner = CHARACTERS.get(winner_uid)
+                if winner:
+                    inventory = winner.setdefault("items", {})
+                    inventory["비디오테이프"] = int(inventory.get("비디오테이프", 0)) + 1
+                    touched.add(winner_uid)
+            progress_lines.append("현상소 격파 보상: 모든 승리자에게 비소모 아이템 **비디오테이프 ×1** (합 위력 +3, 동일 스킬 3회 사용 시 해당 스킬 코스트 -1, 전투당 1회)")
+            save_characters()
         if outcome == "players" and any(
                 CHARACTERS.get(uid, {}).get("enemy_preset") == "지난 날의 침낭"
                 for uid in enemies):
@@ -10621,7 +10791,8 @@ async def progress_turn(interaction: discord.Interaction):
             if ch.get("weapon") == "레볼루시옹(Révolution)":
                 ch.setdefault("weapon_state", {})["revenge_deaths"] = dead_count
     battle["round"] += 1
-    battle["queues"] = {uid: [] for uid in players + enemies}
+    advance_projection_modes(battle, boundary_lines)
+    battle["queues"] = {uid: [] for uid in battle.get("players", []) + battle.get("enemies", [])}
     for uid, messages in schedule_je_dok_sword_dance(battle).items():
         boundary_lines.extend(f"**{CHARACTERS[uid]['name']}**: {message}" for message in messages)
         next_costs[uid] = int(CHARACTERS[uid].get("cost", 0))
@@ -10708,6 +10879,9 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
         cost = max(1, cost)
     if skill.get("test_keyword") and equipped_weapon_has_keyword(ch, "테스트"):
         cost += 2
+    if ch.get("items", {}).get("비디오테이프", 0):
+        if ch.setdefault("weapon_state", {}).get("비디오테이프_할인스킬") == skill.get("name"):
+            cost -= 1
     return max(0, cost)
 
 
