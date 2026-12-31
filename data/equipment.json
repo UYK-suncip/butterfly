@@ -2772,8 +2772,6 @@
       "name": "쐐기 창날",
       "tier": "1급",
       "slot": "artifact",
-      "slashing_power": 10,
-      "other_power": 0,
       "cost_modifier": 3,
       "materials": [
         {
