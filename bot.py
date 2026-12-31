@@ -10672,6 +10672,8 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
         cost -= 2
     if weapon == "벤티쿠네오스" and name in WEDGE_SPEAR_SKILLS:
         cost -= 2
+    if weapon == "쌍 쐐기 창" and name == "쐐기 창술":
+        cost -= 2
     if (weapon == "제독살검(提督殺劍)" and weapon_effects_enabled(ch) and name in {
         "대적출검세", "진전살적세", "향우격적세", "우회신향전",
         "용약일자세", "초퇴방적세", "식검사적세",
