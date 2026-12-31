@@ -2145,6 +2145,18 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         return []
     statuses = ch.setdefault("statuses", {})
     lines = []
+    if ch.get("enemy_preset") == "지난 날의 침낭":
+        state = ch.setdefault("weapon_state", {})
+        if not state.get("침낭_전투시작패시브"):
+            _, active_battle = find_battle_for_character(ch)
+            if active_battle:
+                everyone = list(dict.fromkeys(active_battle.get("players", []) + active_battle.get("enemies", [])))
+                for target_uid in everyone:
+                    target = CHARACTERS.get(target_uid)
+                    if target and not is_dead(target):
+                        gained = add_keyword(target, "호흡", 2)
+                        lines.append(f"가급적인 호흡: {target.get('name', target_uid)} 호흡 +{gained}")
+                state["침낭_전투시작패시브"] = True
     # 천살성도는 턴마다 최대 20만 획득할 수 있습니다.
     ch.setdefault("weapon_state", {})["천살성도_이번턴획득량"] = 0
     # 연장 근로는 턴 시작 시 피로 10을 얻고 즉시 소멸합니다.
@@ -7727,6 +7739,25 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     target_uid = action.get("target_uid")
     if clash_context and clash_context.get("opponent_uid"):
         target_uid = clash_context["opponent_uid"]
+    if ch.get("enemy_preset") == "지난 날의 침낭" and special.get("base_name") == "그건…내꺼야!":
+        candidates = [x for x in other_team if x in CHARACTERS and not is_dead(CHARACTERS[x])]
+        if candidates:
+            target_uid = max(candidates, key=lambda x: int(CHARACTERS[x].setdefault("statuses", {}).get("호흡", 0)))
+    if ch.get("enemy_preset") == "지난 날의 침낭":
+        breath = max(0, int(ch.setdefault("statuses", {}).get("호흡", 0)))
+        base = special.get("base_name", "")
+        if base in ("깨물기", "아작내기"):
+            found["flat_power"] = int(found.get("flat_power", 0)) + min(5, breath // 4)
+        elif base == "고통스런 숨소리":
+            found["flat_power"] = int(found.get("flat_power", 0)) + min(5, breath // 8)
+            found["value"] = int(found.get("value", 0)) + min(5, breath // 8)
+            found["critical_damage_bonus_percent"] = breath
+        elif base == "그건…내꺼야!":
+            found["clash_modifier_bonus"] = int(found.get("clash_modifier_bonus", 0)) + min(3, breath // 4)
+        elif base == "고통 함께하기":
+            found["flat_power"] = int(found.get("flat_power", 0)) + min(5, breath // 8)
+            found["clash_modifier_bonus"] = int(found.get("clash_modifier_bonus", 0)) + min(5, breath // 8)
+            found["critical_damage_bonus_percent"] = breath
     if ch.get("enemy_preset") == "지혜의 뱀" and special["base_name"] == "어리석구나" and target_uid in CHARACTERS:
         found["coins"] = max(0, int(CHARACTERS[target_uid].setdefault("statuses", {}).get("죄", 0)) // 2)
         lines.append(f"어리석구나: 대상 죄 {int(CHARACTERS[target_uid].setdefault('statuses', {}).get('죄', 0))} — 코인 {found['coins']}개")
