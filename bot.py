@@ -7836,10 +7836,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         state = ch.setdefault("weapon_state", {})
         if not state.get("비디오테이프_할인스킬"):
             counts = state.setdefault("비디오테이프_사용횟수", {})
-            tape_skill_name = str(found.get("base_name", found.get("name", action.get("skill", ""))))
+            tape_skill_name = str(action.get("skill", found.get("name", "")))
             counts[tape_skill_name] = int(counts.get(tape_skill_name, 0)) + 1
             if counts[tape_skill_name] >= 3:
-                state["비디오테이프_할인스킬"] = found.get("name", action.get("skill"))
+                state["비디오테이프_할인스킬"] = tape_skill_name
                 lines.append(f"비디오테이프 [경험, 기억]: {tape_skill_name} 3회 사용 — 해당 스킬 코스트 -1 (이번 전투 1회 한정)")
     if int(ch.setdefault("items", {}).get("그리움", 0)) > 0:
         found["value"] = int(found.get("value", 0)) + 10 * int(ch["items"]["그리움"])
