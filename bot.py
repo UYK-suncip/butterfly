@@ -754,7 +754,12 @@ STAT_EFFECT_RE = re.compile(r"(체력|정신력|코스트)\s*([+-]\s*\d+)")
 STAT_KEYS = {"체력": "hp", "정신력": "mentality", "코스트": "cost"}
 
 # 개별 스킬 이름으로 구성된 기술 계열. 계열명 자체는 skills.json의 스킬이 아닙니다.
-WEDGE_SPEAR_SKILLS = {"쐐기 대형 전개", "쾌속찌르기", "섬광의창", "꿰뚫기"}
+WEDGE_SPEAR_SKILLS = {"쐐기 대형 전개", "쾌속찌르기", "섬광의창", "꿰뚫기", "꿰뚫기[연계]"}
+
+
+def is_wedge_spear_skill(skill: dict) -> bool:
+    name = str(skill.get("base_name", skill.get("name", "")))
+    return name in WEDGE_SPEAR_SKILLS or name.startswith("쐐기 창술")
 SWORDSMANSHIP_SKILLS = {"비섬보", "비검잔위", "무진검결", "만검귀종", "돌진", "노을빛 검", "낙인"}
 
 PROP_RE = re.compile(r"^성질\s*[:：]\s*(.*)$")                                   # [성질:마법/불]
@@ -1643,6 +1648,10 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         outgoing = 0
     elif attacker.get("enemy_preset") == "그리운 얼굴의 죽음":
         reduction = int(reduction * 0.5)
+    if attacker.get("weapon") == "쐐기 창날" and weapon_effects_enabled(attacker) and is_wedge_spear_skill(skill):
+        reduction += max(0, int(defender.setdefault("statuses", {}).get("은색 표식", 0))) // 2
+        if int(defender.setdefault("statuses", {}).get("흐트러짐", 0)) > 0:
+            reduction += max(0, int(defender.setdefault("statuses", {}).get("금색 표식", 0)))
     damage = max(0, int(final_power) - reduction - outgoing)
     if defender.get("enemy_preset") == "응룡":
         scale = max(0, min(20, int(defender.setdefault("statuses", {}).get("뒤덮은비늘", 20))))
@@ -1964,6 +1973,15 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             statuses.pop("식사", None)
             state.pop("식사_대기", None)
             lines.append(f"식사: 2턴 경과 — 체력 -{actual}, 식사 소멸")
+    for mark in ("금색 표식", "은색 표식"):
+        mark_stacks = max(0, int(statuses.get(mark, 0)))
+        if mark_stacks:
+            remaining = mark_stacks - 1
+            if remaining:
+                statuses[mark] = remaining
+            else:
+                statuses.pop(mark, None)
+            lines.append(f"{mark}: 턴 종료로 1 감소 ({remaining})")
     if ch.get("weapon") == "원죄" and weapon_effects_enabled(ch):
         guilt_gain = add_keyword(ch, "죄악감", 1)
         lines.append(f"원죄 [낙원의 종결]: 죄악감 +{guilt_gain}")
@@ -2293,6 +2311,16 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         return []
     statuses = ch.setdefault("statuses", {})
     lines = []
+    if ch.get("weapon") == "쐐기 창날" and weapon_effects_enabled(ch):
+        gained = add_keyword(ch, "전장 파악", 1)
+        lines.append(f"도시의 사냥꾼: 전장 파악 +{gained}")
+    if ch.get("armor") == "하얀 트리코튼" and weapon_effects_enabled(ch):
+        _, active_battle = find_battle_for_character(ch)
+        allies = (active_battle.get("players", []) if uid in active_battle.get("players", []) else active_battle.get("enemies", [])) if active_battle else []
+        staggered_allies = [ally_uid for ally_uid in allies if ally_uid != uid and ally_uid in CHARACTERS and (int(CHARACTERS[ally_uid].setdefault("statuses", {}).get("흐트러짐", 0)) > 0 or CHARACTERS[ally_uid].setdefault("weapon_state", {}).get("staggered_this_turn") or CHARACTERS[ally_uid].setdefault("weapon_state", {}).get("staggered_next_turn"))]
+        if staggered_allies:
+            gained = add_keyword(ch, "원호방어", 2)
+            lines.append(f"쐐기 원호: 흐트러진 아군 감지 — 원호방어 +{gained}")
     if ch.get("enemy_preset") == "지난 날의 침낭":
         state = ch.setdefault("weapon_state", {})
         if not state.get("침낭_전투시작패시브"):
@@ -7287,6 +7315,8 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier -= int(ch.setdefault("weapon_state", {}).get("mi_reon_clash_penalty", 0))
     if int(statuses.get("갈 곳 잃은 분노", 0)) > 0:
         modifier += 1
+    if ch.get("weapon") == "쐐기 창날" and weapon_effects_enabled(ch) and is_wedge_spear_skill(skill):
+        modifier += max(0, int(statuses.get("전장 파악", 0))) // 7
     if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
         modifier += 1
         if skill.get("base_name", skill.get("name")) in ("공간참-잔", "극공간참-절연"):
