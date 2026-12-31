@@ -719,6 +719,20 @@ def advance_projection_modes(battle: dict, lines: list[str]) -> None:
         if int(battle.get("round", 1)) - started >= 3:
             configure_projection_form(uid, ch, battle, "반투영" if mode == "투영" else "투영", lines)
 
+def battle_skill_for_action(uid: str, action: dict) -> Optional[dict]:
+    """정적 스킬 목록 또는 현상소가 이번 턴 촬영한 임시 스킬을 반환합니다."""
+    skill = load_skills().get(action.get("skill"))
+    if skill is not None:
+        return copy.deepcopy(skill)
+    ch = CHARACTERS.get(uid)
+    if ch and ch.get("enemy_preset") == "현상소":
+        state = ch.setdefault("weapon_state", {})
+        copied = state.get("현상소_촬영스킬")
+        if copied and state.get("현상소_촬영스킬명") == action.get("skill"):
+            return copy.deepcopy(copied)
+    return None
+
+
 
 # ==================================
 # 스킬 파싱 / 굴림
@@ -9960,8 +9974,8 @@ async def progress_turn(interaction: discord.Interaction):
                     }))
                     continue
 
-        p_skill = copy.deepcopy(load_skills().get(p_action.get("skill")))
-        e_skill = copy.deepcopy(load_skills().get(e_action.get("skill")))
+        p_skill = battle_skill_for_action(p_uid, p_action)
+        e_skill = battle_skill_for_action(e_uid, e_action)
         if p_action.get("_temptation_convert") and p_skill:
             p_skill["no_clash"] = True
         if e_action.get("_temptation_convert") and e_skill:
@@ -10082,8 +10096,10 @@ async def progress_turn(interaction: discord.Interaction):
                 )
                 if (clash_holder["can_clash"] and not p_is_staggered and not e_is_staggered
                         and not is_dead(CHARACTERS[p_uid]) and not is_dead(CHARACTERS[e_uid])):
-                    p_skill = load_skills()[clash_holder["player_action"]["skill"]]
-                    e_skill = load_skills()[clash_holder["enemy_action"]["skill"]]
+                    p_skill = battle_skill_for_action(p_uid, clash_holder["player_action"])
+                    e_skill = battle_skill_for_action(e_uid, clash_holder["enemy_action"])
+                    if p_skill is None or e_skill is None:
+                        clash_holder["can_clash"] = False
                     p_char, e_char = CHARACTERS[p_uid], CHARACTERS[e_uid]
                     p_found, _ = prepare_effective_skill(p_skill, p_char, p_uid, set(players))
                     e_found, _ = prepare_effective_skill(e_skill, e_char, e_uid, set(enemies))
