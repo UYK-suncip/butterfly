@@ -1476,7 +1476,6 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
                 return 0
     indomitable_triggered = False
     if (damage >= current_hp and current_hp > 0 and ch.get("armor") == "하얀 트리코튼"
-            and weapon_effects_enabled(ch)
             and not ch.setdefault("weapon_state", {}).get("하얀 트리코튼_불굴_발동")):
         ch.setdefault("weapon_state", {})["하얀 트리코튼_불굴_발동"] = True
         damage = current_hp
@@ -1507,7 +1506,7 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
     try_first_ego_awakening(ch, "hp_change")
     if damage > 0 and ch.get("weapon") in ("티비아", "파시아"):
         adjust_weapon_durability(ch, damage, reason="사용자 체력 손실에 따른 공명 회복")
-    if (can_stagger and ch.get("enemy_preset") != "놀아줄래"
+    if (can_stagger and not indomitable_triggered and ch.get("enemy_preset") != "놀아줄래"
             and damage > 0 and ch["hp"] <= flow_line_threshold(ch)):
         mark_flow_line_stagger(ch)
     if current_hp > 0 and ch["hp"] <= 0 and ch.get("enemy_preset") == "응룡":
