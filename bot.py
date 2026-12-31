@@ -1393,26 +1393,6 @@ def apply_status_damage(ch: dict, amount: int, can_stagger: bool = False) -> int
 
 def apply_mental_damage(ch: dict, amount: int, lines: list[str], source: str) -> int:
     """정신력 피해를 적용하고 십자가의 첫 턴 보호를 처리합니다."""
-    if ch.get("enemy_preset") == "노동과 헌신":
-        fatigue = max(0, int(statuses.get("피로", 0)))
-        if fatigue >= 15:
-            battle_key, battle = find_battle_for_character(ch)
-            if battle:
-                queued = battle.setdefault("queues", {}).setdefault(uid, [])
-                if not any(a.get("skill") == "노동과 헌신 - 사직서 던지기" for a in queued):
-                    opponents = battle.get("players", []) if uid in battle.get("enemies", []) else battle.get("enemies", [])
-                    living = [x for x in opponents if x in CHARACTERS and not is_dead(CHARACTERS[x])]
-                    if living:
-                        queued.append({"skill":"노동과 헌신 - 사직서 던지기","target_uid":random.choice(living),"enemy_ai":True})
-                        lines.append("만성 피로: 사직서 던지기 추가 사용 예약")
-    if int(ch.setdefault("items", {}).get("비자유노동", 0)) > 0:
-        state = ch.setdefault("weapon_state", {})
-        if int(ch.get("hp", 0)) * 2 >= max(1, int(ch.get("max_hp", 100))):
-            actual = apply_damage(ch, 10, can_stagger=False)
-            state["비자유노동_윤허되지_않은_사직_합보정"] = int(state.get("비자유노동_윤허되지_않은_사직_합보정", 0)) + 1
-            lines.append(f"비자유노동 [윤허되지 않은 사직]: 체력 -{actual}, 합 위력 +1")
-        else:
-            state["비자유노동_윤허되지_않은_사직_합보정"] = 0
     if ch.get("enemy_preset") in ("붉은 두건의 용병", "커다랗고 나쁠 늑대"):
         ch["mentality"] = 30
         return 0
@@ -2170,6 +2150,26 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         if int(timer.get("remaining", 0)) > 0:
             remaining_start_timers.append(timer)
     weapon_state["turn_start_timers"] = remaining_start_timers
+    if ch.get("enemy_preset") == "노동과 헌신":
+        fatigue = max(0, int(statuses.get("피로", 0)))
+        if fatigue >= 15:
+            _, active_battle = find_battle_for_character(ch)
+            if active_battle:
+                queued = active_battle.setdefault("queues", {}).setdefault(uid, [])
+                if not any(a.get("skill") == "노동과 헌신 - 사직서 던지기" for a in queued):
+                    opposing = active_battle.get("players", []) if uid in active_battle.get("enemies", []) else active_battle.get("enemies", [])
+                    living = [x for x in opposing if x in CHARACTERS and not is_dead(CHARACTERS[x])]
+                    if living:
+                        queued.append({"skill": "노동과 헌신 - 사직서 던지기", "target_uid": random.choice(living), "enemy_ai": True})
+                        lines.append("만성 피로: 사직서 던지기 추가 사용 예약")
+    if int(ch.setdefault("items", {}).get("비자유노동", 0)) > 0:
+        state = ch.setdefault("weapon_state", {})
+        if int(ch.get("hp", 0)) * 2 >= max(1, int(ch.get("max_hp", 100))):
+            actual = apply_damage(ch, 10, can_stagger=False)
+            state["비자유노동_윤허되지_않은_사직_합보정"] = int(state.get("비자유노동_윤허되지_않은_사직_합보정", 0)) + 1
+            lines.append(f"비자유노동 [윤허되지 않은 사직]: 체력 -{actual}, 합 위력 +1")
+        else:
+            state["비자유노동_윤허되지_않은_사직_합보정"] = 0
     if ch.get("enemy_preset") in ("붉은 두건의 용병", "커다랗고 나쁠 늑대"):
         ch["mentality"] = 30
     if ch.get("enemy_preset") == "그리운 얼굴의 죽음":
