@@ -1474,16 +1474,19 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
                     f"인연: 사망 피해 방지, {recipient['name']}에게 피해 {redirected} 전가"
                 )
                 return 0
+    indomitable_triggered = False
     if (damage >= current_hp and current_hp > 0 and ch.get("armor") == "하얀 트리코튼"
             and weapon_effects_enabled(ch)
             and not ch.setdefault("weapon_state", {}).get("하얀 트리코튼_불굴_발동")):
         ch.setdefault("weapon_state", {})["하얀 트리코튼_불굴_발동"] = True
-        damage = 0
+        damage = current_hp
+        indomitable_triggered = True
+    ch["hp"] = current_hp - damage
+    if indomitable_triggered:
         healed = apply_healing(ch, max(1, int(ch.get("max_hp", 100)) // 2))
         ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", []).append(
             f"하얀 트리코튼 [불굴]: 사망 피해 1회 무시, 체력 +{healed}"
         )
-    ch["hp"] = current_hp - damage
     if (damage > 0 and ch.get("enemy_preset") == "현상소"
             and int(ch.get("hp", 0)) > 0
             and int(ch.get("hp", 0)) * 2 < max(1, int(ch.get("max_hp", 250)))
@@ -1657,11 +1660,13 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         outgoing = 0
     elif attacker.get("enemy_preset") == "그리운 얼굴의 죽음":
         reduction = int(reduction * 0.5)
-    if attacker.get("weapon") == "쐐기 창날" and weapon_effects_enabled(attacker) and is_wedge_spear_skill(skill):
-        reduction += max(0, int(defender.setdefault("statuses", {}).get("은색 표식", 0))) // 2
-        if int(defender.setdefault("statuses", {}).get("흐트러짐", 0)) > 0:
-            reduction += max(0, int(defender.setdefault("statuses", {}).get("금색 표식", 0)))
     damage = max(0, int(final_power) - reduction - outgoing)
+    if attacker.get("weapon") == "쐐기 창날" and weapon_effects_enabled(attacker) and is_wedge_spear_skill(skill):
+        silver = max(0, int(defender.setdefault("statuses", {}).get("은색 표식", 0))) // 2
+        gold = (max(0, int(defender.setdefault("statuses", {}).get("금색 표식", 0)))
+                if int(defender.setdefault("statuses", {}).get("흐트러짐", 0)) > 0 else 0)
+        if silver or gold:
+            damage += silver + gold
     if defender.get("enemy_preset") == "응룡":
         scale = max(0, min(20, int(defender.setdefault("statuses", {}).get("뒤덮은비늘", 20))))
         damage = int(damage * (2.0 - scale * 0.05))
