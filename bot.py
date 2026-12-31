@@ -7982,19 +7982,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if ch.get("enemy_preset") == "응룡":
         actual_clash = clash_context is not None and clash_context.get("kind") == "clash" and not no_clash_action
         if special["base_name"] == "낙침" and actual_clash:
-            # 흐트러진 응룡은 합 승패와 무관하게 낙침의 소환/패배 효과를 발동하지 않습니다.
+            # 낙침은 합 승리 후 정상 발동할 때 매화침 키워드만 획득합니다.
+            # 매화침 키워드와 매화침 소환수는 서로 별개의 시스템입니다.
             if actor_staggered:
-                lines.append("낙침: 흐트러짐 상태 — 소환 및 패배 효과 발동 취소")
-            elif actual_clash_won and skill_activates and not actor_staggered:
+                lines.append("낙침: 흐트러짐 상태 — 효과 발동 취소")
+            elif actual_clash_won and skill_activates:
                 gained = add_keyword(ch, "매화침", 1, cap=10)
-                minion_uid = f"enemy:{battle.get('thread_id', 'battle')}:maehwa:{time.time_ns()}"
-                minion = new_character("매화침")
-                minion.update({"hp":50,"max_hp":50,"min_cost":0,"max_cost":0,"cost":0,"enemy_preset":"응룡 - 매화침","enemy_type":"환상체 소환수","enemy_grade":"WAW"})
-                CHARACTERS[minion_uid] = minion
-                battle.setdefault("enemies", []).append(minion_uid)
-                battle.setdefault("temporary_participants", []).append(minion_uid)
-                battle.setdefault("queues", {})[minion_uid] = []
-                lines.append(f"낙침: 합 승리 — 매화침 +{gained}, 소환수 출현")
+                lines.append(f"낙침: 합 승리 — 매화침 키워드 +{gained}")
             else:
                 actual = apply_damage(ch, 100)
                 if target_ch is not None:
