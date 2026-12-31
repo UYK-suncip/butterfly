@@ -2164,6 +2164,7 @@ def apply_turn_start_effects(uid: str) -> list[str]:
                         lines.append("만성 피로: 사직서 던지기 추가 사용 예약")
     if int(ch.setdefault("items", {}).get("비자유노동", 0)) > 0:
         state = ch.setdefault("weapon_state", {})
+        state["비자유노동_윤허되지_않은_사직_합보정"] = 0
         if int(ch.get("hp", 0)) * 2 >= max(1, int(ch.get("max_hp", 100))):
             actual = apply_damage(ch, 10, can_stagger=False)
             state["비자유노동_윤허되지_않은_사직_합보정"] = int(state.get("비자유노동_윤허되지_않은_사직_합보정", 0)) + 1
@@ -7964,6 +7965,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         and not special.get("oracle_evaded")
         and not actor_staggered
     )
+    if (ch.get("enemy_preset") == "노동과 헌신"
+            and special["base_name"] == "사직서 던지기"
+            and clash_context.get("kind") == "clash" and not actual_clash_won):
+        skill_activates = False
+        add_keyword(ch, "피로", 15)
+        lines.append("사직서 던지기 합 패배: 허나 윤허하지 않았다 발동 — 피로 +15")
     if actor_staggered:
         lines.append(f"{ch['name']}: 흐트러짐 상태 — 예약한 스킬의 발동 및 부가 효과 취소")
     if (ch.get("enemy_preset") == "지혜의 뱀" and special["base_name"] == "너희의 권리다"
@@ -8229,12 +8236,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     special["flat_power"] = int(special.get("flat_power", 0)) + fatigue
                     lines.append(f"야근: 피로 {fatigue} 전부 소모, 자신에게 피해 {self_damage}, 최종 위력 +{fatigue}")
                 if target_ch is not None:
-                    target_statuses = target_ch.setdefault("statuses", {})
-                    labor = max(0, int(target_statuses.get("근로", 0)))
-                    if labor:
-                        target_statuses.pop("근로", None)
-                        special["labor_bonus_damage"] = labor * 3
-                        lines.append(f"끝나지 않는 야근: 대상 근로 {labor} 제거, 추가 피해 {labor * 3}")
+                    special["labor_bonus_stacks"] = max(0, int(target_ch.setdefault("statuses", {}).get("근로", 0)))
             elif special["base_name"] == "사직서 던지기":
                 spent = min(7, max(0, int(labor_statuses.get("피로", 0))))
                 if spent:
@@ -8247,8 +8249,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     lines.append(f"사직서 던지기: 피로 {spent} 소모, 체력 +{healed}, 정신력 {mental:+d}")
         if int(ch.setdefault("weapon_state", {}).get("비자유노동_윤허되지_않은_사직_합보정", 0)) > 0:
             special["clash_modifier_bonus"] = int(special.get("clash_modifier_bonus", 0)) + int(ch["weapon_state"]["비자유노동_윤허되지_않은_사직_합보정"])
-        if int(special.get("labor_bonus_damage", 0)) > 0:
-            found["labor_bonus_damage"] = int(special["labor_bonus_damage"])
         if int(ch.setdefault("statuses", {}).get("유죄", 0)) > 0 and found.get("coins", 0) > 0:
             guilt_damage = apply_status_damage(ch, 7)
             guilt_mental = apply_mental_damage(ch, 2, lines, "유죄")
@@ -8551,6 +8551,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     lines.append(
                         f"천살성도-아라야시키 [삼생연분]: 상대 검흔 {fate_mark_stacks} — 위력 +{fate_mark_bonus}"
                     )
+                labor_bonus_stacks = 0
+                if ch.get("enemy_preset") == "노동과 헌신" and special["base_name"] == "끝나지 않는 야근":
+                    labor_bonus_stacks = max(0, int(target_ch.setdefault("statuses", {}).pop("근로", 0)))
                 damage = calculate_attack_damage(
                     final_total, ch, target_ch, found, lines, "공격",
                     unopposed=(no_clash_action or bool(found.get("no_clash", False))),
@@ -8587,6 +8590,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 target_hp_before = int(target_ch.get("hp", 0))
                 if target_ch.get("enemy_preset") == "커다랗고 나쁠 늑대":
                     target_ch.setdefault("weapon_state", {})["last_damage_source_uid"] = uid
+                if labor_bonus_stacks:
+                    labor_extra_damage = labor_bonus_stacks * 3
+                    damage += labor_extra_damage
+                    lines.append(f"끝나지 않는 야근: 대상 근로 {labor_bonus_stacks} 제거, 추가 피해 {labor_extra_damage}")
                 actual = apply_damage(target_ch, damage)
                 if actual > 0 and ch.get("enemy_preset") == "노동과 헌신":
                     fatigue_gained = add_keyword(ch, "피로", 1)
