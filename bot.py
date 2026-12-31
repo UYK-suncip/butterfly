@@ -10215,6 +10215,18 @@ async def progress_turn(interaction: discord.Interaction):
             if participant_uid not in temporary_ids:
                 await refresh_sheet(participant_uid)
         if outcome == "players" and any(
+                CHARACTERS.get(uid, {}).get("enemy_preset") == "지난 날의 침낭"
+                for uid in enemies):
+            for winner_uid in players:
+                winner = CHARACTERS.get(winner_uid)
+                if not winner:
+                    continue
+                inventory = winner.setdefault("items", {})
+                inventory["네뷸라이저"] = int(inventory.get("네뷸라이저", 0)) + 1
+                touched.add(winner_uid)
+            progress_lines.append("지난 날의 침낭 격파 보상: 모든 승리자에게 비소모 아이템 **네뷸라이저 ×1**")
+            save_characters()
+        if outcome == "players" and any(
                 CHARACTERS.get(uid, {}).get("enemy_preset") == "네임리스"
                 for uid in enemies):
             for winner_uid in players:
