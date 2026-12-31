@@ -7727,12 +7727,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     target_uid = action.get("target_uid")
     if clash_context and clash_context.get("opponent_uid"):
         target_uid = clash_context["opponent_uid"]
-    if (ch.get("enemy_preset") == "지난 날의 침낭"
-            and special["base_name"] == "그건…내꺼야!"):
-        breath_targets = [x for x in other_team if x in CHARACTERS and not is_dead(CHARACTERS[x])]
-        if breath_targets:
-            target_uid = max(breath_targets, key=lambda x: int(CHARACTERS[x].setdefault("statuses", {}).get("호흡", 0)))
-            lines.append(f"그건…내꺼야!: 호흡 최다 보유 대상 우선 지정 — {CHARACTERS[target_uid]['name']}")
     if ch.get("enemy_preset") == "지혜의 뱀" and special["base_name"] == "어리석구나" and target_uid in CHARACTERS:
         found["coins"] = max(0, int(CHARACTERS[target_uid].setdefault("statuses", {}).get("죄", 0)) // 2)
         lines.append(f"어리석구나: 대상 죄 {int(CHARACTERS[target_uid].setdefault('statuses', {}).get('죄', 0))} — 코인 {found['coins']}개")
@@ -9507,7 +9501,10 @@ async def progress_turn(interaction: discord.Interaction):
                     enemy.get("enemy_preset") == "지혜의 뱀"
                     and skill_name.endswith("어리석구나")
                 )
-                target_uid = random.choice(living_targets) if int(skill.get("coins", 0)) > 0 or dynamic_target_skill else None
+                if enemy.get("enemy_preset") == "지난 날의 침낭" and skill_name.endswith("그건…내꺼야!"):
+                    target_uid = max(living_targets, key=lambda x: int(CHARACTERS[x].setdefault("statuses", {}).get("호흡", 0)))
+                else:
+                    target_uid = random.choice(living_targets) if int(skill.get("coins", 0)) > 0 or dynamic_target_skill else None
             enemy["cost"] -= cost
             if int(skill.get("coins", 0)) == 0 and any(
                 int(amount) > 0 for amount in skill.get("defense", {}).values()
