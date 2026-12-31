@@ -1393,6 +1393,26 @@ def apply_status_damage(ch: dict, amount: int, can_stagger: bool = False) -> int
 
 def apply_mental_damage(ch: dict, amount: int, lines: list[str], source: str) -> int:
     """정신력 피해를 적용하고 십자가의 첫 턴 보호를 처리합니다."""
+    if ch.get("enemy_preset") == "노동과 헌신":
+        fatigue = max(0, int(statuses.get("피로", 0)))
+        if fatigue >= 15:
+            battle_key, battle = find_battle_for_character(ch)
+            if battle:
+                queued = battle.setdefault("queues", {}).setdefault(uid, [])
+                if not any(a.get("skill") == "노동과 헌신 - 사직서 던지기" for a in queued):
+                    opponents = battle.get("players", []) if uid in battle.get("enemies", []) else battle.get("enemies", [])
+                    living = [x for x in opponents if x in CHARACTERS and not is_dead(CHARACTERS[x])]
+                    if living:
+                        queued.append({"skill":"노동과 헌신 - 사직서 던지기","target_uid":random.choice(living),"enemy_ai":True})
+                        lines.append("만성 피로: 사직서 던지기 추가 사용 예약")
+    if int(ch.setdefault("items", {}).get("비자유노동", 0)) > 0:
+        state = ch.setdefault("weapon_state", {})
+        if int(ch.get("hp", 0)) * 2 >= max(1, int(ch.get("max_hp", 100))):
+            actual = apply_damage(ch, 10, can_stagger=False)
+            state["비자유노동_윤허되지_않은_사직_합보정"] = int(state.get("비자유노동_윤허되지_않은_사직_합보정", 0)) + 1
+            lines.append(f"비자유노동 [윤허되지 않은 사직]: 체력 -{actual}, 합 위력 +1")
+        else:
+            state["비자유노동_윤허되지_않은_사직_합보정"] = 0
     if ch.get("enemy_preset") in ("붉은 두건의 용병", "커다랗고 나쁠 늑대"):
         ch["mentality"] = 30
         return 0
@@ -5872,6 +5892,16 @@ def apply_mirror_passive(owner: dict, other: dict, lines: list[str], owner_label
 
 def apply_received_hit_passive(defender: dict, lines: list[str], label: str,
                                attacker: Optional[dict] = None) -> None:
+    if defender.get("enemy_preset") == "노동과 헌신":
+        statuses = defender.setdefault("statuses", {})
+        labor = max(0, int(statuses.get("근로", 0)))
+        fatigue = max(0, int(statuses.get("피로", 0)))
+        removed = min(labor, fatigue)
+        if removed:
+            statuses["피로"] = fatigue - removed
+            if statuses["피로"] <= 0:
+                statuses.pop("피로", None)
+            lines.append(f"노동과 헌신 [피격]: 근로 {labor} — 피로 {removed} 제거")
     passion = max(0, int(defender.setdefault("statuses", {}).get("격정의 마음", 0)))
     if passion:
         remaining = max(0, passion - 5)
@@ -7005,6 +7035,8 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
             modifier += 3
     modifier += 9 * int(ch.setdefault("items", {}).get("천살성-희", 0))
     modifier += 5 * int(ch.setdefault("items", {}).get("그리움", 0))
+    modifier += 4 * int(ch.setdefault("items", {}).get("비자유노동", 0))
+    modifier += int(ch.setdefault("weapon_state", {}).get("비자유노동_윤허되지_않은_사직_합보정", 0))
     modifier += 7 * int(ch.setdefault("items", {}).get("붉은 흉터", 0))
     modifier += int(statuses.get("강제 각성", 0))
     modifier += 3 * int(statuses.get("유혹", 0))
@@ -10141,6 +10173,19 @@ async def progress_turn(interaction: discord.Interaction):
                 inventory["오감도"] = int(inventory.get("오감도", 0)) + 1
                 touched.add(winner_uid)
             progress_lines.append("벽새 격파 보상: 모든 승리자에게 비소모 아이템 **오감도 ×1**")
+            save_characters()
+        if outcome == "players" and any(CHARACTERS.get(uid, {}).get("enemy_preset") == "노동과 헌신" for uid in enemies):
+            for winner_uid in players:
+                winner = CHARACTERS.get(winner_uid)
+                if not winner:
+                    continue
+                inventory = winner.setdefault("items", {})
+                if int(inventory.get("비자유노동", 0)) <= 0:
+                    inventory["비자유노동"] = 1
+                    winner["max_hp"] = max(1, int(winner.get("max_hp", 100)) - 80)
+                    winner["hp"] = min(int(winner.get("hp", 0)), int(winner["max_hp"]))
+                touched.add(winner_uid)
+            progress_lines.append("노동과 헌신 격파 보상: 비소모 아이템 **비자유노동 ×1** (합 위력 +4, 최대 체력 -80)")
             save_characters()
         if outcome == "players" and any(CHARACTERS.get(uid, {}).get("enemy_preset") == "응룡" for uid in enemies):
             for winner_uid in players:
