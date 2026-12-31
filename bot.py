@@ -1541,6 +1541,14 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         damage = int(damage * 0.5)
     if int(defender.setdefault("statuses", {}).get("술래", 0)) > 0:
         damage = int(damage * 1.8)
+
+    # 피로는 받는 피해를, 근로는 가하는 피해를 각각 스택/3%만큼 보정합니다.
+    attacker_labor = max(0, int(attacker.setdefault("statuses", {}).get("근로", 0)))
+    defender_fatigue = max(0, int(defender_statuses.get("피로", 0)))
+    if attacker_labor:
+        damage = damage * max(0, 300 - attacker_labor) // 300
+    if defender_fatigue:
+        damage = damage * (300 + defender_fatigue) // 300
     return max(0, damage)
 
 
@@ -2136,6 +2144,12 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         return []
     statuses = ch.setdefault("statuses", {})
     lines = []
+    # 연장 근로는 턴 시작 시 피로 10을 얻고 즉시 소멸합니다.
+    overtime = max(0, int(statuses.pop("연장 근로", 0)))
+    if overtime:
+        gained_fatigue = add_keyword(ch, "피로", 10 * overtime, lines=lines)
+        lines.append(f"연장 근로: 피로 +{gained_fatigue}, 연장 근로 소멸")
+
     weapon_state = ch.setdefault("weapon_state", {})
     start_timers = weapon_state.get("turn_start_timers", [])
     remaining_start_timers = []
