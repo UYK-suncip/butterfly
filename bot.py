@@ -8391,17 +8391,17 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         or bool(actor_state.get("staggered_this_turn"))
         or bool(actor_state.get("staggered_next_turn"))
     )
-    skill_activates = (
-        (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False)))
-        and not special.get("oracle_evaded")
-        and not actor_staggered
-    )
-    if (skill_activates and special.get("base_name") == "격돌"
+    if (special.get("base_name") == "격돌"
             and int(ch.setdefault("statuses", {}).get("원호방어", 0)) > 0):
         ch.setdefault("turn_defenses", []).append({
             "kind": "incoming_damage_reduction", "amount": 3, "turns": 1
         })
         lines.append("격돌: 원호방어 보유 — 이번 턴 자신이 받는 피해 -3")
+    skill_activates = (
+        (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False)))
+        and not special.get("oracle_evaded")
+        and not actor_staggered
+    )
     if (skill_activates and target_ch is not None and ch.get("artifact") == "쐐기 창날"
             and weapon_effects_enabled(ch) and is_wedge_spear_skill(found)):
         add_vibration(target_ch, 2)
