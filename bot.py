@@ -9661,6 +9661,31 @@ async def progress_turn(interaction: discord.Interaction):
                     }))
                     continue
 
+        if (CHARACTERS.get(e_uid, {}).get("enemy_preset") == "지난 날의 침낭"
+                and str(e_action.get("skill", "")).endswith("그건…내꺼야!")):
+            preferred_uid = e_action.get("target_uid")
+            if preferred_uid in players and preferred_uid != p_uid:
+                preferred_queue = queues.get(preferred_uid, [])
+                preferred_action = preferred_queue[0] if preferred_queue else None
+                can_use_preferred_action = (
+                    preferred_action is not None
+                    and preferred_action.get("target_uid") in (None, e_uid)
+                )
+                if can_use_preferred_action:
+                    queues[p_uid].insert(0, p_action)
+                    p_uid = preferred_uid
+                    p_action = queues[p_uid].pop(0)
+                else:
+                    queues[p_uid].insert(0, p_action)
+                    paired_actions.append((e_uid, e_action, {
+                        "kind": "unopposed",
+                        "opponent_uid": preferred_uid,
+                        "rounds": [],
+                        "won": False,
+                        "no_clash": True,
+                    }))
+                    continue
+
         p_skill = copy.deepcopy(load_skills().get(p_action.get("skill")))
         e_skill = copy.deepcopy(load_skills().get(e_action.get("skill")))
         if p_action.get("_temptation_convert") and p_skill:
