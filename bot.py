@@ -88,6 +88,16 @@ def _atomic_write(path: Path, data) -> None:
     os.replace(tmp, path)
 
 
+def _read_utf8(path: Path) -> str:
+    """UTF-8 데이터 파일의 손상된 바이트 때문에 명령어 전체가 중단되지 않게 읽습니다."""
+    raw = path.read_bytes()
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        print(f"{path.name} UTF-8 인코딩 오류 (byte {exc.start}) — 잘못된 바이트를 대체해 읽습니다.")
+        return raw.decode("utf-8", errors="replace")
+
+
 def clamp_mentality(value: int) -> int:
     return max(-30, min(30, int(value)))
 
@@ -96,7 +106,7 @@ def load_skill_tiers() -> dict:
     if not SKILL_TIER_FILE.exists():
         return {}
     try:
-        return json.loads(SKILL_TIER_FILE.read_text(encoding="utf-8")).get("tiers", {})
+        return json.loads(_read_utf8(SKILL_TIER_FILE)).get("tiers", {})
     except (json.JSONDecodeError, OSError):
         print("skill_tiers.json 형식 오류 - 빈 급수 목록을 사용합니다.")
         return {}
@@ -105,7 +115,7 @@ def load_skill_tiers() -> dict:
 def load_characters() -> dict:
     if CHAR_FILE.exists():
         try:
-            data = json.loads(CHAR_FILE.read_text(encoding="utf-8"))
+            data = json.loads(_read_utf8(CHAR_FILE))
         except json.JSONDecodeError:
             print("characters.json 이 손상되어 빈 데이터로 시작합니다.")
             return {}
@@ -289,7 +299,7 @@ def load_equipment() -> dict:
         _atomic_write(EQUIP_FILE, DEFAULT_EQUIPMENT)
         return normalize_equipment_groups(copy.deepcopy(DEFAULT_EQUIPMENT))
     try:
-        data = json.loads(EQUIP_FILE.read_text(encoding="utf-8"))
+        data = json.loads(_read_utf8(EQUIP_FILE))
     except json.JSONDecodeError:
         print("equipment.json 형식 오류 - 기본 목록을 사용합니다.")
         return normalize_equipment_groups(copy.deepcopy(DEFAULT_EQUIPMENT))
@@ -333,7 +343,7 @@ def load_catalog(path: Path, default: dict, key: str) -> list:
         _atomic_write(path, default)
         return default[key]
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(_read_utf8(path))
     except json.JSONDecodeError:
         print(f"{path.name} 형식 오류 - 기본 목록을 사용합니다.")
         return default[key]
@@ -2417,7 +2427,7 @@ def load_enemy_presets() -> dict:
     if not ENEMY_PRESET_FILE.exists():
         return {}
     try:
-        data = json.loads(ENEMY_PRESET_FILE.read_text(encoding="utf-8"))
+        data = json.loads(_read_utf8(ENEMY_PRESET_FILE))
         if not isinstance(data, dict):
             raise ValueError("최상위 데이터가 객체가 아닙니다.")
         enemies = data.get("enemies", {})
@@ -2492,7 +2502,7 @@ def load_skills() -> dict:
     if not SKILL_FILE.exists():
         _atomic_write(SKILL_FILE, DEFAULT_SKILLS)
     try:
-        data = json.loads(SKILL_FILE.read_text(encoding="utf-8"))
+        data = json.loads(_read_utf8(SKILL_FILE))
         lines = data.get("skills", []) if isinstance(data, dict) else []
         if not isinstance(lines, list):
             lines = []
@@ -2718,7 +2728,7 @@ def load_active_battles() -> dict:
     if not BATTLE_FILE.exists():
         return {}
     try:
-        data = json.loads(BATTLE_FILE.read_text(encoding="utf-8"))
+        data = json.loads(_read_utf8(BATTLE_FILE))
     except (json.JSONDecodeError, OSError):
         print("active_battles.json 을 읽지 못해 진행 중인 전투를 복구하지 못했습니다.")
         return {}
