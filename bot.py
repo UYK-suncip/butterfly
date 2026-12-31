@@ -642,7 +642,7 @@ STAT_KEYS = {"체력": "hp", "정신력": "mentality", "코스트": "cost"}
 
 # 개별 스킬 이름으로 구성된 기술 계열. 계열명 자체는 skills.json의 스킬이 아닙니다.
 WEDGE_SPEAR_SKILLS = {"쐐기 대형 전개", "쾌속찌르기", "섬광의창", "꿰뚫기"}
-SWORDSMANSHIP_SKILLS = {"비섬보", "비검잔위", "무진검결", "만검귀종"}
+SWORDSMANSHIP_SKILLS = {"비섬보", "비검잔위", "무진검결", "만검귀종", "돌진", "노을빛 검", "낙인"}
 
 PROP_RE = re.compile(r"^성질\s*[:：]\s*(.*)$")                                   # [성질:마법/불]
 REQUIRE_RE = re.compile(r"^(.+?)\s*필요$")                                        # [무기 필요]
@@ -2144,6 +2144,8 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         return []
     statuses = ch.setdefault("statuses", {})
     lines = []
+    # 천살성도는 턴마다 최대 20만 획득할 수 있습니다.
+    ch.setdefault("weapon_state", {})["천살성도_이번턴획득량"] = 0
     # 연장 근로는 턴 시작 시 피로 10을 얻고 즉시 소멸합니다.
     overtime = max(0, int(statuses.pop("연장 근로", 0)))
     if overtime:
@@ -5821,10 +5823,17 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
                 statuses.pop(existing, None)
         statuses.pop("진동", None)
     old = max(0, int(statuses.get(keyword, 0)))
+    if keyword == "천살성도" and amount > 0:
+        state = ch.setdefault("weapon_state", {})
+        gained_this_turn = max(0, int(state.get("천살성도_이번턴획득량", 0)))
+        amount = min(amount, max(0, 20 - gained_this_turn))
     new = old + amount
     if cap is not None:
         new = min(cap, new)
     gained = new - old
+    if keyword == "천살성도" and gained > 0:
+        state = ch.setdefault("weapon_state", {})
+        state["천살성도_이번턴획득량"] = max(0, int(state.get("천살성도_이번턴획득량", 0))) + gained
     if new:
         statuses[keyword] = new
     else:
@@ -6705,7 +6714,7 @@ def missing_special_gear(ch: dict, skill: dict) -> Optional[str]:
     raw, name = skill.get("raw", ""), skill.get("name", "")
     if "티비아 필요" in raw and ch.get("weapon") != "티비아":
         return "티비아"
-    if name == "무기 예열" and not has_named_gear(ch, "라미에르[여명]", "라미에르[황혼]", "스티그마 공방제 무기"):
+    if name == "무기 예열" and not has_named_gear(ch, "라미에르[여명]", "라미에르[황혼]", "스티그마 공방제 무기", "모르겐포이어[섬광]"):
         return "라미에르[여명] / 라미에르[황혼] / 스티그마제 공방 무기 중 하나"
     logic_skills = {
         "삶의 마침표", "연계:타겟 지정", "헤드샷", "한 점만 노린다",
@@ -10433,7 +10442,7 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
         if int(ch.setdefault("statuses", {}).get("푸른 달빛", 0)) > 0:
             cost += 3
     # 태양식 공통 기술은 새벽식·노을식 양쪽 계열에서 사용할 수 있습니다.
-    solar_common_skills = {"태양의섬광", "태양의 섬광", "태양빛검", "태양빛 검", "아지랑이", "양력일참"}
+    solar_common_skills = {"태양의섬광", "태양의 섬광", "태양빛검", "태양빛 검", "아지랑이", "양력일참", "돌진", "노을빛 검", "낙인"}
     dawn_swordsmanship_skills = solar_common_skills | {"새벽녘"}
     sunset_swordsmanship_skills = solar_common_skills | {"해질녘"}
     is_dawn_style = weapon in ("라미에르[여명]", "모르겐포이어[섬광]")
