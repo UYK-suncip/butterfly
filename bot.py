@@ -2327,10 +2327,14 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         return []
     statuses = ch.setdefault("statuses", {})
     lines = []
+    _, start_battle = find_battle_for_character(ch)
+    if (ch.get("armor") == "하얀 트리코튼" and start_battle
+            and int(start_battle.get("round", 1)) == 1):
+        ch.setdefault("weapon_state", {}).pop("하얀 트리코튼_불굴_발동", None)
     if ch.get("weapon") == "쐐기 창날" and weapon_effects_enabled(ch):
         gained = add_keyword(ch, "전장 파악", 1)
         lines.append(f"도시의 사냥꾼: 전장 파악 +{gained}")
-    if ch.get("armor") == "하얀 트리코튼" and weapon_effects_enabled(ch):
+    if ch.get("armor") == "하얀 트리코튼":
         _, active_battle = find_battle_for_character(ch)
         allies = (active_battle.get("players", []) if uid in active_battle.get("players", []) else active_battle.get("enemies", [])) if active_battle else []
         staggered_allies = [ally_uid for ally_uid in allies if ally_uid != uid and ally_uid in CHARACTERS and (int(CHARACTERS[ally_uid].setdefault("statuses", {}).get("흐트러짐", 0)) > 0 or CHARACTERS[ally_uid].setdefault("weapon_state", {}).get("staggered_this_turn") or CHARACTERS[ally_uid].setdefault("weapon_state", {}).get("staggered_next_turn"))]
