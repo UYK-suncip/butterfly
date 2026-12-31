@@ -7982,13 +7982,18 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if ch.get("enemy_preset") == "응룡":
         actual_clash = clash_context is not None and clash_context.get("kind") == "clash" and not no_clash_action
         if special["base_name"] == "낙침" and actual_clash:
-            # 낙침은 합 승리 후 정상 발동할 때 매화침 키워드만 획득합니다.
-            # 매화침 키워드와 매화침 소환수는 서로 별개의 시스템입니다.
+            # 매화침 소환수는 낙침의 합 승리 후 정상 발동에서만 생성합니다.
             if actor_staggered:
                 lines.append("낙침: 흐트러짐 상태 — 효과 발동 취소")
             elif actual_clash_won and skill_activates:
-                gained = add_keyword(ch, "매화침", 1, cap=10)
-                lines.append(f"낙침: 합 승리 — 매화침 키워드 +{gained}")
+                minion_uid = f"enemy:{battle.get('thread_id', 'battle')}:maehwa:{time.time_ns()}"
+                minion = new_character("매화침")
+                minion.update({"hp":50,"max_hp":50,"min_cost":0,"max_cost":0,"cost":0,"enemy_preset":"응룡 - 매화침","enemy_type":"환상체 소환수","enemy_grade":"WAW"})
+                CHARACTERS[minion_uid] = minion
+                battle.setdefault("enemies", []).append(minion_uid)
+                battle.setdefault("temporary_participants", []).append(minion_uid)
+                battle.setdefault("queues", {})[minion_uid] = []
+                lines.append("낙침: 합 승리 — 매화침 소환수 출현")
             else:
                 actual = apply_damage(ch, 100)
                 if target_ch is not None:
@@ -9177,6 +9182,18 @@ async def progress_turn(interaction: discord.Interaction):
     if not isinstance(enemy_ai, dict):
         enemy_ai = {}
     enemy_presets = load_enemy_presets()
+    # 응룡의 매화침 패시브: 2턴마다 매화침 키워드를 1 획득합니다.
+    # 소환수(매화침 적)는 이 패시브에서 생성하지 않으며, 낙침의 합 승리 발동에서만 생성합니다.
+    if int(battle.get("round", 1)) % 2 == 0:
+        for dragon_uid in enemies:
+            dragon = CHARACTERS.get(dragon_uid)
+            if not dragon or is_dead(dragon) or dragon.get("enemy_preset") != "응룡":
+                continue
+            gained = add_keyword(dragon, "매화침", 1, cap=10)
+            if gained:
+                battle.setdefault("ai_setup_lines", []).append(
+                    f"{dragon.get('name', '응룡')}: 매화침 키워드 +{gained}"
+                )
     for enemy_uid, ai in enemy_ai.items():
         enemy = CHARACTERS.get(enemy_uid)
         if not enemy or is_dead(enemy) or queues.get(enemy_uid):
