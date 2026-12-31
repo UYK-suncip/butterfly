@@ -1684,6 +1684,7 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
     breath = max(0, int(attacker.setdefault("statuses", {}).get("호흡", 0)))
     forced_critical = bool(skill.get("force_critical"))
     critical = damage > 0 and (forced_critical or (breath > 0 and chance_hit(min(100, breath * 5))))
+    skill["_last_hit_critical"] = bool(critical)
     if critical:
         if int(defender.setdefault("statuses", {}).get("주살[독]", 0)) > 0:
             damage += 2
@@ -2599,7 +2600,7 @@ def load_skills() -> dict:
                 print(f"적 스킬 건너뜀: {line!r} ({e})")
                 continue
             skill["enemy_preset"] = preset_name
-            if preset_name in ("소지 아비 마리", "응룡", "지혜의 뱀", "그리운 얼굴의 죽음", "붉은 두건의 용병", "커다랗고 나쁠 늑대") and " - " in skill["name"]:
+            if preset_name in ("소지 아비 마리", "응룡", "지혜의 뱀", "그리운 얼굴의 죽음", "붉은 두건의 용병", "커다랗고 나쁠 늑대", "지난 날의 침낭") and " - " in skill["name"]:
                 skill["base_name"] = skill["name"].split(" - ", 1)[1]
             skill["allow_negative_coin_value"] = True
             skill["enemy_effects"] = copy.deepcopy(entry.get("effects", []))
@@ -5701,6 +5702,10 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
     for uid in players + enemies:
         ch = CHARACTERS[uid]
         start_effects[uid] = []
+    if any(CHARACTERS[x].get("enemy_preset") == "지난 날의 침낭" for x in enemies):
+        for uid in players + enemies:
+            gained = add_keyword(CHARACTERS[uid], "호흡", 2, lines=start_effects[uid])
+            start_effects[uid].append(f"가급적인 호흡: 호흡 +{gained}")
         if str(ch.get("enemy_preset", "")).startswith("놀아줄래 - "):
             if int(ch.setdefault("statuses", {}).get("술래", 0)) > 0:
                 start_effects[uid].append("놀이: 술래 2")
@@ -7083,6 +7088,12 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
             if not is_dead(CHARACTERS[ally_uid]) and int(CHARACTERS[ally_uid].get("hp", 0)) < int(CHARACTERS[ally_uid].get("max_hp", 100)) * 0.5
         )
     base_name = skill.get("base_name", skill.get("name", ""))
+    if ch.get("enemy_preset") == "지난 날의 침낭":
+        breath = max(0, int(statuses.get("호흡", 0)))
+        if base_name == "그건…내꺼야!":
+            modifier += min(3, breath // 4)
+        elif base_name == "고통 함께하기":
+            modifier += min(5, breath // 8)
     if (ch.get("enemy_preset") == "벽새"
             and base_name in ("새의 발버둥", "모조된 날개")
             and int(skill.get("_target_torn_wing", 0)) > 0):
@@ -7618,6 +7629,27 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             lines.append("한 그리움이 다른 그리움에게: 합 패배 — 코인값 -3")
         if special["base_name"] == "한 그리움이 다른 그리움에게" and clash_context.get("kind") != "clash":
             found["value"] = int(found.get("value", 0)) + 4
+    if ch.get("enemy_preset") == "지난 날의 침낭":
+        breath = max(0, int(ch.setdefault("statuses", {}).get("호흡", 0)))
+        if special["base_name"] in ("깨물기", "아작내기"):
+            bonus = min(5, breath // 4)
+            special["flat_power"] = int(special.get("flat_power", 0)) + bonus
+            if bonus:
+                lines.append(f"{special['base_name']}: 호흡 {breath} — 최종 위력 +{bonus}")
+        elif special["base_name"] == "고통스런 숨소리":
+            bonus = min(5, breath // 8)
+            found["value"] = int(found.get("value", 0)) + bonus
+            special["flat_power"] = int(special.get("flat_power", 0)) + bonus
+            found["critical_damage_bonus_percent"] = int(found.get("critical_damage_bonus_percent", 0)) + breath
+            lines.append(f"고통스런 숨소리: 호흡 {breath} — 최종 위력 +{bonus}, 코인값 +{bonus}, 치명타 피해량 +{breath}%")
+        elif special["base_name"] == "고통 함께하기":
+            bonus = min(5, breath // 8)
+            special["flat_power"] = int(special.get("flat_power", 0)) + bonus
+            found["critical_damage_bonus_percent"] = int(found.get("critical_damage_bonus_percent", 0)) + breath
+            lines.append(f"고통 함께하기: 호흡 {breath} — 최종 위력 +{bonus}, 합 위력 +{bonus}, 치명타 피해량 +{breath}%")
+            if clash_context.get("kind") == "clash" and not clash_context.get("won", False):
+                found["damage_multiplier"] = float(found.get("damage_multiplier", 1.0)) * 0.25
+                lines.append("고통 함께하기: 합 패배 — 피해량 75% 감소")
     if ch.get("enemy_preset") == "지혜의 뱀":
         if special["base_name"] == "죽음이 다가오겠지":
             found["power_reduction_resistance"] = 0.5
@@ -7695,6 +7727,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     target_uid = action.get("target_uid")
     if clash_context and clash_context.get("opponent_uid"):
         target_uid = clash_context["opponent_uid"]
+    if (ch.get("enemy_preset") == "지난 날의 침낭"
+            and special["base_name"] == "그건…내꺼야!"):
+        breath_targets = [x for x in other_team if x in CHARACTERS and not is_dead(CHARACTERS[x])]
+        if breath_targets:
+            target_uid = max(breath_targets, key=lambda x: int(CHARACTERS[x].setdefault("statuses", {}).get("호흡", 0)))
+            lines.append(f"그건…내꺼야!: 호흡 최다 보유 대상 우선 지정 — {CHARACTERS[target_uid]['name']}")
     if ch.get("enemy_preset") == "지혜의 뱀" and special["base_name"] == "어리석구나" and target_uid in CHARACTERS:
         found["coins"] = max(0, int(CHARACTERS[target_uid].setdefault("statuses", {}).get("죄", 0)) // 2)
         lines.append(f"어리석구나: 대상 죄 {int(CHARACTERS[target_uid].setdefault('statuses', {}).get('죄', 0))} — 코인 {found['coins']}개")
@@ -8649,6 +8687,27 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     target_ch["statuses"]["늑대"] = 1
                     lines.append(f"개와 늑대의 시간: {target_ch['name']} — 늑대에게 처치되어 늑대로 변경")
                 apply_received_hit_passive(target_ch, lines, "공격", ch)
+                if skill_activates and not evaded and ch.get("enemy_preset") == "지난 날의 침낭":
+                    base_skill_name = special["base_name"]
+                    if base_skill_name in ("깨물기", "아작내기"):
+                        gained = add_keyword(ch, "호흡", 2, lines=lines)
+                        critical_extra = (1 if base_skill_name == "깨물기" else 2) if found.get("_last_hit_critical") else 0
+                        critical_gained = add_keyword(ch, "호흡", critical_extra, lines=lines) if critical_extra else 0
+                        lines.append(f"{base_skill_name}: 적중 — 호흡 +{gained + critical_gained}" + (f" (크리티컬 추가 +{critical_gained})" if critical_gained else ""))
+                    elif base_skill_name == "그건…내꺼야!":
+                        target_breath = max(0, int(target_ch.setdefault("statuses", {}).get("호흡", 0)))
+                        if clash_context.get("kind") == "clash" and clash_won:
+                            stolen = min(5, target_breath)
+                        elif clash_context.get("kind") == "clash":
+                            stolen = min(2, target_breath // 2)
+                        else:
+                            stolen = 0
+                        if stolen:
+                            target_ch["statuses"]["호흡"] = target_breath - stolen
+                            if target_ch["statuses"]["호흡"] <= 0:
+                                target_ch["statuses"].pop("호흡", None)
+                            gained = add_keyword(ch, "호흡", stolen, lines=lines)
+                            lines.append(f"그건…내꺼야!: {target_ch['name']} 호흡 {stolen} 강탈, 자신 호흡 +{gained}")
                 if (target_ch.get("enemy_preset") == "벽새"
                         and not (clash_context is not None and clash_context.get("kind") == "clash" and not clash_won)):
                     bird_state = target_ch.setdefault("weapon_state", {})
@@ -9183,6 +9242,23 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 equip_character_item(ch, "artifact", "저주의 부적")
                 replaced = f"기존 {previous_artifact} 해제 후 " if previous_artifact and previous_artifact != "저주의 부적" else ""
                 lines.append(f"저주의 부적 드롭 (3%): {replaced}저주의 부적 자동 장착")
+
+    if skill_activates and ch.get("enemy_preset") == "지난 날의 침낭" and special["base_name"] in ("고통스런 숨소리", "고통 함께하기"):
+        if clash_context.get("kind") == "clash" and not clash_context.get("won", False):
+            before_breath = max(0, int(ch.setdefault("statuses", {}).get("호흡", 0)))
+            after_breath = before_breath // 2
+            if after_breath:
+                ch["statuses"]["호흡"] = after_breath
+            else:
+                ch["statuses"].pop("호흡", None)
+            lines.append(f"{special['base_name']}: 합 패배 — 호흡 {before_breath} → {after_breath}")
+        before_breath = max(0, int(ch.setdefault("statuses", {}).get("호흡", 0)))
+        after_breath = before_breath // 2
+        if after_breath:
+            ch["statuses"]["호흡"] = after_breath
+        else:
+            ch["statuses"].pop("호흡", None)
+        lines.append(f"{special['base_name']}: 공격 종료 — 호흡 {before_breath} → {after_breath}")
 
     embed = discord.Embed(title=f"{ch['name']} — {found['name']}",
         description=f"# 최종 위력 {final_total}" if found["coins"] or "합값으로 계산" in found["raw"] else "### 효과 발동",
