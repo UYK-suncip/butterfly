@@ -7985,17 +7985,16 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             # 흐트러진 응룡은 합 승패와 무관하게 낙침의 소환/패배 효과를 발동하지 않습니다.
             if actor_staggered:
                 lines.append("낙침: 흐트러짐 상태 — 소환 및 패배 효과 발동 취소")
-            elif actual_clash_won:
-                if skill_activates:
-                    gained = add_keyword(ch, "매화침", 1, cap=10)
-                    minion_uid = f"enemy:{battle.get('thread_id', 'battle')}:maehwa:{time.time_ns()}"
-                    minion = new_character("매화침")
-                    minion.update({"hp":50,"max_hp":50,"min_cost":0,"max_cost":0,"cost":0,"enemy_preset":"응룡 - 매화침","enemy_type":"환상체 소환수","enemy_grade":"WAW"})
-                    CHARACTERS[minion_uid] = minion
-                    battle.setdefault("enemies", []).append(minion_uid)
-                    battle.setdefault("temporary_participants", []).append(minion_uid)
-                    battle.setdefault("queues", {})[minion_uid] = []
-                    lines.append(f"낙침: 합 승리 — 매화침 +{gained}, 소환수 출현")
+            elif actual_clash_won and skill_activates and not actor_staggered:
+                gained = add_keyword(ch, "매화침", 1, cap=10)
+                minion_uid = f"enemy:{battle.get('thread_id', 'battle')}:maehwa:{time.time_ns()}"
+                minion = new_character("매화침")
+                minion.update({"hp":50,"max_hp":50,"min_cost":0,"max_cost":0,"cost":0,"enemy_preset":"응룡 - 매화침","enemy_type":"환상체 소환수","enemy_grade":"WAW"})
+                CHARACTERS[minion_uid] = minion
+                battle.setdefault("enemies", []).append(minion_uid)
+                battle.setdefault("temporary_participants", []).append(minion_uid)
+                battle.setdefault("queues", {})[minion_uid] = []
+                lines.append(f"낙침: 합 승리 — 매화침 +{gained}, 소환수 출현")
             else:
                 actual = apply_damage(ch, 100)
                 if target_ch is not None:
@@ -10015,23 +10014,8 @@ async def progress_turn(interaction: discord.Interaction):
         field_lines, field_touched = process_field_effects(battle)
         touched.update(field_touched)
         boundary_lines.extend(field_lines)
-        if int(battle.get("round", 1)) % 2 == 0:
-            for boss_uid in list(battle.get("enemies", [])):
-                boss = CHARACTERS.get(boss_uid)
-                if not boss or boss.get("enemy_preset") != "응룡" or is_dead(boss):
-                    continue
-                state = boss.setdefault("weapon_state", {})
-                state.pop("응룡_pending_maehwacheom", None)
-                state["응룡_summon_count"] = int(state.get("응룡_summon_count", 0)) + 1
-                minion_uid = f"enemy:{key}:maehwacheom:{time.time_ns()}"
-                minion = new_character("매화침")
-                minion.update({"hp":50,"max_hp":50,"min_cost":0,"max_cost":0,"cost":0,"enemy_preset":"응룡 - 매화침","enemy_type":"환상체 소환수","enemy_grade":"WAW"})
-                CHARACTERS[minion_uid] = minion
-                battle.setdefault("enemies", []).append(minion_uid)
-                battle.setdefault("temporary_participants", []).append(minion_uid)
-                battle.setdefault("queues", {})[minion_uid] = []
-                boundary_lines.append("응룡 [매화침]: 매화침 50HP 소환")
-                break
+        # 매화침 소환은 낙침의 실제 합 승리 발동에서만 처리합니다.
+        # 턴 경계에서 라운드마다 자동 소환하던 기존 로직은 제거했습니다.
         if battle_outcome(battle) is not None:
             battle_ended = True
 
