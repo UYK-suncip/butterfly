@@ -5702,10 +5702,6 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
     for uid in players + enemies:
         ch = CHARACTERS[uid]
         start_effects[uid] = []
-    if any(CHARACTERS[x].get("enemy_preset") == "지난 날의 침낭" for x in enemies):
-        for uid in players + enemies:
-            gained = add_keyword(CHARACTERS[uid], "호흡", 2, lines=start_effects[uid])
-            start_effects[uid].append(f"가급적인 호흡: 호흡 +{gained}")
         if str(ch.get("enemy_preset", "")).startswith("놀아줄래 - "):
             if int(ch.setdefault("statuses", {}).get("술래", 0)) > 0:
                 start_effects[uid].append("놀이: 술래 2")
@@ -5747,6 +5743,10 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
             add_keyword(ch, "탄환", 3)
             start_effects[uid].append("진리의 마법 지팡이: 탄환 3 획득")
         start_effects[uid].extend(apply_turn_start_effects(uid))
+    if any(CHARACTERS[x].get("enemy_preset") == "지난 날의 침낭" for x in enemies):
+        for uid in players + enemies:
+            gained = add_keyword(CHARACTERS[uid], "호흡", 2, lines=start_effects[uid])
+            start_effects[uid].append(f"가급적인 호흡: 호흡 +{gained}")
     costs = {}
     for uid in players + enemies:
         costs[uid] = randomize_combat_cost(uid)
