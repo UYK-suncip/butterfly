@@ -778,6 +778,24 @@ def parse_skill(text: str) -> dict:
                 "amount": int(self_grant_match.group(2)),
             })
             continue
+        self_gain_match = re.match(r"^(?:자신에게|본인에게)\s*(.+?)\s*(\d+)\s*(?:얻음|획득)$", tok)
+        if self_gain_match:
+            effects.append({
+                "chance": 100.0,
+                "target": "본인",
+                "keyword": self_gain_match.group(1).strip(),
+                "amount": int(self_gain_match.group(2)),
+            })
+            continue
+        plain_grant_match = re.match(r"^(.+?)\s*(\d+)\s*부여$", tok)
+        if plain_grant_match:
+            effects.append({
+                "chance": 100.0,
+                "target": "상대",
+                "keyword": plain_grant_match.group(1).strip(),
+                "amount": int(plain_grant_match.group(2)),
+            })
+            continue
         km = KEYWORD_DEF_RE.match(tok)
         if km:
             keyword_defs[km.group(1).strip()] = km.group(2).strip()
@@ -6149,6 +6167,17 @@ def apply_unopposed_hit(attacker: dict, defender: dict, skill: dict, power: int,
             lines.append(f"장검고용세: 정신력 회복 불가, 체력 +{healed}")
     apply_weapon_hit_passives(attacker, defender, skill, int(skill.get("coins", 1)), lines)
     apply_blood_calamity(attacker, defender, lines, label)
+    if not skill.get("_self_keyword_effects_applied"):
+        for effect in skill.get("effects", []):
+            if effect.get("target") != "본인":
+                continue
+            chance = float(effect.get("chance", 100))
+            keyword = str(effect.get("keyword", "")).strip()
+            if keyword and chance_hit(chance):
+                amount = max(1, int(effect.get("amount", 1)))
+                gained = add_keyword(attacker, keyword, amount, lines=lines)
+                lines.append(f"{label}: 자신에게 {keyword} {gained} 획득")
+        skill["_self_keyword_effects_applied"] = True
     for effect in skill.get("effects", []):
         if effect.get("target") == "본인":
             continue
