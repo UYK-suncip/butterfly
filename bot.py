@@ -1474,6 +1474,15 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
                     f"인연: 사망 피해 방지, {recipient['name']}에게 피해 {redirected} 전가"
                 )
                 return 0
+    if (damage >= current_hp and current_hp > 0 and ch.get("armor") == "하얀 트리코튼"
+            and weapon_effects_enabled(ch)
+            and not ch.setdefault("weapon_state", {}).get("하얀 트리코튼_불굴_발동")):
+        ch.setdefault("weapon_state", {})["하얀 트리코튼_불굴_발동"] = True
+        damage = 0
+        healed = apply_healing(ch, max(1, int(ch.get("max_hp", 100)) // 2))
+        ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", []).append(
+            f"하얀 트리코튼 [불굴]: 사망 피해 1회 무시, 체력 +{healed}"
+        )
     ch["hp"] = current_hp - damage
     if (damage > 0 and ch.get("enemy_preset") == "현상소"
             and int(ch.get("hp", 0)) > 0
@@ -1843,6 +1852,8 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
     critical = damage > 0 and (forced_critical or (breath > 0 and chance_hit(min(100, breath * 5))))
     skill["_last_hit_critical"] = bool(critical)
     if critical:
+        if attacker.get("weapon") == "쐐기 창날" and weapon_effects_enabled(attacker):
+            bonus_percent += max(0, int(attacker.setdefault("statuses", {}).get("전장 파악", 0)))
         if int(defender.setdefault("statuses", {}).get("주살[독]", 0)) > 0:
             damage += 2
             lines.append(f"{label}: 주살[독] — 크리티컬 피해 +2")
@@ -9038,6 +9049,27 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     lines.append("변덕스러운자비: 공격을 받아 효과 제거")
                 apply_fate_sword_target_effects(ch, target_ch, found, lines, "공격")
                 apply_wax_skill_hit_effects(ch, target_ch, found, int(found.get("coins", 1)), lines, "공격")
+                if (skill_activates and not evaded and ch.get("weapon") == "쐐기 창날"
+                        and weapon_effects_enabled(ch) and is_wedge_spear_skill(found)):
+                    add_vibration(target_ch, 2)
+                    gained_breath = add_keyword(ch, "호흡", 1, lines=lines)
+                    lines.append(f"울리는 쐐기: 적중 — {target_ch['name']}에게 진동 2 부여, 호흡 +{gained_breath}")
+                    if target_ch.get("armor") == "하얀 트리코튼":
+                        mark = random.choice(("금색 표식", "은색 표식"))
+                        gained_mark = add_keyword(target_ch, mark, 1, lines=lines)
+                        lines.append(f"쐐기 표식: {mark} +{gained_mark}")
+                    if found.get("base_name", found.get("name", "")) in ("꿰뚫기", "꿰뚫기[연계]"):
+                        exploded, pull, staggered = explode_vibration(target_ch)
+                        if exploded:
+                            lines.append(f"바람 휘감기: 진동 {exploded} 폭발, 흐트선 {pull}% 당김" + (" — 흐트러짐" if staggered else ""))
+                        remaining_vibration = max(0, int(target_ch.setdefault("statuses", {}).pop("진동", 0)))
+                        if remaining_vibration:
+                            add_keyword(target_ch, "진동-붕괴", remaining_vibration, lines=lines)
+                            lines.append(f"바람 휘감기: 남은 진동 {remaining_vibration}을 진동-붕괴로 변환")
+                        collapse = max(0, int(target_ch.setdefault("statuses", {}).get("진동-붕괴", 0)))
+                        if collapse:
+                            extra_damage = apply_damage(target_ch, collapse // 2)
+                            lines.append(f"쐐기 박기: 진동-붕괴 {collapse} ÷ 2 — 추가 피해 {extra_damage}")
                 if not is_dead(target_ch):
                     counter_damage = sum(int(e.get("amount", 0)) for e in target_ch.setdefault("turn_defenses", [])
                                           if e.get("kind") == "counter_damage")
