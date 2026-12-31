@@ -8308,11 +8308,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             lines.append(f"원죄 [믿음]: 정신력 {mentality} — 코인 위력 +{coin_bonus}, 최종 위력 +{power_bonus}")
 
     if (not clash_won and not no_clash_action
-            and ch.get("weapon") == "쐐기 창날" and weapon_effects_enabled(ch)
-            and is_wedge_spear_skill(found)):
-        gained = add_keyword(ch, "전장 파악", 3, lines=lines)
-        lines.append(f"도시의 사냥꾼: 합 패배 — 전장 파악 +{gained}")
-    if (not clash_won and not no_clash_action
             and ch.get("enemy_preset") == "소지 아비 마리"):
         before_mental = int(ch.get("mentality", 0))
         ch["mentality"] = clamp_mentality(before_mental - 10)
