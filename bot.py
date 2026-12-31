@@ -2720,6 +2720,8 @@ def load_active_battles() -> dict:
 
 
 ACTIVE_BATTLES: dict = load_active_battles()
+ENEMY_SKILL_TARGETS: dict[str, tuple[str, str, str]] = {}
+ENEMY_SKILL_TARGET_COUNTER = 0
 BATTLE_STARTING_PARTICIPANTS: set[str] = set()
 
 
@@ -10760,8 +10762,13 @@ async def skill_target_autocomplete(interaction: discord.Interaction, current: s
                     pattern_names = [str(forced)] + ([str(extra_forced)] if extra_forced else [])
                 for enemy_skill_name in dict.fromkeys(pattern_names):
                     label = f"{target_name} — {enemy_skill_name}"
-                    value = f"__enemy_skill__:{target_uid}:{enemy_skill_name}"
-                    if len(value) <= 100 and current.lower() in label.lower():
+                    # 실제 적 UID가 길어도 Discord의 autocomplete value 100자 제한에 걸리지 않도록 짧은 토큰을 사용합니다.
+                    global ENEMY_SKILL_TARGET_COUNTER
+                    ENEMY_SKILL_TARGET_COUNTER += 1
+                    token = str(ENEMY_SKILL_TARGET_COUNTER)
+                    ENEMY_SKILL_TARGETS[token] = (battle_key, str(target_uid), enemy_skill_name)
+                    value = f"__enemy_skill__:{token}"
+                    if current.lower() in label.lower():
                         choices.append(app_commands.Choice(name=label[:100], value=value))
 
         return choices[:25]
@@ -10897,9 +10904,13 @@ async def use_skill(
         target_skill_name = None
         if target_uid and target_uid.startswith("__enemy_skill__:"):
             try:
-                _, target_uid, target_skill_name = target_uid.split(":", 2)
-            except ValueError:
-                await reply_error(interaction, "적 스킬 대상 정보가 올바르지 않습니다. 자동완성 목록에서 다시 선택하세요.")
+                token = target_uid.split(":", 1)[1]
+                target_battle_key, resolved_uid, target_skill_name = ENEMY_SKILL_TARGETS[token]
+                if target_battle_key != battle_key:
+                    raise KeyError(token)
+                target_uid = resolved_uid
+            except (ValueError, KeyError):
+                await reply_error(interaction, "적 스킬 대상 정보가 만료되었거나 올바르지 않습니다. 자동완성 목록에서 다시 선택하세요.")
                 return
         opposing_team_ids = battle["enemies"] if uid in battle["players"] else battle["players"]
         if target_uid and target_uid not in participants:
