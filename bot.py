@@ -8140,8 +8140,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         area_attack_weight = 5
     elif ch.get("enemy_preset") == "커다랗고 나쁠 늑대" and special["base_name"] == "포효":
         area_attack_weight = 5
-    elif "광역 난사" in found.get("notes", []) or special.get("spray_area"):
+    elif special.get("spray_area"):
+        # 난사는 탄환 소모 조건으로 발생하는 고정 2가중치 광역 난사입니다.
         area_attack_weight = 2
+    elif "광역 난사" in found.get("notes", []):
+        # 일반 광역 난사는 스킬에 설정된 가중치만큼 1~N명을 무작위 지정합니다.
+        # 대상 수가 가중치보다 적으면 실제 지정 가능한 대상 수까지만 선택합니다.
+        area_attack_weight = max(1, int(found.get("weight", 0))) if int(found.get("weight", 0)) > 0 else 2
     area_attack_target_uids = []
     if area_attack_weight > 0 and int(found.get("coins", 0)) > 0:
         area_candidates = [x for x in other_team if not is_dead(CHARACTERS[x])]
