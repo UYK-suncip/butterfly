@@ -402,8 +402,8 @@ def load_status_keywords() -> list:
         "잔상보": "천살성도-아라야시키의 필연쇄 발동 조건.",
         "검흔": "천살성도-아라야시키를 장착한 자에게 공격받으면 해당 상대에게 천살성도 10 부여.",
         "천살성도": "최대 50. 50에 도달하면 턴 종료 시 공간참-연 발동.",
-        "잔": "효과 없음.",
-        "극": "효과 없음.",
+        "잔": "공간참 사용 시 공간참-잔으로 발동하게 하는 조건 자원.",
+        "극": "3 보유 시 공간참 사용 시 극공간참-절연으로 발동하게 하는 조건 자원.",
         "새어나가는 달빛": "받는 피해량 +4. 육참 합 패배 시 받는 피해량 -2, 육참 합 위력 -2, 육참 코스트 +1.",
         "월광": "수치 1당 받는 피해량 -4, 합 위력 +1, 가중치 +1.",
         "푸른 달빛": "받는 피해량 -2. 육참 합 패배 시 받는 피해량 -3, 육참 합 위력 -4, 육참 코스트 +3.",
@@ -5922,8 +5922,14 @@ def apply_fate_sword_self_effects(attacker: dict, skill: dict, lines: list[str])
         add_keyword(attacker, "극", 1)
         lines.append("공간참-잔: 잔 제거, 극 +1")
     elif skill_name == "극공간참-절연":
-        statuses.pop("극", None)
-        lines.append("극공간참-절연: 극 제거")
+        before = max(0, int(statuses.get("극", 0)))
+        spent = min(3, before)
+        remaining = before - spent
+        if remaining:
+            statuses["극"] = remaining
+        else:
+            statuses.pop("극", None)
+        lines.append(f"극공간참-절연: 극 {spent} 제거 (잔여 {remaining})")
 
 
 def trigger_burn_once(attacker: dict, defender: dict, lines: list[str], label: str) -> int:
@@ -7088,9 +7094,9 @@ def evasion_modifier(ch: dict) -> int:
     return modifier
 
 
-def attempt_evasion(defender: dict, attacker_clash_total: int, incoming_skill: dict,
+def attempt_evasion(attacker: dict, defender: dict, incoming_skill: dict,
                     battle: dict, lines: list[str]) -> bool:
-    """피격자가 별도 회피 합을 굴려, 공격의 기존 합산값보다 높으면 피격을 무효화합니다."""
+    """피격자가 공격자와 별도의 합을 치러 이기면 공격을 회피합니다."""
     raw = str(incoming_skill.get("raw", ""))
     if "상대의 회피 무시" in raw or "회피 불가능" in raw:
         return False
@@ -7104,20 +7110,35 @@ def attempt_evasion(defender: dict, attacker_clash_total: int, incoming_skill: d
     if charges <= 0 and bonus <= 0 and not 잔영실_evasion:
         return False
     if 잔영실_evasion:
-        lines.append(f"잔영실 [연교]: 남은 코스트 {잔영실_cost} — 회피 판정 발동")
+        lines.append(f"잔영실 [연교]: 남은 코스트 {잔영실_cost} — 회피 합 발동")
 
-    rolls, rate = roll_clash(int(defender.get("mentality", 0)))
-    evasion_total = sum(rolls) + bonus
-    dice_text = " + ".join(map(str, rolls)) or "주사위 없음"
-    lines.append(
-        f"{defender['name']} 회피 판정: ({dice_text}) + 보정 {bonus} "
-        f"= {evasion_total} / 기존 합 {attacker_clash_total}"
+    attack_modifier = clash_modifier(attacker, True, incoming_skill)
+    defend_modifier = clash_modifier(defender, False, incoming_skill) + bonus
+    rounds, attacker_won = roll_decisive_clash(
+        int(attacker.get("mentality", 0)),
+        int(defender.get("mentality", 0)),
+        attack_modifier,
+        defend_modifier,
     )
-    if evasion_total <= int(attacker_clash_total):
-        lines.append(f"회피 실패: {evasion_total} ≤ {attacker_clash_total}")
+    for index, result in enumerate(rounds, 1):
+        attack_dice = " + ".join(map(str, result["attack"]))
+        defend_dice = " + ".join(map(str, result["defend"]))
+        lines.append(
+            f"회피 합 {index}회차: {attacker['name']} ({attack_dice}) "
+            f"+ {attack_modifier} = {result['attack_sum']} / "
+            f"{defender['name']} ({defend_dice}) + {defend_modifier} = {result['defend_sum']}"
+        )
+    final = rounds[-1]
+    if attacker_won:
+        lines.append(
+            f"회피 실패: 공격자 합 {final['attack_sum']} > 회피 합 {final['defend_sum']} — 피격"
+        )
         return False
 
-    lines.append(f"회피 성공: {evasion_total} > {attacker_clash_total} — 공격의 피해와 대상 효과 무효")
+    lines.append(
+        f"회피 성공: 회피 합 {final['defend_sum']} > 공격자 합 {final['attack_sum']} — "
+        "공격의 피해와 대상 효과 무효"
+    )
     if charges > 0:
         charges -= 1
         if charges:
@@ -7134,13 +7155,12 @@ def attempt_evasion(defender: dict, attacker_clash_total: int, incoming_skill: d
                         inventory.pop("예지안", None)
                     else:
                         inventory["예지안"] = owned - 1
-            add_keyword(defender, "예지안 과열", 1, lines=lines)
+            add_keyword(defender, "예지안 과열", 1)
             if add_temporary_skill(defender, "처분", battle):
                 lines.append("예지안 소진: 장비 제거, 예지안 과열 +1, 처분 습득")
             else:
                 lines.append("예지안 소진: 장비 제거, 예지안 과열 +1")
     return True
-
 
 def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_team: set[str],
                          uid: str, special: dict, lines: list[str], touched: set[str],
@@ -7901,7 +7921,19 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if int(ch.setdefault("statuses", {}).get("조롱", 0)) <= 0:
             add_keyword(ch, "조롱", 1, cap=1)
             lines.append("어리석구나: 자신에게 조롱 부여")
-    skill_activates = (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False))) and not special.get("oracle_evaded")
+    actor_state = ch.setdefault("weapon_state", {})
+    actor_staggered = (
+        int(ch.setdefault("statuses", {}).get("흐트러짐", 0)) > 0
+        or bool(actor_state.get("staggered_this_turn"))
+        or bool(actor_state.get("staggered_next_turn"))
+    )
+    skill_activates = (
+        (clash_won or no_clash_action or bool(found.get("unbreakable_coin", False)))
+        and not special.get("oracle_evaded")
+        and not actor_staggered
+    )
+    if actor_staggered:
+        lines.append(f"{ch['name']}: 흐트러짐 상태 — 예약한 스킬의 발동 및 부가 효과 취소")
     if (ch.get("enemy_preset") == "지혜의 뱀" and special["base_name"] == "너희의 권리다"
             and clash_context is not None and clash_context.get("kind") == "clash" and not clash_won):
         before_mental = int(ch.get("mentality", 0))
@@ -7950,18 +7982,20 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if ch.get("enemy_preset") == "응룡":
         actual_clash = clash_context is not None and clash_context.get("kind") == "clash" and not no_clash_action
         if special["base_name"] == "낙침" and actual_clash:
-            # 실제 합 판정 결과를 사용한다. 스킬 효과 처리 중 변경될 수 있는
-            # clash_won 대신 합 판정 직후 고정한 actual_clash_won을 기준으로 한다.
-            if actual_clash_won:
-                gained = add_keyword(ch, "매화침", 1, cap=10)
-                minion_uid = f"enemy:{battle.get('thread_id', 'battle')}:maehwa:{time.time_ns()}"
-                minion = new_character("매화침")
-                minion.update({"hp":50,"max_hp":50,"min_cost":0,"max_cost":0,"cost":0,"enemy_preset":"응룡 - 매화침","enemy_type":"환상체 소환수","enemy_grade":"WAW"})
-                CHARACTERS[minion_uid] = minion
-                battle.setdefault("enemies", []).append(minion_uid)
-                battle.setdefault("temporary_participants", []).append(minion_uid)
-                battle.setdefault("queues", {})[minion_uid] = []
-                lines.append(f"낙침: 합 승리 — 매화침 +{gained}, 소환수 출현")
+            # 흐트러진 응룡은 합 승패와 무관하게 낙침의 소환/패배 효과를 발동하지 않습니다.
+            if actor_staggered:
+                lines.append("낙침: 흐트러짐 상태 — 소환 및 패배 효과 발동 취소")
+            elif actual_clash_won:
+                if skill_activates:
+                    gained = add_keyword(ch, "매화침", 1, cap=10)
+                    minion_uid = f"enemy:{battle.get('thread_id', 'battle')}:maehwa:{time.time_ns()}"
+                    minion = new_character("매화침")
+                    minion.update({"hp":50,"max_hp":50,"min_cost":0,"max_cost":0,"cost":0,"enemy_preset":"응룡 - 매화침","enemy_type":"환상체 소환수","enemy_grade":"WAW"})
+                    CHARACTERS[minion_uid] = minion
+                    battle.setdefault("enemies", []).append(minion_uid)
+                    battle.setdefault("temporary_participants", []).append(minion_uid)
+                    battle.setdefault("queues", {})[minion_uid] = []
+                    lines.append(f"낙침: 합 승리 — 매화침 +{gained}, 소환수 출현")
             else:
                 actual = apply_damage(ch, 100)
                 if target_ch is not None:
@@ -8418,18 +8452,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 touched.add(guard_uid)
                 lines.append(f"원호방어 — {guard['name']} 피격 전 합 판정: " + ("방어 성공" if guard_won else "방어 실패"))
                 guarded = guard_won
-            if not guarded and skill_activates and (
-                    actual_clash_won or no_clash_action or found.get("no_clash", False)):
-                # 합 승리 후 피격시키는 공격은 마지막 합산값을,
-                # 일방 공격은 해당 공격의 최종 합산값을 회피 판정의 기준으로 삼습니다.
-                original_attack_total = (
-                    int(clash_rounds[-1].get("attack_sum", 0))
-                    if actual_clash_won and clash_rounds
-                    else int(final_total)
-                )
+            if not guarded and skill_activates:
+                # 공격이 실제로 대상에게 적중하려는 경우, 대상이 공격자와 별도 합을 치릅니다.
                 if int(ch.setdefault("items", {}).get("과거의 손길", 0)) > 0 and int(target_ch.get("mentality", 0)) < 0:
                     found["raw"] = str(found.get("raw", "")) + " [상대의 회피 무시]"
-                evaded = attempt_evasion(target_ch, original_attack_total, found, battle, lines)
+                evaded = attempt_evasion(ch, target_ch, found, battle, lines)
             if guarded or evaded or not skill_activates:
                 reason = "원호방어" if guarded else ("회피" if evaded else "합 판정")
                 lines.append(f"{target_ch['name']} 피격 없음 ({reason})")
