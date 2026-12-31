@@ -10726,7 +10726,7 @@ async def skill_autocomplete(interaction: discord.Interaction, current: str):
 async def skill_target_autocomplete(interaction: discord.Interaction, current: str):
     selected_user = getattr(interaction.namespace, "user", None)
     uid = str(getattr(selected_user, "id", selected_user) or interaction.user.id)
-    _, battle = find_battle_for_interaction(interaction, uid)
+    battle_key, battle = find_battle_for_interaction(interaction, uid)
     if battle and uid in battle["players"] + battle["enemies"]:
         opposing = battle["enemies"] if uid in battle["players"] else battle["players"]
         choices = []
