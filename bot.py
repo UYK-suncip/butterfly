@@ -10404,7 +10404,7 @@ async def progress_turn(interaction: discord.Interaction):
                     p_won = p_total > e_total
                     loser_char = e_char if p_won else p_char
                     loser_skill = e_found if p_won else p_found
-                    if loser_char.get("weapon") == "쐐기 창날" and weapon_effects_enabled(loser_char) and is_wedge_spear_skill(loser_skill):
+                    if loser_char.get("artifact") == "쐐기 창날" and weapon_effects_enabled(loser_char) and is_wedge_spear_skill(loser_skill):
                         gained = add_keyword(loser_char, "전장 파악", 3, lines=progress_lines)
                         progress_lines.append(f"도시의 사냥꾼: 합 패배 — {loser_char['name']} 전장 파악 +{gained}")
                     winner_uid = p_uid if p_won else e_uid
