@@ -9747,13 +9747,17 @@ async def progress_turn(interaction: discord.Interaction):
                         "opponent_skill_name": p_action.get("skill"),
                     }
                 else:
+                    # 이 시점의 지역변수 e_action/p_action은 페어링 준비 루프의
+                    # 마지막 반복값일 수 있으므로, 해당 합 쌍에 저장된 행동을 참조한다.
+                    paired_player_action = clash_holder["player_action"]
+                    paired_enemy_action = clash_holder["enemy_action"]
                     contexts[p_uid] = {
                         "kind": "unopposed", "rounds": [], "won": False, "no_clash": True, "opponent_uid": e_uid,
-                        "opponent_skill_name": e_action.get("skill"),
+                        "opponent_skill_name": paired_enemy_action.get("skill"),
                     }
                     contexts[e_uid] = {
                         "kind": "unopposed", "rounds": [], "won": False, "no_clash": True, "opponent_uid": p_uid,
-                        "opponent_skill_name": p_action.get("skill"),
+                        "opponent_skill_name": paired_player_action.get("skill"),
                     }
                 clash_holder["contexts"] = contexts
                 clash_holder["resolved"] = True
