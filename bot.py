@@ -3006,6 +3006,7 @@ async def force_end_battle(interaction: discord.Interaction, key: str, battle: d
         ch = CHARACTERS.get(uid)
         if ch is None:
             continue
+        ch["hp"] = max(1, int(ch.get("max_hp", 100)))
         ch["statuses"] = {}
         ch["turn_defenses"] = []
         ch["shield"] = 0
@@ -10603,9 +10604,11 @@ async def progress_turn(interaction: discord.Interaction):
                 f"제독비책 ×1 / 식검사적세 {skill_reward_text}"
             )
         for participant_uid in players + enemies:
-            CHARACTERS[participant_uid]["statuses"] = {}
-            CHARACTERS[participant_uid]["turn_defenses"] = []
-            CHARACTERS[participant_uid]["shield"] = 0
+            participant = CHARACTERS[participant_uid]
+            participant["hp"] = max(1, int(participant.get("max_hp", 100)))
+            participant["statuses"] = {}
+            participant["turn_defenses"] = []
+            participant["shield"] = 0
             weapon_state = CHARACTERS[participant_uid].setdefault("weapon_state", {})
             weapon_state.pop("next_turn_evasion_bonus", None)
             weapon_state.pop("turn_evasion_bonus", None)
