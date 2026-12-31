@@ -7985,15 +7985,18 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             # 매화침 소환수는 낙침의 합 승리 후 정상 발동에서만 생성합니다.
             if actor_staggered:
                 lines.append("낙침: 흐트러짐 상태 — 효과 발동 취소")
-            elif actual_clash_won and skill_activates:
-                minion_uid = f"enemy:{battle.get('thread_id', 'battle')}:maehwa:{time.time_ns()}"
-                minion = new_character("매화침")
-                minion.update({"hp":50,"max_hp":50,"min_cost":0,"max_cost":0,"cost":0,"enemy_preset":"응룡 - 매화침","enemy_type":"환상체 소환수","enemy_grade":"WAW"})
-                CHARACTERS[minion_uid] = minion
-                battle.setdefault("enemies", []).append(minion_uid)
-                battle.setdefault("temporary_participants", []).append(minion_uid)
-                battle.setdefault("queues", {})[minion_uid] = []
-                lines.append("낙침: 합 승리 — 매화침 소환수 출현")
+            elif actual_clash_won:
+                if skill_activates:
+                    minion_uid = f"enemy:{battle.get('thread_id', 'battle')}:maehwa:{time.time_ns()}"
+                    minion = new_character("매화침")
+                    minion.update({"hp":50,"max_hp":50,"min_cost":0,"max_cost":0,"cost":0,"enemy_preset":"응룡 - 매화침","enemy_type":"환상체 소환수","enemy_grade":"WAW"})
+                    CHARACTERS[minion_uid] = minion
+                    battle.setdefault("enemies", []).append(minion_uid)
+                    battle.setdefault("temporary_participants", []).append(minion_uid)
+                    battle.setdefault("queues", {})[minion_uid] = []
+                    lines.append("낙침: 합 승리 — 매화침 소환수 출현")
+                else:
+                    lines.append("낙침: 합 승리 — 스킬 발동 취소, 소환 없음")
             else:
                 actual = apply_damage(ch, 100)
                 if target_ch is not None:
