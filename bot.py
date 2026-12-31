@@ -1448,6 +1448,7 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
                 return 0
     ch["hp"] = current_hp - damage
     if (damage > 0 and ch.get("enemy_preset") == "현상소"
+            and int(ch.get("hp", 0)) > 0
             and int(ch.get("hp", 0)) * 2 < max(1, int(ch.get("max_hp", 250)))
             and not ch.setdefault("weapon_state", {}).get("현상소_재상영_발동")):
         _, projection_battle = find_battle_for_character(ch)
@@ -10595,7 +10596,7 @@ async def progress_turn(interaction: discord.Interaction):
             if participant_uid not in temporary_ids:
                 await refresh_sheet(participant_uid)
         if outcome == "players" and any(
-                CHARACTERS.get(uid, {}).get("enemy_preset") == "현상소"
+                battle.get("enemy_ai", {}).get(uid, {}).get("preset") == "현상소"
                 for uid in enemies):
             for winner_uid in players:
                 winner = CHARACTERS.get(winner_uid)
