@@ -8611,16 +8611,18 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             hand_bonus = 0
             katou_active = ch.get("artifact") == "카토우"
             consumed = {}
+            total_pairs = 0
             for key in hand_keys:
                 count = max(0, int(ch.setdefault("statuses", {}).get(key, 0)))
                 pairs = count // 2
-                hand_bonus += pairs * 6
+                total_pairs += pairs
                 remaining = count % 2 if katou_active else 0
                 consumed[key] = count - remaining
                 if remaining:
                     ch["statuses"][key] = remaining
                 else:
                     ch["statuses"].pop(key, None)
+            hand_bonus = total_pairs * 5
             special["flat_power"] += hand_bonus
             if katou_active:
                 lines.append(
@@ -11037,7 +11039,7 @@ def build_skill_info_embed(ch: dict, skill: dict, cost_before: int, cost_paid: i
         bonus = int(statuses.get("청벚꽃", 0)) // 2 * 2
         gimmick_lines.append(f"청벚꽃: 최종 위력 +{bonus}")
     elif name == "코오쟌":
-        bonus = sum((int(statuses.get(k, 0)) // 2) * 6 for k in ("송학", "억새", "청벚꽃"))
+        bonus = sum(int(statuses.get(k, 0)) // 2 for k in ("송학", "억새", "청벚꽃")) * 5
         gimmick_lines.append(f"송학·억새·청벚꽃 소모 시 추가 위력 +{bonus}")
         if ch.get("armor") == "쿠로후쿠":
             gimmick_lines.append("쿠로후쿠 [격일]: 합 위력 +3")
