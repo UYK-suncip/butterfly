@@ -488,12 +488,7 @@
           "effects": [
             {
               "target": "self",
-              "next_turn_status": "흐려지는 정체성",
-              "amount": 1
-            },
-            {
-              "target": "self",
-              "shield": 20
+              "shield": 5
             }
           ]
         },
@@ -525,12 +520,12 @@
           "effects": [
             {
               "target": "self",
-              "status": "흐려지는 정체성",
-              "amount": 1
+              "shield": 10
             },
             {
               "target": "self",
-              "shield": 15
+              "status": "흐려지는 정체성",
+              "amount": 1
             }
           ]
         }
