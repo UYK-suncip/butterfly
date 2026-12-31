@@ -477,6 +477,14 @@
         "turn_start_damage": 10,
         "turn_start_clash_power": 1
       }
+    },
+    {
+      "name": "비디오테이프",
+      "type": "passive",
+      "desc": "비소모 아이템. [합 위력 +3] [경험, 기억: 같은 스킬을 3회 사용하면 해당 스킬의 코스트 -1 (전투당 1회)]",
+      "passive": {
+        "clash_power": 3
+      }
     }
   ]
 }
