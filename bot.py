@@ -10098,8 +10098,6 @@ async def progress_turn(interaction: discord.Interaction):
                         and not is_dead(CHARACTERS[p_uid]) and not is_dead(CHARACTERS[e_uid])):
                     p_skill = battle_skill_for_action(p_uid, clash_holder["player_action"])
                     e_skill = battle_skill_for_action(e_uid, clash_holder["enemy_action"])
-                    if p_skill is None or e_skill is None:
-                        clash_holder["can_clash"] = False
                     p_char, e_char = CHARACTERS[p_uid], CHARACTERS[e_uid]
                     p_found, _ = prepare_effective_skill(p_skill, p_char, p_uid, set(players))
                     e_found, _ = prepare_effective_skill(e_skill, e_char, e_uid, set(enemies))
