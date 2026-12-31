@@ -7200,6 +7200,12 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
                 skill["name"], skill["coins"], skill["value"] = skill["name"] + "[연계]", 5, 8
                 special["linked_uid"], special["variant"], special["mental_gain"] = linked, "연계", 20
     if name == "꿰뚫기":
+        if ch.get("weapon") == "쐐기 창날" and weapon_effects_enabled(ch):
+            field_reading = max(0, int(ch.setdefault("statuses", {}).get("전장 파악", 0)))
+            if field_reading >= 7:
+                skill["weight"] = max(int(skill.get("weight", 0)), 2)
+            if field_reading >= 14:
+                skill["weight"] = max(int(skill.get("weight", 0)), 3)
         linked = find_ally_with_gear(own_team, uid, "라미에르[여명]", "라미에르[황혼]", "여명", "황혼")
         if linked:
             skill["name"], skill["coins"], skill["value"] = "꿰뚫기[연계]", 4, 3
@@ -8253,6 +8259,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             lines.append(f"악독: 합 중 코인 {removed_total}개 제거로 피해 {actual}")
     # 합 판정은 턴 진행 단계에서만 생성합니다. 여기서는 두 번째 합을 굴리지 않습니다.
     if (clash_context is not None and not no_clash_action and not found.get("no_clash", False)
+            and ch.get("weapon") == "쐐기 창날" and weapon_effects_enabled(ch)
+            and is_wedge_spear_skill(found)):
+        gained = add_keyword(ch, "전장 파악", 1, lines=lines)
+        lines.append(f"도시의 사냥꾼: 합 시작 — 전장 파악 +{gained}")
+    if (clash_context is not None and not no_clash_action and not found.get("no_clash", False)
             and ch.get("weapon") == "원죄" and weapon_effects_enabled(ch)):
         gained_sin = add_keyword(ch, "죄", 1)
         lines.append(f"원죄 [내 탓이오]: 합 시작 — 죄 +{gained_sin}")
@@ -8279,6 +8290,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if coin_bonus or power_bonus:
             lines.append(f"원죄 [믿음]: 정신력 {mentality} — 코인 위력 +{coin_bonus}, 최종 위력 +{power_bonus}")
 
+    if (not clash_won and not no_clash_action
+            and ch.get("weapon") == "쐐기 창날" and weapon_effects_enabled(ch)
+            and is_wedge_spear_skill(found)):
+        gained = add_keyword(ch, "전장 파악", 3, lines=lines)
+        lines.append(f"도시의 사냥꾼: 합 패배 — 전장 파악 +{gained}")
     if (not clash_won and not no_clash_action
             and ch.get("enemy_preset") == "소지 아비 마리"):
         before_mental = int(ch.get("mentality", 0))
@@ -8314,6 +8330,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         and not special.get("oracle_evaded")
         and not actor_staggered
     )
+    if (skill_activates and target_ch is not None and ch.get("weapon") == "쐐기 창날"
+            and weapon_effects_enabled(ch) and is_wedge_spear_skill(found)):
+        add_vibration(target_ch, 2)
+        gained_breath = add_keyword(ch, "호흡", 1, lines=lines)
+        lines.append(f"울리는 쐐기: 스킬 사용 — {target_ch['name']}에게 진동 2 부여, 호흡 +{gained_breath}")
     if (ch.get("enemy_preset") == "노동과 헌신"
             and special["base_name"] == "사직서 던지기"
             and clash_context.get("kind") == "clash" and not actual_clash_won):
