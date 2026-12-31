@@ -8012,9 +8012,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if special["base_name"] == "용권" and actual_clash and not clash_won and target_ch is not None:
             add_keyword(target_ch, "변덕스러운자비", 1)
             lines.append(f"용권: 합 패배 — {target_ch['name']}에게 변덕스러운자비 부여")
-        if special["base_name"] == "용지첨" and skill_activates:
+        if special["base_name"] == "용지첨" and skill_activates and (
+                clash_context is None or clash_context.get("kind") != "clash" or actual_clash_won):
             ch.setdefault("weapon_state", {})["응룡_pending_maehwacheom"] = 1
             lines.append("용지첨: 다음 턴 매화첨 +1 예약")
+        elif special["base_name"] == "용지첨" and actual_clash and not actual_clash_won:
+            lines.append("용지첨: 합 패배 — 다음 턴 매화첨 획득 취소")
         if special.get("consume_maehwa") and skill_activates:
             spent = int(ch.setdefault("statuses", {}).pop("매화침", 0))
             lines.append(f"역린지화: 매화침 {spent} 전부 소모")
