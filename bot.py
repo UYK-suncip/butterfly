@@ -1785,10 +1785,20 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
     bird_skill = str(skill.get("base_name", skill.get("name", "")))
     if attacker.get("enemy_preset") == "벽새" and bird_skill in ("새의 발버둥", "모조된 날개") and skill.get("_wallbird_bonus_allowed", True):
         sinking = max(0, int(defender.setdefault("statuses", {}).get("침잠", 0)))
-        multiplier = 1.5 if bird_skill == "새의 발버둥" else 5
-        bonus = int(sinking * multiplier)
-        damage += bonus
+        if bird_skill == "새의 발버둥":
+            power_bonus = min(5, sinking // 2)
+            final_power += power_bonus
+            bonus = int(sinking * 1.5)
+            if power_bonus:
+                lines.append(f"새의 발버둥: 침잠 {sinking} — 최종 위력 +{power_bonus}")
+        else:
+            bonus = int(sinking * (2 if skill.get("_wallbird_loss_extra_damage") else 5))
+        damage = calculate_damage(final_power, attacker, defender, skill)
         if bonus:
+            if skill.get("_wallbird_loss_extra_damage"):
+                skill["_wallbird_extra_after_percent"] = bonus
+            else:
+                damage += bonus
             lines.append(f"벽새 [{bird_skill}]: 침잠 {sinking} 비례 추가 피해 +{bonus}")
     damage += int(skill.get("damage_flat_bonus", 0))
     if attacker.get("enemy_preset") == "낙상(落想)":
@@ -1844,6 +1854,10 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
     if damage > 0 and bonus_percent:
         damage = max(0, int(damage * (1 + bonus_percent / 100)))
         lines.append(f"{label}: 피해량 {bonus_percent:+d}%")
+    wallbird_extra = max(0, int(skill.pop("_wallbird_extra_after_percent", 0)))
+    if wallbird_extra:
+        damage += wallbird_extra
+        lines.append(f"모조된 날개: 합 패배 추가 피해 +{wallbird_extra} (피해량 감소 적용 후)")
     field_bonus = field_damage_bonus(attacker)
     if damage > 0 and field_bonus:
         damage = max(0, int(damage * (1 + field_bonus / 100)))
@@ -2341,6 +2355,17 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     statuses = ch.setdefault("statuses", {})
     lines = []
     _, start_battle = find_battle_for_character(ch)
+    if ch.get("enemy_preset") == "벽새" and start_battle:
+        bird_state = ch.setdefault("weapon_state", {})
+        current_round = int(start_battle.get("round", 1))
+        if int(bird_state.get("벽새_기시감_턴", 0)) != current_round:
+            everyone = list(dict.fromkeys(start_battle.get("players", []) + start_battle.get("enemies", [])))
+            for target_uid in everyone:
+                target = CHARACTERS.get(target_uid)
+                if target and not is_dead(target):
+                    gained = add_keyword(target, "침잠", 2)
+                    lines.append(f"기시감: {target.get('name', target_uid)} 침잠 +{gained}")
+            bird_state["벽새_기시감_턴"] = current_round
     if (ch.get("armor") == "하얀 트리코튼" and start_battle
             and int(start_battle.get("round", 1)) == 1):
         ch.setdefault("weapon_state", {}).pop("하얀 트리코튼_불굴_발동", None)
@@ -5865,8 +5890,8 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
             ch.setdefault("weapon_state", {}).pop(tibia_key, None)
         if ch.get("enemy_preset") == "벽새":
             ch.setdefault("weapon_state", {}).pop("벽새_오감획득_위력감소", None)
-            if ch.setdefault("statuses", {}).pop("오감", 0):
-                start_effects.setdefault(uid, []).append("모조된 날개: 전투 시작 시 오감 소모")
+            ch.setdefault("weapon_state", {}).pop("벽새_기시감_턴", None)
+            ch.setdefault("weapon_state", {}).pop("벽새_거울_발동턴", None)
         if ch.get("enemy_preset") == "응룡":
             ch.setdefault("weapon_state", {})["응룡_phase"] = 1
             ch.setdefault("weapon_state", {})["응룡_maehwacheom"] = 0
@@ -6094,8 +6119,8 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
 
     if gained > 0 and keyword == "오감" and ch.get("enemy_preset") == "벽새":
         state = ch.setdefault("weapon_state", {})
-        state["벽새_오감획득_위력감소"] = int(state.get("벽새_오감획득_위력감소", 0)) + 2 * gained
-        message = f"그려진 날개: 오감 획득 — 최종 위력 -{2 * gained}"
+        state["벽새_오감획득_위력감소"] = int(state.get("벽새_오감획득_위력감소", 0)) + gained
+        message = f"그려진 날개: 오감 획득 — 최종 위력 -{gained}"
         if lines is not None:
             lines.append(message)
         else:
@@ -7427,6 +7452,8 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
             modifier += min(3, breath // 4)
         elif base_name == "고통 함께하기":
             modifier += min(5, breath // 8)
+    if ch.get("enemy_preset") == "벽새" and base_name == "그려내라":
+        modifier += min(3, max(0, int(skill.get("_target_sinking", 0))) // 3)
     if (ch.get("enemy_preset") == "벽새"
             and base_name in ("새의 발버둥", "모조된 날개")
             and int(skill.get("_target_torn_wing", 0)) > 0):
@@ -8455,16 +8482,18 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if target_ch is not None and int(target_ch.setdefault("statuses", {}).get("찢어진 날개", 0)) > 0:
             found["_target_torn_wing"] = int(target_ch["statuses"]["찢어진 날개"])
         actual_clash = clash_context is not None and clash_context.get("kind") == "clash" and not no_clash_action
-        found["_wallbird_bonus_allowed"] = not actual_clash or clash_won
+        found["_wallbird_bonus_allowed"] = not actual_clash or clash_won or bird_name == "모조된 날개"
         if actual_clash and not clash_won and bird_name == "모조된 날개":
             found["damage_bonus_percent"] = int(found.get("damage_bonus_percent", 0)) - 80
-            lines.append("모조된 날개: 합 패배 — 피해량 -80%, 추가 효과 무효")
+            found["_wallbird_loss_extra_damage"] = True
+            consumed = max(0, int(ch.setdefault("statuses", {}).pop("오감", 0)))
+            lines.append(f"모조된 날개: 합 패배 — 피해량 -80%, 오감 {consumed} 소모, 침잠 비례 추가 피해 ×2")
         if actual_clash and not clash_won and bird_name == "경고 울음" and target_ch is not None:
             for enemy_uid in other_team:
                 enemy = CHARACTERS.get(enemy_uid)
                 if enemy is not None and not is_dead(enemy):
-                    add_keyword(enemy, "침잠", 5)
-            lines.append("경고 울음: 합 패배 — 모든 적에게 침잠 5")
+                    add_keyword(enemy, "침잠", 10)
+            lines.append("경고 울음: 합 패배 — 모든 적에게 침잠 10")
     if ch.get("enemy_preset") == "응룡":
         actual_clash = clash_context is not None and clash_context.get("kind") == "clash" and not no_clash_action
         if special["base_name"] == "낙침" and actual_clash:
@@ -9081,6 +9110,17 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     target_ch["statuses"]["늑대"] = 1
                     lines.append(f"개와 늑대의 시간: {target_ch['name']} — 늑대에게 처치되어 늑대로 변경")
                 apply_received_hit_passive(target_ch, lines, "공격", ch)
+                if skill_activates and not evaded and ch.get("enemy_preset") == "벽새":
+                    bird_skill_name = str(special.get("base_name", ""))
+                    if bird_skill_name == "쪼아대기":
+                        gained_breath = add_keyword(ch, "호흡", 1, lines=lines)
+                        lines.append(f"쪼아대기: 호흡 +{gained_breath}")
+                        if int(target_ch.get("mentality", 0)) < 15:
+                            gained_sinking = add_keyword(target_ch, "침잠", 2, lines=lines)
+                            lines.append(f"쪼아대기: 대상 정신력 15 미만 — 침잠 +{gained_sinking}")
+                    elif bird_skill_name == "그려내라":
+                        gained_breath = add_keyword(ch, "호흡", 2, lines=lines)
+                        lines.append(f"그려내라: 호흡 +{gained_breath}")
                 if skill_activates and not evaded and ch.get("enemy_preset") == "지난 날의 침낭":
                     base_skill_name = special["base_name"]
                     if base_skill_name in ("깨물기", "아작내기"):
@@ -10318,10 +10358,14 @@ async def progress_turn(interaction: discord.Interaction):
                         trigger_special_burn_once(p_char, e_char, progress_lines, "모두 지옥으로 오라 — 합 시작")
                         if target_was_alive and is_dead(e_char):
                             clash_holder["_snake_hell_kill_uid"] = e_uid
-                    if e_char.get("enemy_preset") == "벽새" and int(p_status.get("찢어진 날개", 0)) > 0 and e_found.get("base_name") in ("새의 발버둥", "모조된 날개"):
-                        e_found["_target_torn_wing"] = int(p_status.get("찢어진 날개", 0))
-                    if p_char.get("enemy_preset") == "벽새" and int(e_status.get("찢어진 날개", 0)) > 0 and p_found.get("base_name") in ("새의 발버둥", "모조된 날개"):
-                        p_found["_target_torn_wing"] = int(e_status.get("찢어진 날개", 0))
+                    if e_char.get("enemy_preset") == "벽새":
+                        e_found["_target_sinking"] = max(0, int(p_status.get("침잠", 0)))
+                        if int(p_status.get("찢어진 날개", 0)) > 0 and e_found.get("base_name") in ("새의 발버둥", "모조된 날개"):
+                            e_found["_target_torn_wing"] = int(p_status.get("찢어진 날개", 0))
+                    if p_char.get("enemy_preset") == "벽새":
+                        p_found["_target_sinking"] = max(0, int(e_status.get("침잠", 0)))
+                        if int(e_status.get("찢어진 날개", 0)) > 0 and p_found.get("base_name") in ("새의 발버둥", "모조된 날개"):
+                            p_found["_target_torn_wing"] = int(e_status.get("찢어진 날개", 0))
                     if int(p_status.get("개", 0)) > 0 and int(e_status.get("늑대", 0)) > 0:
                         mental_loss = apply_mental_damage(p_char, 2, progress_lines, "개와 늑대의 시간")
                         progress_lines.append(f"개와 늑대의 시간 [개]: 늑대와 합 시작 — 정신력 -{mental_loss}")
