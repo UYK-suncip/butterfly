@@ -9735,9 +9735,14 @@ async def progress_turn(interaction: discord.Interaction):
                             f"{CHARACTERS[e_uid]['name']} ({'패배' if p_won else '승리'}):",
                         )
                         await update_progress()
+                    # 이 합 쌍의 행동은 clash_holder에 고정되어 있다.
+                    # progress_turn의 바깥 페어링 루프 변수는 다른 행동 처리 중
+                    # None 또는 다른 참가자의 행동으로 바뀔 수 있다.
+                    paired_player_action = clash_holder["player_action"]
+                    paired_enemy_action = clash_holder["enemy_action"]
                     contexts[p_uid] = {
                         "kind": "clash", "rounds": clash_rounds, "won": p_won, "opponent_uid": e_uid,
-                        "opponent_skill_name": e_action.get("skill"),
+                        "opponent_skill_name": paired_enemy_action.get("skill"),
                     }
                     contexts[e_uid] = {
                         "kind": "clash", "rounds": [{
@@ -9748,7 +9753,7 @@ async def progress_turn(interaction: discord.Interaction):
                             "tiebreak": {"attack": "defend", "defend": "attack"}.get(rd.get("tiebreak")),
                         } for rd in clash_rounds],
                         "won": not p_won, "opponent_uid": p_uid,
-                        "opponent_skill_name": p_action.get("skill"),
+                        "opponent_skill_name": paired_player_action.get("skill"),
                     }
                 else:
                     # 이 시점의 지역변수 e_action/p_action은 페어링 준비 루프의
