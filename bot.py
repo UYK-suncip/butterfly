@@ -9085,6 +9085,7 @@ async def progress_turn(interaction: discord.Interaction):
         enemy = CHARACTERS.get(enemy_uid)
         if not enemy or is_dead(enemy) or queues.get(enemy_uid):
             continue
+        opposing_team = enemies if enemy_uid in players else players
         preset = load_enemy_presets().get(ai.get("preset"), {})
         skills = load_skills()
         pattern = preset.get("pattern", [])
