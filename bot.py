@@ -2490,8 +2490,13 @@ def load_skills() -> dict:
     if not SKILL_FILE.exists():
         _atomic_write(SKILL_FILE, DEFAULT_SKILLS)
     try:
-        lines = json.loads(SKILL_FILE.read_text(encoding="utf-8")).get("skills", [])
-    except json.JSONDecodeError:
+        data = json.loads(SKILL_FILE.read_text(encoding="utf-8"))
+        lines = data.get("skills", []) if isinstance(data, dict) else []
+        if not isinstance(lines, list):
+            lines = []
+        if not lines:
+            lines = DEFAULT_SKILLS["skills"]
+    except (json.JSONDecodeError, OSError):
         print("skills.json 형식 오류 - 기본 목록을 사용합니다.")
         lines = DEFAULT_SKILLS["skills"]
 
