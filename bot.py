@@ -7080,7 +7080,7 @@ def evasion_modifier(ch: dict) -> int:
 
 def attempt_evasion(defender: dict, attacker_clash_total: int, incoming_skill: dict,
                     battle: dict, lines: list[str]) -> bool:
-    """합 패배자가 별도 회피 합을 굴려, 상대의 기존 합산값보다 높으면 피격을 무효화합니다."""
+    """피격자가 별도 회피 합을 굴려, 공격의 기존 합산값보다 높으면 피격을 무효화합니다."""
     raw = str(incoming_skill.get("raw", ""))
     if "상대의 회피 무시" in raw or "회피 불가능" in raw:
         return False
@@ -8408,10 +8408,14 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 touched.add(guard_uid)
                 lines.append(f"원호방어 — {guard['name']} 피격 전 합 판정: " + ("방어 성공" if guard_won else "방어 실패"))
                 guarded = guard_won
-            if (not guarded and skill_activates and actual_clash_won
-                    and not no_clash_action and not found.get("no_clash", False)):
+            if not guarded and skill_activates and (
+                    actual_clash_won or no_clash_action or found.get("no_clash", False)):
+                # 합 승리 후 피격시키는 공격은 마지막 합산값을,
+                # 일방 공격은 해당 공격의 최종 합산값을 회피 판정의 기준으로 삼습니다.
                 original_attack_total = (
-                    int(clash_rounds[-1].get("attack_sum", 0)) if clash_rounds else 0
+                    int(clash_rounds[-1].get("attack_sum", 0))
+                    if actual_clash_won and clash_rounds
+                    else int(final_total)
                 )
                 if int(ch.setdefault("items", {}).get("과거의 손길", 0)) > 0 and int(target_ch.get("mentality", 0)) < 0:
                     found["raw"] = str(found.get("raw", "")) + " [상대의 회피 무시]"
