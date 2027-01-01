@@ -4077,8 +4077,7 @@ class SkillReplacementView(discord.ui.View):
         )
 
 
-@bot.tree.command(name="기술수련", description="이화 수련장에서 스킬을 무작위로 습득합니다. (관리자 전용)")
-@app_commands.default_permissions(administrator=True)
+@bot.tree.command(name="기술수련", description="이화 수련장에서 스킬을 무작위로 습득합니다.")
 @app_commands.describe(training="수련 단계", user="수련할 캐릭터")
 @app_commands.choices(training=[
     app_commands.Choice(name="기본수련 (흰 매듭 ×1)", value="기본수련"),
@@ -4086,9 +4085,6 @@ class SkillReplacementView(discord.ui.View):
     app_commands.Choice(name="심화수련 (흰 매듭 ×5)", value="심화수련"),
 ])
 async def skill_training(interaction: discord.Interaction, training: app_commands.Choice[str], user: discord.User):
-    if not is_server_admin(interaction):
-        await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
-        return
     uid = str(user.id)
     ch = CHARACTERS.get(uid)
     if not ch:
