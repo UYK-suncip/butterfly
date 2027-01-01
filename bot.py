@@ -10986,6 +10986,38 @@ async def progress_turn(interaction: discord.Interaction):
                 "낙상 격파 보상: 제독검보(提督劒譜) ×1, 미련 서린 칼끝 ×1, "
                 f"제독비책 ×1 / 식검사적세 {skill_reward_text}"
             )
+        # 일반 전투에서 플레이어 팀이 승리한 경우에만 붉은 실을 지급합니다.
+        # 플레이어 간 전투, 환상체 전투, 히든 보스(낙상 등)는 보상 대상에서 제외합니다.
+        temporary_ids = set(battle.get("temporary_participants", []))
+        enemy_characters = [CHARACTERS[uid] for uid in enemies if uid in CHARACTERS]
+        is_player_battle = any(
+            uid not in temporary_ids and not CHARACTERS.get(uid, {}).get("enemy_preset")
+            for uid in enemies
+        )
+        is_abnormality_battle = any(
+            character.get("enemy_type") == "환상체"
+            for character in enemy_characters
+        )
+        is_hidden_boss_battle = any(
+            character.get("enemy_type") == "히든 보스"
+            or character.get("enemy_preset") == "낙상(落想)"
+            for character in enemy_characters
+        )
+        if (outcome == "players" and not is_player_battle
+                and not is_abnormality_battle and not is_hidden_boss_battle):
+            rewarded_players = [
+                uid for uid in players
+                if uid not in temporary_ids and uid in CHARACTERS
+            ]
+            for winner_uid in rewarded_players:
+                inventory = CHARACTERS[winner_uid].setdefault("currencies", {})
+                inventory["붉은 실"] = int(inventory.get("붉은 실", 0)) + 1
+                touched.add(winner_uid)
+            if rewarded_players:
+                progress_lines.append(
+                    f"전투 승리 보상: 승리한 플레이어 {len(rewarded_players)}명에게 **붉은 실 ×1** 지급"
+                )
+
         for participant_uid in players + enemies:
             participant = CHARACTERS[participant_uid]
             participant["hp"] = max(1, int(participant.get("max_hp", 100)))
