@@ -1622,6 +1622,18 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
         damage = current_hp
         indomitable_triggered = True
     ch["hp"] = current_hp - damage
+    if (damage > 0 and ch.get("enemy_preset") == "고치의 과거"
+            and current_hp > int(ch["hp"]) and int(ch["hp"]) <= max(1, int(ch.get("max_hp", 180)) * 0.10)):
+        state = ch.setdefault("weapon_state", {})
+        if not state.get("고치의 과거_나생회귀_발동"):
+            state["고치의 과거_나생회귀_발동"] = True
+            state["고치의 과거_나생회귀_대기"] = True
+            _, return_battle = find_battle_for_character(ch)
+            if return_battle:
+                return_uid = next((member_uid for member_uid in return_battle.get("enemies", []) + return_battle.get("players", []) if CHARACTERS.get(member_uid) is ch), None)
+                if return_uid:
+                    return_battle.setdefault("queues", {})[return_uid] = []
+            state.setdefault("pending_turn_result_lines", []).append("과거의 나생: 체력 10% 이하 — 모든 예약 행동 취소, 나생-회귀 발동 예약")
     if indomitable_triggered:
         healed = apply_healing(ch, max(1, int(ch.get("max_hp", 100)) // 2))
         ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", []).append(
@@ -8722,6 +8734,19 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             found["unbreakable_coin"] = True
         if past >= 9:
             special["flat_power"] = int(special.get("flat_power", 0)) + 3
+    if ch.get("enemy_preset") == "고치의 과거" and special["base_name"] == "나생-회귀":
+        nasaeng = max(0, int(ch.setdefault("statuses", {}).get("나생", 0)))
+        bonus = 3 * (nasaeng // 111)
+        if bonus:
+            special["flat_power"] = int(special.get("flat_power", 0)) + bonus
+            lines.append(f"나생-회귀: 나생 {nasaeng} — 최종 위력 +{bonus}")
+        if clash_context.get("kind") == "clash" and not clash_context.get("won", False):
+            found["damage_multiplier"] = float(found.get("damage_multiplier", 1.0)) * 0.25
+            current_nasaeng = max(0, int(ch.setdefault("statuses", {}).get("나생", 0)))
+            ch["statuses"]["나생"] = current_nasaeng // 2
+            if ch["statuses"]["나생"] <= 0:
+                ch["statuses"].pop("나생", None)
+            lines.append(f"나생-회귀: 합 패배 — 피해량 75% 감소, 나생 {current_nasaeng} → {current_nasaeng // 2}")
     if ch.get("enemy_preset") == "지혜의 뱀":
         if special["base_name"] == "죽음이 다가오겠지":
             found["power_reduction_resistance"] = 0.5
@@ -9321,6 +9346,33 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         if ch.get("artifact") == "사소취대(捨小取大)":
             special["flat_power"] += 5
             lines.append("사소취대 [불가위야]: 파괴불가코인 파괴 — 최종 위력 +5")
+    if (skill_activates and ch.get("enemy_preset") == "고치의 과거"
+            and special["base_name"] == "나생-회귀"
+            and clash_context.get("kind") == "clash" and clash_won):
+        for enemy_uid in other_team:
+            target = CHARACTERS.get(enemy_uid)
+            if target and not is_dead(target):
+                trigger_burn_once(ch, target, lines, "나생-회귀")
+                trigger_burn_once(ch, target, lines, "나생-회귀")
+        future = max(0, int(ch.setdefault("statuses", {}).get("다가오는 미래", 0)))
+        spent_future = min(3, future)
+        if spent_future:
+            ch["statuses"]["다가오는 미래"] = future - spent_future
+            if ch["statuses"]["다가오는 미래"] <= 0:
+                ch["statuses"].pop("다가오는 미래", None)
+        lines.append(f"나생-회귀: 합 승리 — 모든 적 화상 2회 발동, 다가오는 미래 {spent_future} 감소")
+    elif (skill_activates and ch.get("enemy_preset") == "고치의 과거"
+          and special["base_name"] == "나생-회귀"
+          and clash_context.get("kind") == "clash" and not clash_won):
+        for enemy_uid in other_team:
+            target = CHARACTERS.get(enemy_uid)
+            if target:
+                burn = max(0, int(target.setdefault("statuses", {}).get("화상", 0)))
+                if burn:
+                    target["statuses"]["화상"] = burn // 2
+                    if target["statuses"]["화상"] <= 0:
+                        target["statuses"].pop("화상", None)
+        lines.append("나생-회귀: 합 패배 — 모든 적의 화상 절반 감소")
     if (skill_activates and special["base_name"] == "광란의 유열(流悅)"
             and clash_context is not None and not clash_won and not no_clash_action
             and not found.get("no_clash", False)):
@@ -9823,6 +9875,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                             lines.append(f"인과[因果]: 합 승리 및 화상 30 이상 — 화상 5 소모")
                             trigger_burn_once(ch, target_ch, lines, "인과[因果]")
                     nasaeng_gain = actual * (3 if special["base_name"] == "요란" else 1)
+                    if special["base_name"] == "나생-회귀" and not found.get("_unbreakable_coin_destroyed"):
+                        nasaeng_gain *= 2
                     before_nasaeng = max(0, int(ch.setdefault("statuses", {}).get("나생", 0)))
                     add_keyword(ch, "나생", nasaeng_gain, cap=999)
                     gained_nasaeng = max(0, int(ch["statuses"].get("나생", 0)) - before_nasaeng)
@@ -10703,7 +10757,10 @@ async def progress_turn(interaction: discord.Interaction):
                 )
         forced = enemy.setdefault("weapon_state", {}).pop("낙상_강제행동", None)
         extra_forced = enemy.setdefault("weapon_state", {}).pop("낙상_추가행동", None)
-        if forced:
+        if enemy.get("enemy_preset") == "고치의 과거" and enemy.setdefault("weapon_state", {}).pop("고치의 과거_나생회귀_대기", False):
+            planned = ["고치의 과거 - 나생-회귀"]
+            enemy["cost"] = max(10, int(enemy.get("cost", 0)))
+        elif forced:
             planned = [forced] + ([extra_forced] if extra_forced else [])
             if forced.endswith("공간참 - 진(眞) 장검고용세"):
                 enemy["cost"] = 20
