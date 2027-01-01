@@ -3811,8 +3811,10 @@ CURRENCY_EXPLORATION_TABLES = {
 @app_commands.describe(user="대상 캐릭터", stage="변경할 클리어 조건", status="해금 또는 잠금")
 @app_commands.choices(
     stage=[
-        app_commands.Choice(name="전생 클리어 (고급 탐색)", value="past_life"),
-        app_commands.Choice(name="현생 클리어 (심화 탐색)", value="current_life"),
+        app_commands.Choice(name="전생 클리어 (고급 탐색 / 고급수련)", value="past_life"),
+        app_commands.Choice(name="현생 클리어 (심화 탐색 / 심화수련)", value="current_life"),
+        app_commands.Choice(name="전생 클리어 (고급수련)", value="training_past_life"),
+        app_commands.Choice(name="현생 클리어 (심화수련)", value="training_current_life"),
     ],
     status=[
         app_commands.Choice(name="해금", value="unlock"),
@@ -3841,7 +3843,13 @@ async def set_currency_exploration_unlock(
     save_characters()
     await refresh_sheet(uid)
 
-    stage_name = "전생 클리어 (고급 탐색)" if stage.value == "past_life" else "현생 클리어 (심화 탐색)"
+    stage_names = {
+        "past_life": "전생 클리어 (고급 탐색)",
+        "current_life": "현생 클리어 (심화 탐색)",
+        "training_past_life": "전생 클리어 (고급수련)",
+        "training_current_life": "현생 클리어 (심화수련)",
+    }
+    stage_name = stage_names[stage.value]
     status_name = "해금" if unlocked else "잠금"
     await interaction.response.send_message(
         f"**{ch['name']}**의 {stage_name} 조건을 **{status_name}** 처리했습니다.",
@@ -3934,9 +3942,9 @@ async def currency_exploration(
 # 이화 수련장 - 스킬 추첨
 # ==================================
 TRAINING_TABLES = {
-    "기본수련": {"cost": 1, "currency": "흰 매듭", "weights": {"특급": 0.5, "1급": 2.5, "2급": 7.0, "3급": 15.0, "4급": 30.0, "5급": 45.0}},
-    "고급수련": {"cost": 2, "currency": "흰 매듭", "weights": {"특급": 1.0, "1급": 4.0, "2급": 15.0, "3급": 30.0, "4급": 50.0}},
-    "심화수련": {"cost": 5, "currency": "흰 매듭", "weights": {"특급": 1.0, "1급": 9.0, "2급": 30.0, "3급": 60.0}},
+    "기본수련": {"cost": 1, "currency": "흰 매듭", "unlock": None, "weights": {"특급": 0.5, "1급": 2.5, "2급": 7.0, "3급": 15.0, "4급": 30.0, "5급": 45.0}},
+    "고급수련": {"cost": 2, "currency": "흰 매듭", "unlock": "training_past_life", "weights": {"특급": 1.0, "1급": 4.0, "2급": 15.0, "3급": 30.0, "4급": 50.0}},
+    "심화수련": {"cost": 5, "currency": "흰 매듭", "unlock": "training_current_life", "weights": {"특급": 1.0, "1급": 9.0, "2급": 30.0, "3급": 60.0}},
 }
 
 # 다른 스킬의 효과로 연계·후속 발동되거나 전투 중 생성되는 스킬은 수련 대상이 아닙니다.
@@ -4103,6 +4111,11 @@ async def skill_training(interaction: discord.Interaction, training: app_command
         await reply_error(interaction, "등록된 캐릭터가 없습니다.")
         return
     config = TRAINING_TABLES[training.value]
+    unlock_key = config.get("unlock")
+    if unlock_key and not ch.get("currency_exploration_unlocks", {}).get(unlock_key, False):
+        required = "전생 클리어" if unlock_key == "training_past_life" else "현생 클리어"
+        await reply_error(interaction, f"{training.value}은(는) {required} 시 해금됩니다. 관리자에게 해금을 요청하세요.")
+        return
     inventory = ch.setdefault("currencies", {})
     currency = config["currency"]
     if int(inventory.get(currency, 0)) < config["cost"]:
