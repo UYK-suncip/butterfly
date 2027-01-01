@@ -5185,9 +5185,6 @@ class ItemAddSelect(discord.ui.Select):
         options = []
         for entry in catalog[self.page * 25:(self.page + 1) * 25]:
             name = str(entry["name"])[:100]
-            if name in seen or len(options) >= 25:
-                continue
-            seen.add(name)
             desc = str(entry.get("desc", ""))
             if name in owned:
                 owned_text = "보유 중" if item_is_non_stackable(name) else f"보유 {owned[name]}개"
