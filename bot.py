@@ -2386,6 +2386,9 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     if ch.get("weapon") == "한쌍의 쐐기" and weapon_effects_enabled(ch):
         gained = add_keyword(ch, "신속", 1)
         lines.append(f"한쌍의 쐐기 [신속한 쐐기]: 신속 +{gained}")
+    if ch.get("weapon") == "벤티쿠네오스" and weapon_effects_enabled(ch):
+        gained = add_keyword(ch, "원호방어", 1)
+        lines.append(f"벤티쿠네오스 [파악]: 원호방어 +{gained}")
     if ch.get("armor") == "하얀 트리코튼":
         _, active_battle = find_battle_for_character(ch)
         if active_battle and int(active_battle.get("round", 1)) == 1:
@@ -6879,9 +6882,9 @@ def weapon_attack_bonus(ch: dict, skill: dict, lines: list[str]) -> int:
         lines.append("모르겐포이어[섬광]: 최종 위력 +4 (30%)")
     if weapon == "라미에르[황혼]":
         bonus += 4
-    if weapon == "벤티쿠네오스" and chance_hit(30):
+    if weapon == "벤티쿠네오스" and chance_hit(20):
         bonus += 4
-        lines.append("쐐기 창술 발동: 위력 +4")
+        lines.append("벤티쿠네오스 [박힌 쐐기]: 최종 위력 +4 (20%)")
     if weapon == "무딘 날 단검" and chance_hit(20):
         bonus += 3
         lines.append("제발 한 번만 발동: 위력 +3")
@@ -9366,6 +9369,17 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         lines.append("삼생연분: 합 위력 +1, 대상 화상 2·출혈 2, 자신 호흡 3")
                     found["_last_clash_won"] = bool(clash_context is not None and clash_context.get("kind") == "clash" and clash_won)
                     apply_weapon_hit_passives(ch, target_ch, found, found["coins"], lines)
+                    if (ch.get("weapon") == "벤티쿠네오스" and weapon_effects_enabled(ch)
+                            and clash_context.get("kind") == "clash" and clash_won):
+                        own_clash_power = sum(int(rd.get("attack_sum", 0)) for rd in clash_rounds)
+                        target_clash_power = sum(int(rd.get("defend_sum", 0)) for rd in clash_rounds)
+                        sweep_damage = max(0, own_clash_power - target_clash_power)
+                        if int(ch.setdefault("statuses", {}).get("승기", 0)) >= 10:
+                            sweep_damage *= 2
+                            lines.append("벤티쿠네오스 [창 휩쓸기]: 승기 10 이상 — 추가 피해 2배")
+                        if sweep_damage:
+                            sweep_actual = apply_damage(target_ch, sweep_damage)
+                            lines.append(f"벤티쿠네오스 [창 휩쓸기]: 합 위력 차이 {own_clash_power}-{target_clash_power}, 추가 피해 {sweep_actual}")
                     apply_blood_calamity(ch, target_ch, lines, "공격")
                     if special["base_name"] == "연계:타겟 지정" and ch.get("weapon") == "로직 아틀리에제 소총" and not is_dead(target_ch):
                         headshot = copy.deepcopy(load_skills()["헤드샷"])
@@ -9563,7 +9577,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 elif special["base_name"] == "절체절명":
                     add_keyword(extra_target, "위기", lines=lines)
                 touched.add(extra_uid)
-        if (skill_activates and is_opponent and weapon == "한쌍의 쐐기"
+        if (skill_activates and is_opponent and weapon in ("한쌍의 쐐기", "벤티쿠네오스")
                 and weapon_effects_enabled(ch) and is_wedge_spear_skill(found)
                 and target_ch is not None and not is_dead(target_ch)
                 and final_total >= int(target_ch.get("hp", 0))):
@@ -11334,7 +11348,7 @@ def build_skill_info_embed(ch: dict, skill: dict, cost_before: int, cost_paid: i
     elif weapon == "코프레 드 샹드르":
         power_lines.append(f"기폭: 코인 수에 따른 최종 위력 +{2 * int(skill.get('coins', 0))}")
     elif weapon == "벤티쿠네오스":
-        power_lines.append("쐐기 창술: 30% 확률로 최종 위력 +4")
+        power_lines.append("박힌 쐐기: 20% 확률로 최종 위력 +4")
     elif weapon == "무딘 날 단검":
         power_lines.append("제발 한 번만: 20% 확률로 최종 위력 +3")
     elif weapon == "천퇴성도":
