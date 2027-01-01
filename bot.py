@@ -3807,14 +3807,21 @@ async def craft_recipe_autocomplete(interaction: discord.Interaction, current: s
     ch = CHARACTERS.get(uid)
     if not ch:
         return []
-    matches = [
-        app_commands.Choice(
-            name=f"{recipe_display_name(ch, entry)} ({entry.get('tier', '제작')})"[:100],
+    matches = []
+    for entry in crafting_recipes():
+        display_name = recipe_display_name(ch, entry)
+        if current.lower() not in display_name.lower():
+            continue
+        materials = entry.get("materials", [])
+        material_text = ", ".join(
+            f"{material.get('name', '알 수 없음')} ×{material.get('amount', 0)}"
+            for material in materials
+        ) or "재료 정보 없음"
+        option_name = f"{display_name} ({entry.get('tier', '제작')}) — {material_text}"
+        matches.append(app_commands.Choice(
+            name=option_name[:100],
             value=str(entry["name"])[:100],
-        )
-        for entry in crafting_recipes()
-        if current.lower() in recipe_display_name(ch, entry).lower() and can_craft(ch, entry)
-    ]
+        ))
     return matches[:25]
 
 
