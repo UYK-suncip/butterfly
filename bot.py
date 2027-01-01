@@ -9767,9 +9767,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             before_fate = int(ch.setdefault("statuses", {}).get("운명", 0))
             ch["statuses"]["운명"] = min(12, before_fate + gained)
             lines.append(f"물레 돌리기: 운명 +{ch['statuses']['운명'] - before_fate} ({ch['statuses']['운명']}/12)")
-        if results and all(int(value) == 0 for value in results):
-            special["flat_power"] = int(special.get("flat_power", 0)) + 3
-            lines.append("관성: 최솟값 — 위력 +3")
         if special.get("fate_wheel") and int(ch.setdefault("statuses", {}).get("운명", 0)) > 0:
             rerolled = 0
             for index, value in enumerate(list(results)):
@@ -11547,8 +11544,18 @@ async def progress_turn(interaction: discord.Interaction):
                             sum(1 for value in e_rolls if e_coin_value > 0 and value == e_coin_value)
                             if e_found.get("base_name") == "격돌" else 0
                         )
-                        p_total = 0 if p_force_zero else sum(p_rolls) + p_mod + p_impact_bonus
-                        e_total = 0 if e_force_zero else sum(e_rolls) + e_mod + e_impact_bonus
+                        p_round_mod = p_mod
+                        e_round_mod = e_mod
+                        if (p_char.get("enemy_preset") == "찢긴 아르얀로드"
+                                and p_rolls and all(int(value) == 0 for value in p_rolls)):
+                            p_round_mod += 3
+                            progress_lines.append("관성: 합 최솟값 — 합 위력 +3")
+                        if (e_char.get("enemy_preset") == "찢긴 아르얀로드"
+                                and e_rolls and all(int(value) == 0 for value in e_rolls)):
+                            e_round_mod += 3
+                            progress_lines.append("관성: 합 최솟값 — 합 위력 +3")
+                        p_total = 0 if p_force_zero else sum(p_rolls) + p_round_mod + p_impact_bonus
+                        e_total = 0 if e_force_zero else sum(e_rolls) + e_round_mod + e_impact_bonus
                         if p_impact_bonus:
                             progress_lines.append(f"격돌: 최댓값 코인 {p_impact_bonus}개 — 합 위력 +{p_impact_bonus}")
                         if e_impact_bonus:
