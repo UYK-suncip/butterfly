@@ -7055,6 +7055,13 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
                         apply_unopposed_hit(attacker, defender, extra_skill, extra_power, lines, extra_name)
                     finally:
                         state.pop("쌍쐐기창_추가효과처리중", None)
+    if weapon == "벤티쿠네오스":
+        if chance_hit(33):
+            gained = add_keyword(attacker, "승기", 1, lines=lines)
+            lines.append(f"벤티쿠네오스 [랜스 가속]: 적중 (33%) — 승기 +{gained}")
+        if skill.get("_last_clash_won"):
+            gained = add_keyword(attacker, "승기", 1, lines=lines)
+            lines.append(f"벤티쿠네오스 [랜스 가속]: 합 승리 — 승기 +{gained}")
     if weapon == "창포검":
         gained = add_keyword(attacker, "호흡", 1)
         lines.append(f"창포검: 적중, 호흡 +{gained}")
