@@ -3598,6 +3598,9 @@ def crafting_recipes() -> list[dict]:
                        if e.get("name") in allowed and e.get("materials"))
     recipes.extend(e for e in load_items()
                    if e.get("name") in allowed and e.get("materials"))
+    knot_names = {"흰 매듭", "붉은 매듭", "주홍 매듭"}
+    recipes.extend(e for e in load_currencies()
+                   if e.get("name") in knot_names and e.get("materials"))
     return recipes
 
 
