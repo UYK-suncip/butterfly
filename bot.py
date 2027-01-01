@@ -4899,9 +4899,16 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
     )
 
 
-def equip_character_item(ch: dict, slot: str, selected: Optional[str]) -> None:
-    """장비 슬롯을 변경하고 무기 장착 시 필요한 초기 효과를 적용합니다."""
+def equip_character_item(
+    ch: dict, slot: str, selected: Optional[str], *, return_previous: bool = True
+) -> None:
+    """장비 슬롯을 변경하고, 교체/해제한 장비가 제작 장비 목록에 없으면 반환합니다."""
     previous = ch.get(slot)
+    if previous and previous != selected and return_previous:
+        inventory = ch.setdefault("equipment_inventory", {})
+        # 장착 중인 장비도 소유 수량에 포함되는 구조이므로 중복 지급하지 않습니다.
+        if int(inventory.get(previous, 0)) <= 0:
+            inventory[previous] = 1
     ch[slot] = selected
     if slot == "artifact":
         if selected == "예지안" and previous != "예지안":
@@ -5089,7 +5096,7 @@ async def transfer_asset(interaction: discord.Interaction, recipient: discord.Me
     if inventory_key == "equipment_inventory" and int(sender_inventory.get(asset, 0)) <= 0:
         for slot in ("weapon", "armor", "artifact"):
             if sender.get(slot) == asset:
-                equip_character_item(sender, slot, None)
+                equip_character_item(sender, slot, None, return_previous=False)
     save_characters()
     await refresh_sheet(sender_uid)
     await refresh_sheet(recipient_uid)
@@ -10353,8 +10360,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 if "부적인형" not in discovered:
                     discovered.append("부적인형")
                 previous_artifact = ch.get("artifact")
+                # 저주의 부적은 아티팩트 슬롯만 교체하며, 무기와 방어구는 건드리지 않습니다.
                 equip_character_item(ch, "artifact", "저주의 부적")
-                replaced = f"기존 {previous_artifact} 해제 후 " if previous_artifact and previous_artifact != "저주의 부적" else ""
+                replaced = f"기존 아티팩트 {previous_artifact} 반환 후 " if previous_artifact and previous_artifact != "저주의 부적" else ""
                 lines.append(f"저주의 부적 드롭 (3%): {replaced}저주의 부적 자동 장착")
 
     if skill_activates and ch.get("enemy_preset") == "지난 날의 침낭" and special["base_name"] in ("고통스런 숨소리", "고통 함께하기"):
