@@ -8827,7 +8827,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     if ch.get("enemy_preset") == "고치의 과거":
         if target_uid in CHARACTERS and special["base_name"] == "소훼":
             if int(CHARACTERS[target_uid].setdefault("statuses", {}).get("화상", 0)) >= 8:
-                special["clash_modifier_bonus"] = int(special.get("clash_modifier_bonus", 0)) + 1
+                found["clash_modifier_bonus"] = int(found.get("clash_modifier_bonus", 0)) + 1
         if special["base_name"] == "요란":
             max_hp = max(1, int(ch.get("max_hp", 180)))
             lost_percent = max(0, max_hp - int(ch.get("hp", 0))) * 100 // max_hp
@@ -11151,6 +11151,12 @@ async def progress_turn(interaction: discord.Interaction):
     await update_progress()
 
     for action_index, (uid, action, clash_holder) in enumerate(actions):
+        actor = CHARACTERS.get(uid)
+        if (actor and actor.get("enemy_preset") == "고치의 과거"
+                and actor.setdefault("weapon_state", {}).get("고치의 과거_나생회귀_대기")
+                and action.get("skill") != "고치의 과거 - 나생-회귀"):
+            await add_progress(f"{actor['name']}: 과거의 나생 발동으로 예약 행동 취소")
+            continue
         if is_dead(CHARACTERS[uid]):
             continue
         action_state = CHARACTERS[uid].setdefault("weapon_state", {})
