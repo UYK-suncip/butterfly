@@ -4701,6 +4701,18 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
     if special_effect:
         state = ch.setdefault("weapon_state", {})
         result = []
+        random_currency_rewards = special_effect.get("random_currency_rewards", {})
+        for currency_name, reward_range in random_currency_rewards.items():
+            minimum = int(reward_range.get("min", 0))
+            maximum = int(reward_range.get("max", 5))
+            if maximum < minimum:
+                minimum, maximum = maximum, minimum
+            amount_gained = random.randint(minimum, maximum)
+            if amount_gained > 0:
+                ch.setdefault("currencies", {})[currency_name] = (
+                    int(ch.setdefault("currencies", {}).get(currency_name, 0)) + amount_gained
+                )
+            result.append(f"{currency_name} +{amount_gained}")
         heal = int(special_effect.get("heal", 0))
         if special_effect.get("heal_lost_divisor"):
             lost = max(0, int(ch.get("max_hp", 100)) - int(ch.get("hp", 0)))
