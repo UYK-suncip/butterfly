@@ -5171,12 +5171,19 @@ class SkillSelect(discord.ui.Select):
 class ItemAddSelect(discord.ui.Select):
     """지급 · 수정할 아이템 드롭다운 (items.json 기반) -> 고르면 수량 입력창이 열림"""
 
-    def __init__(self, uid: str, row: int):
+    def __init__(self, uid: str, row: int, page: int = 0):
         self.uid = uid
+        self.page = max(0, int(page))
         owned = CHARACTERS[uid]["items"]
-
-        options, seen = [], set()
+        catalog, seen = [], set()
         for entry in load_items():
+            name = str(entry["name"]).strip()
+            if name and name not in seen:
+                seen.add(name)
+                catalog.append(entry)
+        self.page_count = max(1, (len(catalog) + 24) // 25)
+        options = []
+        for entry in catalog[self.page * 25:(self.page + 1) * 25]:
             name = str(entry["name"])[:100]
             if name in seen or len(options) >= 25:
                 continue
@@ -5190,7 +5197,7 @@ class ItemAddSelect(discord.ui.Select):
             )
 
         if options:
-            super().__init__(placeholder="아이템 지급 · 수정 - 아이템 선택", options=options, row=row)
+            super().__init__(placeholder=f"아이템 지급 · 수정 ({self.page + 1}/{self.page_count})", options=options, row=row)
         else:
             super().__init__(
                 placeholder="items.json 에 아이템이 없습니다",
@@ -5201,19 +5208,22 @@ class ItemAddSelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction):
         await interaction.response.send_modal(
-            ItemQtyModal(self.uid, self.values[0], self.view.page, self.view.status_page)
+            ItemQtyModal(self.uid, self.values[0], self.view.page, self.view.status_page, self.view.item_page)
         )
 
 
 class ItemRemoveSelect(discord.ui.Select):
     """보유 아이템을 골라 제거"""
 
-    def __init__(self, uid: str, row: int):
+    def __init__(self, uid: str, row: int, page: int = 0):
         self.uid = uid
-        items = list(CHARACTERS[uid]["items"].items())[:25]
+        all_items = list(CHARACTERS[uid]["items"].items())
+        self.page = max(0, int(page))
+        self.page_count = max(1, (len(all_items) + 24) // 25)
+        items = all_items[self.page * 25:(self.page + 1) * 25]
         if items:
             super().__init__(
-                placeholder="아이템 제거 - 제거할 항목 선택",
+                placeholder=f"아이템 제거 ({self.page + 1}/{self.page_count})",
                 min_values=1,
                 max_values=len(items),
                 options=[
@@ -5237,7 +5247,7 @@ class ItemRemoveSelect(discord.ui.Select):
         save_characters()
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid),
-            view=ManageView(self.uid, self.view.page, status_page=self.view.status_page),
+            view=ManageView(self.uid, self.view.page, status_page=self.view.status_page, item_page=self.view.item_page),
         )
         await refresh_sheet(self.uid)
 
@@ -5245,12 +5255,13 @@ class ItemRemoveSelect(discord.ui.Select):
 class ItemQtyModal(discord.ui.Modal):
     """아이템 수량 입력 (입력한 값으로 덮어쓰기, 0 이면 제거)"""
 
-    def __init__(self, uid: str, item: str, page: int, status_page: int = 0):
+    def __init__(self, uid: str, item: str, page: int, status_page: int = 0, item_page: int = 0):
         super().__init__(title=f"아이템: {item}"[:45])
         self.uid = uid
         self.item = item
         self.page = page
         self.status_page = status_page
+        self.item_page = item_page
         current = CHARACTERS[uid]["items"].get(item)
         non_stackable = item_is_non_stackable(item)
         self.amount = discord.ui.TextInput(
@@ -5281,7 +5292,7 @@ class ItemQtyModal(discord.ui.Modal):
 
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid),
-            view=ManageView(self.uid, self.page, status_page=self.status_page),
+            view=ManageView(self.uid, self.page, status_page=self.status_page, item_page=self.item_page),
         )
         await refresh_sheet(self.uid)
 
@@ -5531,12 +5542,15 @@ class ManageView(discord.ui.View):
     페이지 1: 아이템 지급 / 아이템 제거 / 상태이상 부여 / 상태이상 해제"""
 
     def __init__(self, uid: str, page: int = PAGE_GEAR, skill_page: int = 0,
-                 weapon_page: int = 0, status_page: int = 0):
+                 weapon_page: int = 0, status_page: int = 0, item_page: int = 0):
         super().__init__(timeout=900)
         self.uid = uid
         self.page = page
         self.skill_page = skill_page
         self.weapon_page = weapon_page
+        self.item_page_count = max(1, (len({str(e.get("name", "")).strip() for e in load_items() if str(e.get("name", "")).strip()}) + 24) // 25)
+        self.owned_item_page_count = max(1, (len(CHARACTERS[uid].get("items", {})) + 24) // 25)
+        self.item_page = max(0, min(int(item_page), max(self.item_page_count, self.owned_item_page_count) - 1))
         add_page_count = max(1, (len(load_status_keywords()) + 24) // 25)
         remove_page_count = max(1, (len(CHARACTERS[uid].get("statuses", {})) + 24) // 25)
         self.status_page_count = max(add_page_count, remove_page_count)
@@ -5582,8 +5596,8 @@ class ManageView(discord.ui.View):
                 self.add_item(previous_weapon)
                 self.add_item(following_weapon)
         elif page == PAGE_INV:
-            self.add_item(ItemAddSelect(uid, row=0))
-            self.add_item(ItemRemoveSelect(uid, row=1))
+            self.add_item(ItemAddSelect(uid, row=0, page=self.item_page))
+            self.add_item(ItemRemoveSelect(uid, row=1, page=self.item_page))
             self.add_item(StatusKeywordSelect(uid, row=2, page=self.status_page))
             self.add_item(StatusRemoveSelect(uid, row=3, page=self.status_page))
             previous_status = discord.ui.Button(
@@ -5602,6 +5616,13 @@ class ManageView(discord.ui.View):
             following_status.callback = self.next_status_page
             self.add_item(previous_status)
             self.add_item(following_status)
+            item_page_count = max(self.item_page_count, self.owned_item_page_count)
+            previous_item = discord.ui.Button(label=f"아이템 ◀ {self.item_page + 1}/{item_page_count}", style=discord.ButtonStyle.secondary, row=4, disabled=self.item_page <= 0)
+            following_item = discord.ui.Button(label=f"아이템 ▶ {self.item_page + 1}/{item_page_count}", style=discord.ButtonStyle.secondary, row=4, disabled=self.item_page >= item_page_count - 1)
+            previous_item.callback = self.previous_item_page
+            following_item.callback = self.next_item_page
+            self.add_item(previous_item)
+            self.add_item(following_item)
 
         elif page == PAGE_CLASH:
             clash_button = discord.ui.Button(
@@ -5651,6 +5672,13 @@ class ManageView(discord.ui.View):
             view=ManageView(self.uid, self.page, next_page, self.weapon_page, self.status_page),
         )
 
+    async def previous_item_page(self, interaction: discord.Interaction):
+        await interaction.response.edit_message(embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.page, self.skill_page, self.weapon_page, self.status_page, max(0, self.item_page - 1)))
+
+    async def next_item_page(self, interaction: discord.Interaction):
+        page_count = max(self.item_page_count, self.owned_item_page_count)
+        await interaction.response.edit_message(embed=build_sheet_embed(self.uid), view=ManageView(self.uid, self.page, self.skill_page, self.weapon_page, self.status_page, min(page_count - 1, self.item_page + 1)))
+
     async def previous_status_page(self, interaction: discord.Interaction):
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid),
@@ -5671,7 +5699,7 @@ class ManageView(discord.ui.View):
         }[self.page]
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid),
-            view=ManageView(self.uid, new_page, self.skill_page, self.weapon_page, self.status_page),
+            view=ManageView(self.uid, new_page, self.skill_page, self.weapon_page, self.status_page, self.item_page),
         )
 
     async def previous_weapon_page(self, interaction: discord.Interaction):
