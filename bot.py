@@ -4951,22 +4951,42 @@ async def equipment_autocomplete(interaction: discord.Interaction, current: str)
     uid = str(interaction.user.id)
     ch = CHARACTERS.get(uid)
     slot = getattr(interaction.namespace, "slot", None)
+    # 일부 discord.py 버전/상황에서는 선택값이 Choice 형태로 전달될 수 있습니다.
+    slot = getattr(slot, "value", slot)
     if not ch or slot not in EQUIP_SLOTS:
         return []
     _, group = EQUIP_SLOTS[slot]
-    catalog_names = {str(e.get("name", "")) for e in load_equipment().get(group, [])}
-    inventory = ch.setdefault("equipment_inventory", {})
-    # 장비 목록 맨 앞에 해제 선택지를 항상 노출합니다.
-    unequip_option = app_commands.Choice(name="해제 (현재 장비 해제)", value=NONE_VALUE)
-    if current.lower() in ("해제", "없음", "없"):
-        return [unequip_option]
-    options = [unequip_option]
-    options.extend(
-        app_commands.Choice(name=f"{name} ×{int(count)}"[:100], value=name[:100])
-        for name, count in inventory.items()
-        if name in catalog_names and int(count) > 0 and current.lower() in name.lower()
-    )
-    return options[:25]
+    catalog = load_equipment().get(group, [])
+    catalog_names = {
+        str(entry.get("name", "")).strip()
+        for entry in catalog if isinstance(entry, dict) and entry.get("name")
+    }
+    inventory = ch.get("equipment_inventory", {})
+    if not isinstance(inventory, dict):
+        inventory = {}
+    query = str(current or "").strip().casefold()
+
+    # 해제 항목은 검색어와 무관하게 항상 첫 번째에 둡니다.
+    options = [
+        app_commands.Choice(name="해제 (현재 장비 해제)", value=NONE_VALUE)
+    ]
+    if query in ("해제", "없음", "없"):
+        return options
+
+    for name, raw_count in inventory.items():
+        name = str(name).strip()
+        try:
+            count = int(raw_count)
+        except (TypeError, ValueError):
+            continue
+        if name not in catalog_names or count <= 0 or (query and query not in name.casefold()):
+            continue
+        options.append(
+            app_commands.Choice(name=f"{name} ×{count}"[:100], value=name[:100])
+        )
+        if len(options) >= 25:
+            break
+    return options
 
 
 @bot.tree.command(name="장비해제", description="장착 중인 무기·방어구·아티팩트를 해제합니다.")
