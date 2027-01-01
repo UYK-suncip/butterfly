@@ -8092,6 +8092,35 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     other_team = enemy_team if uid in player_team else player_team
     living_enemy_uids_before = [enemy_uid for enemy_uid in other_team if not is_dead(CHARACTERS[enemy_uid])]
     found, special = prepare_effective_skill(base, ch, uid, own_team)
+    # 몸 비틀기는 공격 스킬이 아니라 합 승리로 상대의 해당 공격을 회피하는 방어 행동입니다.
+    is_body_twist = special.get("base_name") == "몸 비틀기"
+    is_body_twist_clash = clash_context.get("kind") == "clash" and not clash_context.get("no_clash")
+    if is_body_twist and is_body_twist_clash:
+        if clash_context.get("won", False):
+            description = (
+                f"{ch['name']}의 몸 비틀기 성공! 합에서 승리하여 "
+                f"{clash_context.get('opponent_skill_name', '상대의 공격')}을(를) 회피했습니다. "
+                "상대 공격의 피해와 효과를 모두 무시합니다."
+            )
+        else:
+            description = f"{ch['name']}의 몸 비틀기 실패! 합에서 패배하여 상대의 공격을 피하지 못했습니다."
+        embed = discord.Embed(
+            title=f"{ch['name']} — 몸 비틀기",
+            description=description,
+            color=discord.Color.green() if clash_context.get("won", False) else discord.Color.red(),
+        )
+        return embed, {uid}
+    if (not is_body_twist and is_body_twist_clash
+            and clash_context.get("opponent_skill_name") == "몸 비틀기"
+            and not clash_context.get("won", False)):
+        opponent_uid = clash_context.get("opponent_uid")
+        opponent_name = CHARACTERS.get(opponent_uid, {}).get("name", "상대")
+        embed = discord.Embed(
+            title=f"{ch['name']} — 공격 회피됨",
+            description=f"{opponent_name}의 몸 비틀기 합 승리로 이 공격은 피해와 효과가 모두 무효화되었습니다.",
+            color=discord.Color.dark_grey(),
+        )
+        return embed, {uid, opponent_uid} if opponent_uid else {uid}
     if int(ch.setdefault("items", {}).get("비디오테이프", 0)) > 0:
         state = ch.setdefault("weapon_state", {})
         if not state.get("비디오테이프_할인스킬"):
