@@ -3111,7 +3111,11 @@ async def force_end_battle(interaction: discord.Interaction, key: str, battle: d
         ch = CHARACTERS.get(uid)
         if ch is None:
             continue
-        ch["hp"] = max(1, int(ch.get("max_hp", 100)))
+        # 전투 종료 시 생존자는 회복하지만, 전투 중 사망한 캐릭터는 사망 상태를 유지합니다.
+        if int(ch.get("hp", 0)) > 0:
+            ch["hp"] = max(1, int(ch.get("max_hp", 100)))
+        else:
+            ch["hp"] = 0
         ch["statuses"] = {}
         ch["turn_defenses"] = []
         ch["shield"] = 0
@@ -11020,7 +11024,11 @@ async def progress_turn(interaction: discord.Interaction):
 
         for participant_uid in players + enemies:
             participant = CHARACTERS[participant_uid]
-            participant["hp"] = max(1, int(participant.get("max_hp", 100)))
+            # 전투 종료 시 생존자는 회복하지만, 사망자는 0 HP로 남깁니다.
+            if int(participant.get("hp", 0)) > 0:
+                participant["hp"] = max(1, int(participant.get("max_hp", 100)))
+            else:
+                participant["hp"] = 0
             participant["statuses"] = {}
             participant["turn_defenses"] = []
             participant["shield"] = 0
