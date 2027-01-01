@@ -8076,6 +8076,13 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     if ch.get("enemy_preset") == "고치의 과거":
         modifier += 1 if int(statuses.get("과거 얽힘", 0)) >= 5 else 0
         modifier -= 2 * (max(0, int(statuses.get("다가오는 미래", 0))) // 10)
+        if skill.get("base_name", skill.get("name")) == "소훼":
+            _, active_battle = find_battle_for_character(ch)
+            if active_battle:
+                own_team = active_battle.get("enemies", []) if any(CHARACTERS.get(x) is ch for x in active_battle.get("enemies", [])) else active_battle.get("players", [])
+                opposing = active_battle.get("players", []) if own_team is active_battle.get("enemies", []) else active_battle.get("enemies", [])
+                if any(CHARACTERS.get(x) and int(CHARACTERS[x].setdefault("statuses", {}).get("화상", 0)) >= 8 for x in opposing):
+                    modifier += 1
     if ch.get("weapon") == "미련 서린 칼끝" and weapon_effects_enabled(ch):
         modifier -= int(ch.setdefault("weapon_state", {}).get("mi_reon_clash_penalty", 0))
     if int(statuses.get("갈 곳 잃은 분노", 0)) > 0:
