@@ -4574,8 +4574,6 @@ async def transfer_skill(interaction: discord.Interaction, target_user: discord.
     sender["skills"].remove(skill)
     tier = sender.setdefault("skill_tiers", {}).pop(skill, None)
     receiver_tier = tier or load_skill_tiers().get(skill)
-    if receiver_tier:
-        receiver.setdefault("skill_tiers", {})[skill] = receiver_tier
     save_characters()
     await refresh_sheet(sender_uid)
 
@@ -4592,6 +4590,8 @@ async def transfer_skill(interaction: discord.Interaction, target_user: discord.
         return
 
     receiver.setdefault("skills", []).append(skill)
+    if receiver_tier:
+        receiver.setdefault("skill_tiers", {})[skill] = receiver_tier
     save_characters()
     await refresh_sheet(receiver_uid)
     await interaction.response.send_message(
