@@ -222,6 +222,16 @@ def load_characters() -> dict:
             ch["hp"] = min(max(0, int(ch.get("hp", 0))), ch["max_hp"])
             ch.setdefault("currencies", {})
             ch.setdefault("equipment_inventory", {})
+            # 구버전은 장착 중인 장비도 제작 장비 수량에 포함했으므로,
+            # 슬롯에 장착된 각 장비 1개를 인벤토리 수량에서 분리합니다.
+            if not ch.get("equipment_inventory_separates_equipped", False):
+                gear_inventory = ch["equipment_inventory"]
+                for equipped_name in (ch.get("weapon"), ch.get("armor"), ch.get("artifact")):
+                    if equipped_name and int(gear_inventory.get(equipped_name, 0)) > 0:
+                        gear_inventory[equipped_name] = int(gear_inventory[equipped_name]) - 1
+                        if gear_inventory[equipped_name] <= 0:
+                            gear_inventory.pop(equipped_name, None)
+                ch["equipment_inventory_separates_equipped"] = True
             ch.setdefault("weapon_state", {})
             known_recipes = set(ch.get("crafted_recipes", []))
             known_recipes.update(
@@ -1374,11 +1384,6 @@ def adjust_weapon_durability(ch: dict, delta: int, lines: Optional[list[str]] = 
         messages.append(f"{weapon}: {reason or ('체력 회복' if weapon in ('티비아', '파시아') else '내구도 회복')} — 체력 {before} → {entry['hp']} / {entry['max_hp']}")
     if int(entry["hp"]) <= 0:
         ch["weapon"] = None
-        inventory = ch.setdefault("equipment_inventory", {})
-        if int(inventory.get(weapon, 0)) > 0:
-            inventory[weapon] = int(inventory[weapon]) - 1
-            if inventory[weapon] <= 0:
-                inventory.pop(weapon, None)
         messages.append(f"{weapon}: {'체력' if weapon in ('티비아', '파시아') else '내구도'} 소진 — 장비가 파괴되었습니다.")
     return changed
 
@@ -4902,13 +4907,19 @@ async def use_item(interaction: discord.Interaction, item: str, amount: Optional
 def equip_character_item(
     ch: dict, slot: str, selected: Optional[str], *, return_previous: bool = True
 ) -> None:
-    """장비 슬롯을 변경하고, 교체/해제한 장비가 제작 장비 목록에 없으면 반환합니다."""
+    """장착/해제 시 인벤토리와 장착 슬롯의 장비 수량을 각각 관리합니다."""
     previous = ch.get(slot)
-    if previous and previous != selected and return_previous:
-        inventory = ch.setdefault("equipment_inventory", {})
-        # 장착 중인 장비도 소유 수량에 포함되는 구조이므로 중복 지급하지 않습니다.
-        if int(inventory.get(previous, 0)) <= 0:
-            inventory[previous] = 1
+    if previous == selected:
+        return
+    inventory = ch.setdefault("equipment_inventory", {})
+    if previous and return_previous:
+        inventory[previous] = int(inventory.get(previous, 0)) + 1
+    if selected:
+        available = int(inventory.get(selected, 0))
+        if available > 0:
+            inventory[selected] = available - 1
+            if inventory[selected] <= 0:
+                inventory.pop(selected, None)
     ch[slot] = selected
     if slot == "artifact":
         if selected == "예지안" and previous != "예지안":
@@ -5093,10 +5104,6 @@ async def transfer_asset(interaction: discord.Interaction, recipient: discord.Me
         sender_inventory.pop(asset, None)
     receiver_inventory = receiver.setdefault(inventory_key, {})
     receiver_inventory[asset] = 1 if inventory_key == "items" and item_is_non_stackable(asset) else int(receiver_inventory.get(asset, 0)) + amount
-    if inventory_key == "equipment_inventory" and int(sender_inventory.get(asset, 0)) <= 0:
-        for slot in ("weapon", "armor", "artifact"):
-            if sender.get(slot) == asset:
-                equip_character_item(sender, slot, None, return_previous=False)
     save_characters()
     await refresh_sheet(sender_uid)
     await refresh_sheet(recipient_uid)
