@@ -10930,12 +10930,18 @@ async def progress_turn(interaction: discord.Interaction):
                     if e_char.get("artifact") == "쐐기 창날" and weapon_effects_enabled(e_char):
                         gained = add_keyword(e_char, "전장 파악", 1, lines=progress_lines)
                         progress_lines.append(f"도시의 사냥꾼: 합 시작 — {e_char['name']} 전장 파악 +{gained}")
+                    p_unpredictable = random.choice((-1, 1)) if library_item_passive_total(p_char, "random_clash_modifier") else 0
+                    e_unpredictable = random.choice((-1, 1)) if library_item_passive_total(e_char, "random_clash_modifier") else 0
                     p_mod = (clash_modifier(p_char, True, p_found)
                              + int(p_char.get("clash_settings", {}).get("power_bonus", 0)) + p_wolf_bonus
-                             - 2 * int(e_status.get("신체관극", 0) > 0))
+                             - 2 * int(e_status.get("신체관극", 0) > 0) + p_unpredictable)
                     e_mod = (clash_modifier(e_char, True, e_found)
                              + int(e_char.get("clash_settings", {}).get("power_bonus", 0)) + e_wolf_bonus
-                             - 2 * int(p_status.get("신체관극", 0) > 0))
+                             - 2 * int(p_status.get("신체관극", 0) > 0) + e_unpredictable)
+                    if p_unpredictable:
+                        progress_lines.append(f"{p_char['name']} — 예측 불가능하게 행동할 것: 합 위력 {p_unpredictable:+d}")
+                    if e_unpredictable:
+                        progress_lines.append(f"{e_char['name']} — 예측 불가능하게 행동할 것: 합 위력 {e_unpredictable:+d}")
                     if e_char.get("enemy_preset") == "지혜의 뱀" and e_found.get("base_name") == "너희의 권리다" and int(p_status.get("유혹", 0)) > 0:
                         e_mod -= 6
                     if p_char.get("enemy_preset") == "지혜의 뱀" and p_found.get("base_name") == "너희의 권리다" and int(e_status.get("유혹", 0)) > 0:
@@ -11069,7 +11075,7 @@ async def progress_turn(interaction: discord.Interaction):
                             winner["statuses"].pop("그리움", None)
                         progress_lines.append(f"그리움: 합 승리로 {winner['name']}의 그리움 1 감소")
                     before_mentality = int(winner.get("mentality", 0))
-                    winner["mentality"] = clamp_mentality(before_mentality + 7)
+                    winner["mentality"] = clamp_mentality(before_mentality + 7 + library_item_passive_total(winner, "clash_win_mentality_bonus"))
                     recovered_mentality = int(winner["mentality"]) - before_mentality
                     progress_lines.append(
                         f"합 승리: {winner['name']} 정신력 +{recovered_mentality} → {winner['mentality']}"
@@ -12628,8 +12634,15 @@ async def use_skill(
 # 봇 실행
 # ==================================
 
+@tasks.loop(minutes=1)
+async def library_loan_expiry_loop():
+    await refresh_expired_library_loans()
+
+
 @bot.event
 async def on_ready():
+    if not library_loan_expiry_loop.is_running():
+        library_loan_expiry_loop.start()
     await bot.tree.sync()
     print(f"로그인 완료: {bot.user}")
 
