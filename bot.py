@@ -121,6 +121,17 @@ def load_characters() -> dict:
             return {}
         # 이전 버전(스킬 전체를 저장) -> 스킬 이름 목록으로 변환
         for ch in data.values():
+            # 구형 장비명으로 저장된 캐릭터도 새 이름으로 자동 이전합니다.
+            if ch.get("weapon") == "쌍 쐐기 창":
+                ch["weapon"] = "한쌍의 쐐기"
+            inventory = ch.setdefault("equipment_inventory", {})
+            if "쌍 쐐기 창" in inventory:
+                inventory["한쌍의 쐐기"] = int(inventory.get("한쌍의 쐐기", 0)) + int(inventory.pop("쌍 쐐기 창", 0))
+            recipes = set(ch.get("crafted_recipes", []))
+            if "쌍 쐐기 창" in recipes:
+                recipes.discard("쌍 쐐기 창")
+                recipes.add("한쌍의 쐐기")
+                ch["crafted_recipes"] = list(recipes)
             ch.setdefault("max_cost", 10)
             ch.setdefault("clash_settings", {})
             ch["mentality"] = 0  # 정신력은 영구 저장하지 않으며 봇 재시작 시에도 초기화합니다.
