@@ -3919,13 +3919,13 @@ async def change_currency(
 # ==================================
 CURRENCY_EXPLORATION_TABLES = {
     "기본 탐색": {
-        "cost": 2,
+        "cost": 1,
         "currency": "주홍 매듭",
         "unlock": None,
         "weights": {"특급": 0.5, "1급": 2.5, "2급": 7.0, "3급": 15.0, "4급": 30.0, "5급": 45.0},
     },
     "고급 탐색": {
-        "cost": 4,
+        "cost": 2,
         "currency": "주홍 매듭",
         "unlock": "past_life",
         "weights": {"특급": 1.0, "1급": 4.0, "2급": 15.0, "3급": 30.0, "4급": 50.0},
@@ -3993,8 +3993,8 @@ async def set_currency_exploration_unlock(
 @bot.tree.command(name="재화탐색", description="주홍 매듭을 사용해 급수에 맞는 재화를 탐색합니다.")
 @app_commands.describe(exploration="탐색 단계")
 @app_commands.choices(exploration=[
-    app_commands.Choice(name="기본 탐색 (주홍 매듭 ×2)", value="기본 탐색"),
-    app_commands.Choice(name="고급 탐색 (주홍 매듭 ×4)", value="고급 탐색"),
+    app_commands.Choice(name="기본 탐색 (주홍 매듭 ×1)", value="기본 탐색"),
+    app_commands.Choice(name="고급 탐색 (주홍 매듭 ×2)", value="고급 탐색"),
     app_commands.Choice(name="심화 탐색 (주홍 매듭 ×5)", value="심화 탐색"),
 ])
 async def currency_exploration(
