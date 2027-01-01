@@ -2213,6 +2213,32 @@
           "description": "전투 첫 턴에 쐐기 대형 전개를 자동 사용. 전투 중 처음으로 승기 15 이상이 되면 위력 -5, 가중치 +2인 강화형 쐐기 대형 전개를 자동 사용."
         }
       ]
+    },
+    {
+      "name": "사파이어 갑주",
+      "tier": "2급",
+      "slot": "armor",
+      "incoming_damage_reduction": 3,
+      "materials": [
+        {
+          "name": "사파이어",
+          "amount": 2
+        },
+        {
+          "name": "유리 조각",
+          "amount": 5
+        }
+      ],
+      "passives": [
+        {
+          "name": "Blues",
+          "description": "합 승리 시 대상의 정신력 -3."
+        },
+        {
+          "name": "초 경도",
+          "description": "베기 스킬로 받는 피해 -1."
+        }
+      ]
     }
   ],
   "artifacts": [
@@ -2839,6 +2865,32 @@
         {
           "name": "창의 격돌",
           "description": "자신에게 원호방어가 있으면 격돌 스킬을 사용함."
+        }
+      ]
+    },
+    {
+      "name": "사파이어 목걸이",
+      "tier": "2급",
+      "slot": "artifact",
+      "cost_modifier": 2,
+      "materials": [
+        {
+          "name": "사파이어",
+          "amount": 1
+        },
+        {
+          "name": "고무",
+          "amount": 2
+        }
+      ],
+      "passives": [
+        {
+          "name": "투과",
+          "description": "피격 시 5% 확률로 피해를 입지 않음."
+        },
+        {
+          "name": "반사",
+          "description": "피격 시 10% 확률로 받은 피해의 20%만큼 반사함. 반사 피해 최댓값 30."
         }
       ]
     }
