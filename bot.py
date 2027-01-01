@@ -4457,6 +4457,108 @@ async def item_use_autocomplete(interaction: discord.Interaction, current: str):
     return options[:25]
 
 
+class LibraryBookSelect(discord.ui.Select):
+    def __init__(self, requester_id: int, available_books: list[dict]):
+        self.requester_id = requester_id
+        options = [
+            discord.SelectOption(
+                label=str(book.get("name", ""))[:100],
+                value=str(book.get("name", ""))[:100],
+                description=str(book.get("desc", "도서관의 책"))[:100],
+            )
+            for book in available_books[:25]
+        ]
+        super().__init__(placeholder="대여할 책을 선택하세요", min_values=1, max_values=1, options=options, row=0)
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != self.requester_id:
+            await interaction.response.send_message("책 대여를 요청한 사용자만 선택할 수 있습니다.", ephemeral=True)
+            return
+        if interaction.channel_id != LIBRARY_CHANNEL_ID:
+            await interaction.response.send_message("도서관에서 책을 대여할 수 있습니다. 도서관 채널에서 이용해주세요.", ephemeral=True)
+            return
+        await refresh_expired_library_loans()
+        now = library_now()
+        if now.hour < 7:
+            await interaction.response.edit_message(content="책 대여는 오전 7시 이후부터 가능합니다.", embed=None, view=None)
+            return
+        uid = str(interaction.user.id)
+        if LIBRARY_LOANS.setdefault("daily", {}).get(uid) == now.strftime("%Y-%m-%d"):
+            await interaction.response.edit_message(content="오늘은 이미 책을 대여했습니다. 책 대여는 하루 1회만 가능합니다.", embed=None, view=None)
+            return
+        book_name = self.values[0]
+        if book_name in LIBRARY_LOANS.setdefault("loans", {}):
+            await interaction.response.edit_message(content="해당 도서는 방금 다른 이용자가 대여했습니다. /책대여를 다시 실행해 남은 책을 확인해주세요.", embed=None, view=None)
+            return
+        book = next((entry for entry in load_items() if entry.get("name") == book_name and entry.get("library_book")), None)
+        if not book:
+            await interaction.response.send_message("도서 정보를 찾을 수 없습니다. 관리자에게 문의해주세요.", ephemeral=True)
+            return
+        ch = CHARACTERS.get(uid)
+        if not ch:
+            await interaction.response.send_message("등록된 캐릭터가 없습니다. 먼저 /등록을 해주세요.", ephemeral=True)
+            return
+        inventory = ch.setdefault("items", {})
+        if int(inventory.get(book_name, 0)) > 0:
+            await interaction.response.send_message("이미 해당 책을 보유하고 있습니다.", ephemeral=True)
+            return
+        expiry = now.replace(hour=7, minute=0, second=0, microsecond=0) + timedelta(days=1)
+        inventory[book_name] = 1
+        LIBRARY_LOANS["daily"][uid] = now.strftime("%Y-%m-%d")
+        LIBRARY_LOANS["loans"][book_name] = {"uid": uid, "borrowed_at": now.isoformat(), "expires_at": expiry.isoformat()}
+        save_library_loans()
+        save_characters()
+        await refresh_sheet(uid)
+        embed = discord.Embed(
+            title="도서 대여 완료",
+            description=f"**{book_name}**을(를) 대여했습니다.\n\n{book.get('desc', '책의 효과가 적용됩니다.')}\n\n대여한 책은 다음 날 오전 7시에 반납 처리됩니다.",
+            color=discord.Color.green(),
+        )
+        await interaction.response.edit_message(embed=embed, view=None)
+
+
+class LibraryBookSelectView(discord.ui.View):
+    def __init__(self, requester_id: int, available_books: list[dict]):
+        super().__init__(timeout=180)
+        self.add_item(LibraryBookSelect(requester_id, available_books))
+
+
+@bot.tree.command(name="책대여", description="도서관에서 오늘의 책을 하루 동안 대여합니다.")
+async def borrow_library_book(interaction: discord.Interaction):
+    if interaction.channel_id != LIBRARY_CHANNEL_ID:
+        await reply_error(interaction, "여기는 도서관이 아닙니다. 도서관 채널에서 책을 대여해주세요.")
+        return
+    uid = str(interaction.user.id)
+    ch = CHARACTERS.get(uid)
+    if not ch:
+        await reply_error(interaction, "등록된 캐릭터가 없습니다. 먼저 /등록을 해주세요.")
+        return
+    await refresh_expired_library_loans()
+    now = library_now()
+    if now.hour < 7:
+        await reply_error(interaction, "책 대여는 오전 7시 이후부터 가능합니다. 오전 7시가 지난 뒤 다시 이용해주세요.")
+        return
+    if LIBRARY_LOANS.setdefault("daily", {}).get(uid) == now.strftime("%Y-%m-%d"):
+        await reply_error(interaction, "오늘은 이미 책을 대여했습니다. 책 대여는 하루 1회만 가능합니다.")
+        return
+    borrowed = set(LIBRARY_LOANS.setdefault("loans", {}).keys())
+    available = [
+        entry for entry in load_items()
+        if entry.get("library_book") and entry.get("name") in LIBRARY_BOOK_NAMES
+        and entry.get("name") not in borrowed
+        and int(ch.setdefault("items", {}).get(entry.get("name", ""), 0)) <= 0
+    ]
+    if not available:
+        await reply_error(interaction, "현재 대여할 수 있는 책이 없습니다. 다음 날 오전 7시 이후 다시 확인해주세요.")
+        return
+    embed = discord.Embed(
+        title="도서관 — 오늘의 책 대여",
+        description="당신이 빌릴 오늘의 책은 무엇일까요?",
+        color=discord.Color.blurple(),
+    )
+    await interaction.response.send_message(embed=embed, view=LibraryBookSelectView(interaction.user.id, available), ephemeral=True)
+
+
 @bot.tree.command(name="아이템사용", description="보유한 사용 아이템 또는 활공 효과를 사용합니다.")
 @app_commands.describe(item="사용할 아이템 또는 활공", amount="활공 시 소모할 정신력 (최대 20)", skill="제독비책으로 다시 획득할 기술")
 @app_commands.autocomplete(item=item_use_autocomplete, skill=item_skill_autocomplete)
