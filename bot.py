@@ -134,7 +134,6 @@ def load_characters() -> dict:
                 ch["crafted_recipes"] = list(recipes)
             ch.setdefault("max_cost", 10)
             ch.setdefault("clash_settings", {})
-            ch["mentality"] = 0  # 정신력은 영구 저장하지 않으며 봇 재시작 시에도 초기화합니다.
             previous_skills = [s["name"] if isinstance(s, dict) else s for s in ch.get("skills", [])]
             previous_skills = ["Furioso-Replica" if n == "푸리오소-레플리카" else n for n in previous_skills]
             temporary = ["Furioso-Replica" if n == "푸리오소-레플리카" else n for n in ch.get("temporary_skills", [])]
@@ -3116,6 +3115,7 @@ async def force_end_battle(interaction: discord.Interaction, key: str, battle: d
             ch["hp"] = max(1, int(ch.get("max_hp", 100)))
         else:
             ch["hp"] = 0
+        ch["mentality"] = 0
         ch["statuses"] = {}
         ch["turn_defenses"] = []
         ch["shield"] = 0
@@ -5918,7 +5918,6 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
     start_effects = {}
     for uid in players + enemies:
         ch = CHARACTERS[uid]
-        ch["mentality"] = 0
         ch.setdefault("weapon_state", {}).pop("비디오테이프_사용횟수", None)
         ch.setdefault("weapon_state", {}).pop("비디오테이프_할인스킬", None)
         ch["temporary_skills"] = []
@@ -10963,12 +10962,7 @@ async def progress_turn(interaction: discord.Interaction):
         if battle_outcome(battle) is not None:
             battle_ended = True
 
-    # 침식 행동이 끝난 시점(턴 경계 효과 처리 후)에 정신력을 0으로 초기화합니다.
-    for participant_uid in ego_corrosion_turn_uids:
-        if participant_uid in CHARACTERS:
-            CHARACTERS[participant_uid]["mentality"] = 0
-            touched.add(participant_uid)
-            boundary_lines.append(f"**{CHARACTERS[participant_uid]['name']}**: E.G.O 침식 종료 — 정신력 0으로 초기화")
+    # 정신력은 턴 경계에서 초기화하지 않고 전투 종료 시에만 초기화합니다.
 
     for participant_uid in players + enemies:
         ch = CHARACTERS.get(participant_uid)
@@ -11023,8 +11017,7 @@ async def progress_turn(interaction: discord.Interaction):
                 "낙상 격파 보상: 제독검보(提督劒譜) ×1, 미련 서린 칼끝 ×1, "
                 f"제독비책 ×1 / 식검사적세 {skill_reward_text}"
             )
-        # 일반 전투에서 플레이어 팀이 승리한 경우에만 붉은 실을 지급합니다.
-        # 플레이어 간 전투, 환상체 전투, 히든 보스(낙상 등)는 보상 대상에서 제외합니다.
+        # 플레이어 팀 승리 보상: 고치/헥사파츠 전투는 붉은 실, 일반 전투는 흰 실과 주홍 실.
         temporary_ids = set(battle.get("temporary_participants", []))
         enemy_characters = [CHARACTERS[uid] for uid in enemies if uid in CHARACTERS]
         is_player_battle = any(
@@ -11040,20 +11033,40 @@ async def progress_turn(interaction: discord.Interaction):
             or character.get("enemy_preset") == "낙상(落想)"
             for character in enemy_characters
         )
-        if (outcome == "players" and not is_player_battle
-                and not is_abnormality_battle and not is_hidden_boss_battle):
+        is_cocoon_battle = any(
+            character.get("enemy_type") == "고치"
+            or character.get("enemy_preset") in ("씨앗", "알", "새싹", "광물")
+            for character in enemy_characters
+        )
+        is_hexaparts_battle = any(
+            str(character.get("enemy_weapon") or character.get("weapon") or "").startswith("헥사파츠")
+            or str(character.get("enemy_preset", "")).startswith("과거(")
+            for character in enemy_characters
+        )
+        if outcome == "players" and not is_player_battle and not is_hidden_boss_battle:
             rewarded_players = [
                 uid for uid in players
                 if uid not in temporary_ids and uid in CHARACTERS
             ]
-            for winner_uid in rewarded_players:
-                inventory = CHARACTERS[winner_uid].setdefault("currencies", {})
-                inventory["붉은 실"] = int(inventory.get("붉은 실", 0)) + 1
-                touched.add(winner_uid)
-            if rewarded_players:
-                progress_lines.append(
-                    f"전투 승리 보상: 승리한 플레이어 {len(rewarded_players)}명에게 **붉은 실 ×1** 지급"
-                )
+            if is_cocoon_battle or is_hexaparts_battle:
+                for winner_uid in rewarded_players:
+                    inventory = CHARACTERS[winner_uid].setdefault("currencies", {})
+                    inventory["붉은 실"] = int(inventory.get("붉은 실", 0)) + 1
+                    touched.add(winner_uid)
+                if rewarded_players:
+                    progress_lines.append(
+                        f"고치/헥사파츠 전투 승리 보상: 승리한 플레이어 {len(rewarded_players)}명에게 **붉은 실 ×1** 지급"
+                    )
+            elif not is_abnormality_battle:
+                for winner_uid in rewarded_players:
+                    inventory = CHARACTERS[winner_uid].setdefault("currencies", {})
+                    inventory["흰 실"] = int(inventory.get("흰 실", 0)) + 4
+                    inventory["주홍 실"] = int(inventory.get("주홍 실", 0)) + 4
+                    touched.add(winner_uid)
+                if rewarded_players:
+                    progress_lines.append(
+                        f"일반 전투 승리 보상: 승리한 플레이어 {len(rewarded_players)}명에게 **흰 실 ×4, 주홍 실 ×4** 지급"
+                    )
 
         for participant_uid in players + enemies:
             participant = CHARACTERS[participant_uid]
@@ -11062,6 +11075,7 @@ async def progress_turn(interaction: discord.Interaction):
                 participant["hp"] = max(1, int(participant.get("max_hp", 100)))
             else:
                 participant["hp"] = 0
+            participant["mentality"] = 0
             participant["statuses"] = {}
             participant["turn_defenses"] = []
             participant["shield"] = 0
