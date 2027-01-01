@@ -7885,7 +7885,8 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     is_yinglong = ch.get("enemy_preset") == "응룡"
     is_serpent = ch.get("enemy_preset") == "지혜의 뱀"
     is_grieving_face = ch.get("enemy_preset") == "그리운 얼굴의 죽음"
-    if (is_mari or is_yinglong or is_serpent or is_grieving_face) and " - " in name:
+    is_aryan = ch.get("enemy_preset") == "찢긴 아르얀로드"
+    if (is_mari or is_yinglong or is_serpent or is_grieving_face or is_aryan) and " - " in name:
         name = name.split(" - ", 1)[1]
     if name == "공간참":
         statuses = ch.setdefault("statuses", {})
