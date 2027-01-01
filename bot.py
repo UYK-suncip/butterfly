@@ -5422,6 +5422,8 @@ class StatusValueModal(discord.ui.Modal):
         statuses = CHARACTERS[self.uid]["statuses"]
         if amount == 0:
             statuses.pop(self.keyword, None)
+        elif self.keyword == "잔영":
+            statuses[self.keyword] = 1
         else:
             statuses[self.keyword] = amount
         save_characters()
