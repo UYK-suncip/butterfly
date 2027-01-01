@@ -4923,14 +4923,16 @@ async def equipment_autocomplete(interaction: discord.Interaction, current: str)
     _, group = EQUIP_SLOTS[slot]
     catalog_names = {str(e.get("name", "")) for e in load_equipment().get(group, [])}
     inventory = ch.setdefault("equipment_inventory", {})
-    options = [app_commands.Choice(name="없음", value=NONE_VALUE)]
+    # 장비 목록 맨 앞에 해제 선택지를 항상 노출합니다.
+    unequip_option = app_commands.Choice(name="해제 (현재 장비 해제)", value=NONE_VALUE)
+    if current.lower() in ("해제", "없음", "없"):
+        return [unequip_option]
+    options = [unequip_option]
     options.extend(
         app_commands.Choice(name=f"{name} ×{int(count)}"[:100], value=name[:100])
         for name, count in inventory.items()
         if name in catalog_names and int(count) > 0 and current.lower() in name.lower()
     )
-    if current.lower() in ("없음", "없"):
-        return [options[0]]
     return options[:25]
 
 
@@ -4963,8 +4965,8 @@ async def unequip(interaction: discord.Interaction, slot: app_commands.Choice[st
     )
 
 
-@bot.tree.command(name="장착", description="제작해 보유 중인 무기·방어구·아티팩트를 장착하거나 해제합니다.")
-@app_commands.describe(slot="장착할 장비 부위", equipment="장착할 장비 (보유한 장비만 선택 가능)")
+@bot.tree.command(name="장착", description="무기·방어구·아티팩트를 장착하거나 해제합니다.")
+@app_commands.describe(slot="장비 부위", equipment="장착할 장비를 선택하거나 '해제'를 선택하세요")
 @app_commands.choices(slot=[
     app_commands.Choice(name="무기", value="weapon"),
     app_commands.Choice(name="방어구", value="armor"),
