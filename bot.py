@@ -2539,6 +2539,20 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     statuses = ch.setdefault("statuses", {})
     lines = []
     _, start_battle = find_battle_for_character(ch)
+    item_inventory = ch.setdefault("items", {})
+    if int(item_inventory.get("C6H12O6", 0)) > 0:
+        healed = apply_healing(ch, 10 * int(item_inventory.get("C6H12O6", 0)))
+        if healed:
+            lines.append(f"광합성: 체력 +{healed}")
+    salt = max(0, int(statuses.get("소금", 0)))
+    if salt:
+        actual = apply_damage(ch, 2, can_stagger=False)
+        remaining = salt - 1
+        if remaining:
+            statuses["소금"] = remaining
+        else:
+            statuses.pop("소금", None)
+        lines.append(f"소금: 턴 시작 피해 {actual}, 수치 {salt} → {remaining}")
     if ch.get("enemy_preset") == "벽새" and start_battle:
         bird_state = ch.setdefault("weapon_state", {})
         current_round = int(start_battle.get("round", 1))
@@ -3064,7 +3078,7 @@ def load_skills() -> dict:
                 print(f"적 스킬 건너뜀: {line!r} ({e})")
                 continue
             skill["enemy_preset"] = preset_name
-            if preset_name in ("소지 아비 마리", "응룡", "지혜의 뱀", "그리운 얼굴의 죽음", "붉은 두건의 용병", "커다랗고 나쁠 늑대", "지난 날의 침낭", "고치의 과거", "찢긴 아르얀로드") and " - " in skill["name"]:
+            if preset_name in ("소지 아비 마리", "응룡", "지혜의 뱀", "그리운 얼굴의 죽음", "붉은 두건의 용병", "커다랗고 나쁠 늑대", "지난 날의 침낭", "고치의 과거", "찢긴 아르얀로드", "케미컬") and " - " in skill["name"]:
                 skill["base_name"] = skill["name"].split(" - ", 1)[1]
             skill["allow_negative_coin_value"] = True
             skill["enemy_effects"] = copy.deepcopy(entry.get("effects", []))
@@ -8213,6 +8227,7 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     modifier = 0
     if ch.get("artifact") == "운명의 장난":
         modifier += 2
+    modifier += 5 * max(0, int(ch.setdefault("items", {}).get("NaCl", 0)))
     if ch.get("enemy_preset") == "고치의 과거":
         modifier += 1 if int(statuses.get("과거 얽힘", 0)) >= 5 else 0
         modifier -= 2 * (max(0, int(statuses.get("다가오는 미래", 0))) // 10)
@@ -10729,6 +10744,39 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                             target_ch["mentality"] = clamp_mentality(before + amount)
                             lines.append(f"{found['name']}: {target_ch['name']} 정신력 +{target_ch['mentality'] - before}")
                     touched.add(target_uid)
+        if skill_activates and target_ch is not None:
+            chemistry_name = special.get("base_name", "")
+            target_statuses = target_ch.setdefault("statuses", {})
+            if ch.get("enemy_preset") == "케미컬":
+                if chemistry_name == "O" and int(target_statuses.get("화상", 0)) > 0:
+                    gained = add_keyword(target_ch, "화상", 1)
+                    lines.append(f"케미컬 O: 화상 보유 대상 — 화상 +{gained}")
+                if chemistry_name in ("Na", "CH4"):
+                    burn_amount = 4 if chemistry_name == "Na" else 6
+                    gained = add_keyword(target_ch, "화상", burn_amount)
+                    lines.append(f"케미컬 {chemistry_name}: 화상 +{gained}")
+                    burn_damage = trigger_burn_once(ch, target_ch, lines, f"케미컬 {chemistry_name}")
+                    if burn_damage:
+                        lines.append(f"화상 발동 피해 {burn_damage}")
+                if chemistry_name == "CO2":
+                    breath = min(3, max(0, int(target_statuses.get("호흡", 0))))
+                    burn = min(1, max(0, int(target_statuses.get("화상", 0))))
+                    for key, amount in (("호흡", breath), ("화상", burn)):
+                        if amount:
+                            target_statuses[key] -= amount
+                            if target_statuses[key] <= 0:
+                                target_statuses.pop(key, None)
+                    lines.append(f"CO2: 호흡 -{breath}, 화상 -{burn}")
+                if chemistry_name == "H2O":
+                    healed_target = apply_healing(target_ch, 10)
+                    lines.append(f"H2O: 대상 체력 +{healed_target}")
+                    if int(ch.setdefault("weapon_state", {}).get("케미컬_이번턴_Na", 0)) == int(battle.get("round", 1)):
+                        extra = apply_damage(target_ch, 100)
+                        burn_gain = add_keyword(target_ch, "화상", 7)
+                        lines.append(f"H2O [Na 반응]: 추가 피해 {extra}, 화상 +{burn_gain}")
+            if int(ch.setdefault("items", {}).get("NaCl", 0)) > 0:
+                gained = add_keyword(target_ch, "소금", 3)
+                lines.append(f"NaCl [염류]: 대상 소금 +{gained}")
         grudge = int(ch.setdefault("statuses", {}).get("원한", 0))
         if grudge and found["coins"]:
             heal = found["coins"] * (2 if 골단 else 1) * grudge
@@ -10789,6 +10837,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             ch["statuses"].pop("호흡", None)
         lines.append(f"{special['base_name']}: 공격 종료 — 호흡 {before_breath} → {after_breath}")
 
+    chemistry_mental = int(action.get("_chemistry_mentality", 0))
+    if skill_activates and chemistry_mental:
+        before_mental = int(ch.get("mentality", 0))
+        ch["mentality"] = clamp_mentality(before_mental + chemistry_mental)
+        lines.append(f"화학실험: 정신력 +{ch['mentality'] - before_mental}")
     embed = discord.Embed(title=f"{ch['name']} — {found['name']}",
         description=f"# 최종 위력 {final_total}" if found["coins"] or "합값으로 계산" in found["raw"] else "### 효과 발동",
         color=discord.Color.orange() if clash_won else discord.Color.dark_grey())
@@ -11038,13 +11091,52 @@ async def progress_turn(interaction: discord.Interaction):
             opposing_for_reunion = players if enemy_uid in enemies else enemies
             if any(x in CHARACTERS and not is_dead(CHARACTERS[x]) and int(CHARACTERS[x].setdefault("statuses", {}).get("그리움", 0)) >= 10 for x in opposing_for_reunion):
                 planned = ["그리운 얼굴의 죽음 - 재회"]
+        chemistry_actions = None
+        if enemy.get("enemy_preset") == "케미컬":
+            source = [str(name).split(" - ", 1)[-1] for name in planned]
+            chemistry_actions = []
+            reactions = {
+                ("C", "O"): ("CO2", 2, 3), ("C", "H"): ("CH4", 3, 3),
+                ("H", "O"): ("OH", 2, 0), ("H", "Cl"): ("HCl", 4, 3),
+                ("O", "O"): ("O3", 3, 3), ("N", "H"): ("NH4", 2, 3),
+                ("N", "O"): ("NO3", 1, 0), ("Na", "Cl"): ("NaCl", 2, 0),
+            }
+            i = 0
+            while i < len(source):
+                current = source[i]
+                nxt = source[i + 1] if i + 1 < len(source) else None
+                if current == "H" and nxt == "N" and i + 2 < len(source) and source[i + 2] == "O":
+                    chemistry_actions.append({"skill":"케미컬 - HNO3","bonus":1,"mental":0}); i += 3; continue
+                if current == "N" and nxt == "O" and i + 2 < len(source) and source[i + 2] == "H":
+                    chemistry_actions.append({"skill":"케미컬 - HNO3","bonus":1,"mental":0}); i += 3; continue
+                if current == "OH" and nxt == "Na":
+                    chemistry_actions.append({"skill":"케미컬 - NaOH","bonus":4,"mental":3}); i += 2; continue
+                if current == "Na" and nxt == "OH":
+                    chemistry_actions.append({"skill":"케미컬 - NaOH","bonus":4,"mental":3}); i += 2; continue
+                if current == "OH" and nxt == "H":
+                    chemistry_actions.append({"skill":"케미컬 - H2O","bonus":1,"mental":0}); i += 2; continue
+                if current == "NO3" and (i > 0 and source[i-1] == "H" or nxt == "H"):
+                    chemistry_actions.append({"skill":"케미컬 - HNO3","bonus":0,"mental":0})
+                    i += 2 if nxt == "H" else 1
+                    continue
+                reaction = reactions.get((current, nxt))
+                if reaction:
+                    product, bonus, mental = reaction
+                    chemistry_actions.append({"skill":f"케미컬 - {product}","bonus":bonus,"mental":mental})
+                    i += 2
+                    continue
+                chemistry_actions.append({"skill":f"케미컬 - {current}","bonus":0,"mental":0})
+                i += 1
+            planned = [entry["skill"] for entry in chemistry_actions]
+            if any(name.endswith(("Na","NaOH","NaCl")) for name in planned):
+                enemy.setdefault("weapon_state", {})["케미컬_이번턴_Na"] = int(battle.get("round", 1))
         exclusive_planned = next(
             (name for name in planned if name in EXCLUSIVE_CURRENT_COST_SKILLS),
             None,
         )
         if exclusive_planned:
             planned = [exclusive_planned]
-        for skill_name in planned:
+        for planned_index, skill_name in enumerate(planned):
             skill = skills.get(skill_name)
             if not skill:
                 continue
@@ -11087,8 +11179,11 @@ async def progress_turn(interaction: discord.Interaction):
                     f"{enemy['name']} — {skill_name}: 방어/반격 효과 준비"
                 )
                 continue
+            chemistry_meta = chemistry_actions[planned_index] if enemy.get("enemy_preset") == "케미컬" and chemistry_actions else {}
             queues.setdefault(enemy_uid, []).append({
                 "skill": skill_name, "target_uid": target_uid, "enemy_ai": True,
+                "_chemistry_clash_bonus": int(chemistry_meta.get("bonus", 0)),
+                "_chemistry_mentality": int(chemistry_meta.get("mental", 0)),
             })
     for participant_uid in players + enemies:
         participant = CHARACTERS[participant_uid]
@@ -11463,10 +11558,12 @@ async def progress_turn(interaction: discord.Interaction):
                     e_unpredictable = random.choice((-1, 1)) if library_item_passive_total(e_char, "random_clash_modifier") else 0
                     p_mod = (clash_modifier(p_char, True, p_found)
                              + int(p_char.get("clash_settings", {}).get("power_bonus", 0)) + p_wolf_bonus
-                             - 2 * int(e_status.get("신체관극", 0) > 0) + p_unpredictable)
+                             - 2 * int(e_status.get("신체관극", 0) > 0) + p_unpredictable
+                             + int(clash_holder["player_action"].get("_chemistry_clash_bonus", 0)))
                     e_mod = (clash_modifier(e_char, True, e_found)
                              + int(e_char.get("clash_settings", {}).get("power_bonus", 0)) + e_wolf_bonus
-                             - 2 * int(p_status.get("신체관극", 0) > 0) + e_unpredictable)
+                             - 2 * int(p_status.get("신체관극", 0) > 0) + e_unpredictable
+                             + int(clash_holder["enemy_action"].get("_chemistry_clash_bonus", 0)))
                     if p_unpredictable:
                         progress_lines.append(f"{p_char['name']} — 예측 불가능하게 행동할 것: 합 위력 {p_unpredictable:+d}")
                     if e_unpredictable:
@@ -11924,6 +12021,8 @@ async def progress_turn(interaction: discord.Interaction):
         ch = CHARACTERS.get(participant_uid)
         if not ch:
             continue
+        if ch.get("enemy_preset") == "케미컬":
+            ch.setdefault("weapon_state", {}).pop("케미컬_이번턴_Na", None)
         if ch.get("enemy_preset") == "현상소":
             state = ch.setdefault("weapon_state", {})
             copied = state.pop("현상소_촬영스킬", None)
@@ -11973,6 +12072,20 @@ async def progress_turn(interaction: discord.Interaction):
                 "낙상 격파 보상: 제독검보(提督劒譜) ×1, 미련 서린 칼끝 ×1, "
                 f"제독비책 ×1 / 식검사적세 {skill_reward_text}"
             )
+        if outcome == "players" and any(CHARACTERS.get(uid, {}).get("enemy_preset") == "케미컬" for uid in enemies):
+            for winner_uid in players:
+                winner = CHARACTERS.get(winner_uid)
+                if not winner:
+                    continue
+                inventory = winner.setdefault("items", {})
+                inventory["NaCl"] = int(inventory.get("NaCl", 0)) + 1
+                inventory["C6H12O6"] = int(inventory.get("C6H12O6", 0)) + 1
+                current_bonus = item_max_hp_bonus(winner)
+                winner["_item_max_hp_applied"] = max(0, current_bonus - 220)
+                sync_item_max_hp(winner)
+                touched.add(winner_uid)
+            progress_lines.append("케미컬 격파 보상: 모든 승리자에게 비소모 아이템 **NaCl ×1** (합 위력 +5, 공격 적중 시 소금 3 부여), **C6H12O6 ×1** (최대 체력 +220, 매 턴 시작 시 체력 10 회복)")
+            save_characters()
         if outcome == "players" and any(
             CHARACTERS.get(uid, {}).get("enemy_preset") == "찢긴 아르얀로드"
             for uid in enemies
