@@ -1157,6 +1157,8 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
     fate_penalty = max(0, int(statuses.get("운명의 수레바퀴_최댓값확률감소", 0)))
     rate = max(0, min(100, rate - fate_penalty))
     tearing = skill.get("enemy_preset") == "찢긴 아르얀로드"
+    if tearing:
+        rate = 50
     if skill.get("ignore_external_power_modifiers"):
         value = int(skill.get("value", 0))
         return [value] * max(0, int(skill.get("coins", 0))), 100, 0
@@ -9743,6 +9745,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         results.append(reused)
         lines.append(f"무리의 주먹 [일섬]: 단일 코인 재사용 ({reused})")
     total = sum(results)
+    if skill_activates and ch.get("enemy_preset") == "찢긴 아르얀로드" and special.get("fate_wheel"):
+        maximum_coins = sum(1 for value in results if int(value) >= int(found.get("value", 5)))
+        if maximum_coins and not action.get("_fate_wheel_reuse"):
+            ch.setdefault("weapon_state", {})["아르얀로드_수레바퀴_재사용"] = {
+                "count": maximum_coins, "target_uid": target_uid,
+            }
+            lines.append(f"운명의 수레바퀴: 최댓값 코인 {maximum_coins}개 — 스킬 재사용 예약")
     if skill_activates and ch.get("enemy_preset") == "찢긴 아르얀로드":
         if special.get("fate_gain_from_roll"):
             gained = max(1, total // 2)
@@ -10023,10 +10032,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 actual = apply_damage(target_ch, damage)
                 if actual > 0 and ch.get("enemy_preset") == "찢긴 아르얀로드":
                     if special["base_name"] == "찢겨짐":
-                        target_bleed_before = max(0, int(target_ch.setdefault("statuses", {}).get("출혈", 0)))
                         add_keyword(target_ch, "출혈", 3, lines=lines)
                         add_keyword(ch, "출혈", 2, lines=lines)
-                        if target_bleed_before >= 10:
+                        target_bleed_after = max(0, int(target_ch.setdefault("statuses", {}).get("출혈", 0)))
+                        if target_bleed_after >= 10:
                             consumed_target = max(0, int(target_ch.setdefault("statuses", {}).pop("출혈", 0)))
                             consumed_self = max(0, int(ch.setdefault("statuses", {}).pop("출혈", 0)))
                             extra_bleed_damage = apply_status_damage(target_ch, consumed_target + consumed_self)
@@ -11743,6 +11752,20 @@ async def progress_turn(interaction: discord.Interaction):
         )
         touched.update(changed)
         output.append(embed)
+        wheel_reuse = CHARACTERS[uid].setdefault("weapon_state", {}).pop("아르얀로드_수레바퀴_재사용", None)
+        if wheel_reuse and int(wheel_reuse.get("count", 0)) > 0:
+            for reuse_index in range(min(10, int(wheel_reuse["count"]))):
+                reuse_action = {
+                    "skill": action["skill"],
+                    "target_uid": wheel_reuse.get("target_uid"),
+                    "_fate_wheel_reuse": True,
+                }
+                reuse_context = {
+                    "kind": "unopposed", "rounds": [], "won": False,
+                    "no_clash": True, "opponent_uid": wheel_reuse.get("target_uid"),
+                }
+                actions.insert(action_index + 1 + reuse_index, (uid, reuse_action, reuse_context))
+            await add_progress(f"운명의 수레바퀴: 최댓값 발동으로 스킬 {min(10, int(wheel_reuse['count']))}회 재사용")
         if action.get("skill") == "낙상 - 공간참 - 진(眞) 장검고용세" and CHARACTERS[uid].get("enemy_preset") == "낙상(落想)" and any(not is_dead(CHARACTERS[x]) for x in players):
             CHARACTERS[uid]["hp"] = 0
             progress_lines.append("…: 플레이어가 최후의 일섬을 버텨냈다. 낙상 격파!")
