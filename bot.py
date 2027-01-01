@@ -1765,6 +1765,8 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
             reduction += 5
         elif armor_entry.get("name") == "사슬 갑옷" and chance_hit(50):
             reduction += 2
+        elif armor_entry.get("name") == "사파이어 갑주":
+            reduction += 1
     if defender.get("artifact") == "당신의 이름은?":
         reduction += 2
     if defender.get("artifact") == "시계태엽 오렌지":
@@ -9586,6 +9588,19 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 labor_bonus_stacks = 0
                 if ch.get("enemy_preset") == "노동과 헌신" and special["base_name"] == "끝나지 않는 야근":
                     labor_bonus_stacks = max(0, int(target_ch.setdefault("statuses", {}).pop("근로", 0)))
+                if (clash_won and not no_clash_action
+                        and ch.get("armor") == "사파이어 갑주"):
+                    before_mentality = int(target_ch.get("mentality", 0))
+                    target_ch["mentality"] = clamp_mentality(before_mentality - 3)
+                    lines.append(
+                        f"사파이어 갑주 [Blues]: 합 승리 — {target_ch['name']} 정신력 -{before_mentality - target_ch['mentality']}"
+                    )
+                if target_ch.get("artifact") == "사파이어 목걸이" and chance_hit(5):
+                    evaded = True
+                    lines.append("사파이어 목걸이 [투과]: 5% 확률 발동 — 피해 무시")
+                if evaded:
+                    lines.append(f"{target_ch['name']} 피격 없음 (사파이어 목걸이)")
+                    continue
                 damage = calculate_attack_damage(
                     final_total, ch, target_ch, found, lines, "공격",
                     unopposed=(no_clash_action or bool(found.get("no_clash", False))),
@@ -9633,6 +9648,15 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     damage += labor_extra_damage
                     lines.append(f"끝나지 않는 야근: 대상 근로 {labor_bonus_stacks} 제거, 추가 피해 {labor_extra_damage}")
                 actual = apply_damage(target_ch, damage)
+                if (actual > 0 and target_ch.get("artifact") == "사파이어 목걸이"
+                        and not is_dead(ch) and chance_hit(10)):
+                    reflected = min(30, int(actual * 0.20))
+                    if reflected > 0:
+                        reflected_actual = apply_damage(ch, reflected)
+                        lines.append(
+                            f"사파이어 목걸이 [반사]: 받은 피해 {actual}의 20% — "
+                            f"{ch['name']}에게 {reflected_actual} 반사 피해"
+                        )
                 if actual > 0 and ch.get("enemy_preset") == "노동과 헌신":
                     fatigue_gained = add_keyword(ch, "피로", 1)
                     labor_gained = add_keyword(target_ch, "근로", 1)
@@ -11462,16 +11486,7 @@ async def progress_turn(interaction: discord.Interaction):
                 uid for uid in players
                 if uid not in temporary_ids and uid in CHARACTERS
             ]
-            if is_cocoon_battle or is_hexaparts_battle:
-                for winner_uid in rewarded_players:
-                    inventory = CHARACTERS[winner_uid].setdefault("currencies", {})
-                    inventory["붉은 실"] = int(inventory.get("붉은 실", 0)) + 1
-                    touched.add(winner_uid)
-                if rewarded_players:
-                    progress_lines.append(
-                        f"고치/헥사파츠 전투 승리 보상: 승리한 플레이어 {len(rewarded_players)}명에게 **붉은 실 ×1** 지급"
-                    )
-            elif not is_abnormality_battle:
+            if not (is_cocoon_battle or is_hexaparts_battle or is_abnormality_battle):
                 for winner_uid in rewarded_players:
                     inventory = CHARACTERS[winner_uid].setdefault("currencies", {})
                     inventory["흰 실"] = int(inventory.get("흰 실", 0)) + 4
