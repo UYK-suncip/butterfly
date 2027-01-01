@@ -11629,6 +11629,25 @@ async def progress_turn(interaction: discord.Interaction):
             output.append(followup)
             touched.update(followup_changed)
             await add_progress(f"**{followup.title}**\n{followup.description}")
+        # 고치의 과거가 체력 10% 이하에 도달했다면 현재 턴의 나머지 예약 행동을 끊고 즉시 나생-회귀를 실행합니다.
+        if not battle_ended:
+            return_uid = next((member_uid for member_uid in enemies + players
+                if CHARACTERS.get(member_uid)
+                and CHARACTERS[member_uid].get("enemy_preset") == "고치의 과거"
+                and CHARACTERS[member_uid].setdefault("weapon_state", {}).get("고치의 과거_나생회귀_대기")), None)
+            if return_uid:
+                returner = CHARACTERS[return_uid]
+                returner.setdefault("weapon_state", {}).pop("고치의 과거_나생회귀_대기", None)
+                return_targets = players if return_uid in enemies else enemies
+                target_uid = next((member_uid for member_uid in return_targets
+                    if member_uid in CHARACTERS and not is_dead(CHARACTERS[member_uid])), None)
+                actions.insert(action_index + 1, (return_uid, {
+                    "skill": "고치의 과거 - 나생-회귀", "target_uid": target_uid,
+                }, {
+                    "kind": "unopposed", "rounds": [], "won": False,
+                    "no_clash": True, "opponent_uid": target_uid,
+                }))
+                await add_progress("과거의 나생: 모든 예약 행동 취소 — 나생-회귀 즉시 발동")
         if battle_outcome(battle) is not None:
             battle_ended = True
             break
