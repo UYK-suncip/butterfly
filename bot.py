@@ -9595,16 +9595,17 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     lines.append(
                         f"사파이어 갑주 [Blues]: 합 승리 — {target_ch['name']} 정신력 -{before_mentality - target_ch['mentality']}"
                     )
-                if target_ch.get("artifact") == "사파이어 목걸이" and chance_hit(5):
-                    evaded = True
+                sapphire_necklace_evaded = (
+                    target_ch.get("artifact") == "사파이어 목걸이" and chance_hit(5)
+                )
+                if sapphire_necklace_evaded:
                     lines.append("사파이어 목걸이 [투과]: 5% 확률 발동 — 피해 무시")
-                if evaded:
-                    lines.append(f"{target_ch['name']} 피격 없음 (사파이어 목걸이)")
-                    continue
                 damage = calculate_attack_damage(
                     final_total, ch, target_ch, found, lines, "공격",
                     unopposed=(no_clash_action or bool(found.get("no_clash", False))),
                 )
+                if sapphire_necklace_evaded:
+                    damage = 0
                 if (ch.get("enemy_preset") == "지난 날의 침낭"
                         and special["base_name"] == "고통 함께하기"
                         and clash_context.get("kind") == "clash" and not clash_won):
