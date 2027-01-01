@@ -1161,6 +1161,7 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
         rate = 50
     if skill.get("ignore_external_power_modifiers"):
         value = int(skill.get("value", 0))
+        skill["_rolled_coin_max"] = value
         return [value] * max(0, int(skill.get("coins", 0))), 100, 0
     reduction_scale = max(0.0, min(1.0, float(skill.get("power_reduction_resistance", 1.0))))
     value = int(skill["value"]) + int(statuses.get("신속", 0)) + 2 * int(statuses.get("질풍", 0)) + 6 * int(statuses.get("낭랑검법", 0)) - int(int(statuses.get("둔화", 0)) * reduction_scale) + skill_group_power_bonus(skill, statuses)
@@ -1196,6 +1197,7 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
     results, omitted = [], 0
     eat_omissions = max(0, int(statuses.get("먹", 0)))
     if skill.get("always_max"):
+        skill["_rolled_coin_max"] = value_magnitude
         results = [value_magnitude] * int(skill["coins"])
         return results, rate, 0
     for _ in range(skill["coins"]):
