@@ -3970,6 +3970,86 @@ async def craft(interaction: discord.Interaction, recipe: Optional[str] = None):
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
+async def grant_asset_autocomplete(interaction: discord.Interaction, current: str):
+    category = getattr(interaction.namespace, "category", None)
+    if category == "아이템":
+        names = [str(entry.get("name", "")) for entry in load_items()]
+    elif category == "재화":
+        names = [str(entry.get("name", "")) for entry in load_currency_options()]
+    else:
+        return []
+    return [
+        app_commands.Choice(name=name[:100], value=name[:100])
+        for name in names
+        if name and current.lower() in name.lower()
+    ][:25]
+
+
+@bot.tree.command(name="물품지급", description="대상 캐릭터에게 아이템 또는 재화를 지급합니다. (관리용)")
+@app_commands.default_permissions(administrator=True)
+@app_commands.describe(
+    user="지급받을 사용자",
+    category="지급할 물품 종류",
+    asset="지급할 아이템 또는 재화",
+    amount="지급 수량 (기본 1)",
+)
+@app_commands.choices(category=[
+    app_commands.Choice(name="아이템", value="아이템"),
+    app_commands.Choice(name="재화", value="재화"),
+])
+@app_commands.autocomplete(asset=grant_asset_autocomplete)
+async def grant_asset(
+    interaction: discord.Interaction,
+    user: discord.User,
+    category: app_commands.Choice[str],
+    asset: str,
+    amount: app_commands.Range[int, 1, 100000000] = 1,
+):
+    if not is_server_admin(interaction):
+        await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
+        return
+
+    uid = str(user.id)
+    ch = CHARACTERS.get(uid)
+    if not ch:
+        await reply_error(interaction, "등록된 캐릭터가 없습니다. 먼저 `/등록` 을 해주세요.")
+        return
+
+    kind = category.value
+    if kind == "아이템":
+        valid_names = {str(entry.get("name", "")) for entry in load_items()}
+        inventory = ch.setdefault("items", {})
+        if asset not in valid_names:
+            await reply_error(interaction, "아이템 목록에 없는 항목입니다.")
+            return
+        if item_is_non_stackable(asset):
+            if amount != 1:
+                await reply_error(interaction, f"{asset}은(는) 개수를 지정할 수 없는 아이템입니다. 지급 수량은 1로만 설정할 수 있습니다.")
+                return
+            if int(inventory.get(asset, 0)) > 0:
+                await reply_error(interaction, f"대상 캐릭터가 이미 {asset}을(를) 보유하고 있습니다.")
+                return
+    elif kind == "재화":
+        valid_names = {str(entry.get("name", "")) for entry in load_currency_options()}
+        inventory = ch.setdefault("currencies", {})
+        if asset not in valid_names:
+            await reply_error(interaction, "재화 목록에 없는 항목입니다.")
+            return
+    else:
+        await reply_error(interaction, "올바르지 않은 물품 종류입니다.")
+        return
+
+    before = int(inventory.get(asset, 0))
+    inventory[asset] = before + (1 if kind == "아이템" and item_is_non_stackable(asset) else amount)
+    save_characters()
+    await refresh_sheet(uid)
+    after = int(inventory.get(asset, 0))
+    await interaction.response.send_message(
+        f"**{ch['name']}**에게 {kind} **{asset}** ×{amount} 지급 완료. (보유 수량: {after})",
+        ephemeral=True,
+    )
+
+
 async def currency_autocomplete(interaction: discord.Interaction, current: str):
     return [
         app_commands.Choice(name=str(entry["name"])[:100], value=str(entry["name"])[:100])
