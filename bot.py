@@ -1154,6 +1154,9 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
     mentality = clamp_mentality(mentality)
     rate = max(0, min(100, 50 + mentality))
     statuses = statuses or {}
+    fate_penalty = max(0, int(statuses.get("운명의 수레바퀴_최댓값확률감소", 0)))
+    rate = max(0, min(100, rate - fate_penalty))
+    tearing = skill.get("enemy_preset") == "찢긴 아르얀로드"
     if skill.get("ignore_external_power_modifiers"):
         value = int(skill.get("value", 0))
         return [value] * max(0, int(skill.get("coins", 0))), 100, 0
@@ -1200,6 +1203,10 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
             results.append(0)
             eat_omissions -= 1
             omitted += 1
+        elif tearing and random.random() < 0.5:
+            results.append(value_magnitude)
+        elif tearing:
+            results.append(0)
         elif random.random() < rate / 100:
             results.append(value_magnitude)
         elif value_magnitude < 0:
@@ -1939,6 +1946,13 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         if power_bonus:
             lines.append(f"새의 발버둥: 침잠 {sinking} — 최종 위력 +{power_bonus}")
     damage = calculate_damage(final_power, attacker, defender, skill)
+    if defender.get("enemy_preset") == "찢긴 아르얀로드" and not skill.get("_aryan_attack_max", False):
+        before_adjustment = damage
+        damage = int(damage * 0.2)
+        if before_adjustment:
+            lines.append(f"조정: 최댓값이 아닌 스킬 — 받는 피해 80% 감소 ({before_adjustment} → {damage})")
+    if skill.get("ignore_incoming_reductions"):
+        damage = max(0, int(final_power))
     if attacker.get("enemy_preset") == "그리운 얼굴의 죽음" and skill.get("base_name", skill.get("name", "")).endswith("회고") and int(defender.setdefault("statuses", {}).get("그리움", 0)) > 0:
         before_reminiscence = damage
         damage = int(damage * 1.3)
@@ -2533,6 +2547,20 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     if (ch.get("armor") == "하얀 트리코튼" and start_battle
             and int(start_battle.get("round", 1)) == 1):
         ch.setdefault("weapon_state", {}).pop("하얀 트리코튼_불굴_발동", None)
+    if ch.get("enemy_preset") == "찢긴 아르얀로드" and start_battle:
+        current_round = max(1, int(start_battle.get("round", 1)))
+        opponents = start_battle.get("players", []) if uid in start_battle.get("enemies", []) else start_battle.get("enemies", [])
+        doubled = random.random() < min(100, 25 + current_round / 2) / 100
+        penalty = current_round * (2 if doubled else 1)
+        for opponent_uid in opponents:
+            opponent = CHARACTERS.get(opponent_uid)
+            if opponent and not is_dead(opponent):
+                opponent.setdefault("statuses", {})["운명의 수레바퀴_최댓값확률감소"] = penalty
+        lines.append(f"수레바퀴: 모든 적 최댓값 확률 -{penalty}% " + ("(변주 발동)" if doubled else ""))
+        if int(statuses.get("운명", 0)) >= 12:
+            ch.setdefault("weapon_state", {})["아르얀로드_강제행동"] = "찢긴 아르얀로드 - 운명의 수레바퀴"
+            statuses["운명"] = 0
+            lines.append("은의 바퀴: 운명 12 — 기존 행동을 취소하고 운명의 수레바퀴 예약")
     if ch.get("enemy_preset") == "고치의 과거" and start_battle:
         current_round = max(1, int(start_battle.get("round", 1)))
         if current_round <= 12:
@@ -3027,7 +3055,7 @@ def load_skills() -> dict:
                 print(f"적 스킬 건너뜀: {line!r} ({e})")
                 continue
             skill["enemy_preset"] = preset_name
-            if preset_name in ("소지 아비 마리", "응룡", "지혜의 뱀", "그리운 얼굴의 죽음", "붉은 두건의 용병", "커다랗고 나쁠 늑대", "지난 날의 침낭", "고치의 과거") and " - " in skill["name"]:
+            if preset_name in ("소지 아비 마리", "응룡", "지혜의 뱀", "그리운 얼굴의 죽음", "붉은 두건의 용병", "커다랗고 나쁠 늑대", "지난 날의 침낭", "고치의 과거", "찢긴 아르얀로드") and " - " in skill["name"]:
                 skill["base_name"] = skill["name"].split(" - ", 1)[1]
             skill["allow_negative_coin_value"] = True
             skill["enemy_effects"] = copy.deepcopy(entry.get("effects", []))
@@ -8826,6 +8854,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             if clash_context.get("kind") == "clash" and not clash_context.get("won", False):
                 found["damage_multiplier"] = float(found.get("damage_multiplier", 1.0)) * 0.25
                 lines.append("고통 함께하기: 합 패배 — 피해량 75% 감소")
+    if ch.get("enemy_preset") == "찢긴 아르얀로드":
+        if special["base_name"] == "물레 돌리기":
+            special["fate_gain_from_roll"] = True
+        if special["base_name"] == "운명의 수레바퀴":
+            found["ignore_incoming_reductions"] = True
+            found["unbreakable_coin"] = True
+            special["fate_wheel"] = True
     if ch.get("enemy_preset") == "고치의 과거":
         past = max(0, int(ch.setdefault("statuses", {}).get("과거 얽힘", 0)))
         future = max(0, int(ch.setdefault("statuses", {}).get("다가오는 미래", 0)))
@@ -9704,6 +9739,25 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         results.append(reused)
         lines.append(f"무리의 주먹 [일섬]: 단일 코인 재사용 ({reused})")
     total = sum(results)
+    if skill_activates and ch.get("enemy_preset") == "찢긴 아르얀로드":
+        if special.get("fate_gain_from_roll"):
+            gained = max(1, total // 2)
+            before_fate = int(ch.setdefault("statuses", {}).get("운명", 0))
+            ch["statuses"]["운명"] = min(12, before_fate + gained)
+            lines.append(f"물레 돌리기: 운명 +{ch['statuses']['운명'] - before_fate} ({ch['statuses']['운명']}/12)")
+        if results and all(int(value) == 0 for value in results):
+            special["flat_power"] = int(special.get("flat_power", 0)) + 3
+            lines.append("관성: 최솟값 — 위력 +3")
+        if special.get("fate_wheel") and int(ch.setdefault("statuses", {}).get("운명", 0)) > 0:
+            rerolled = 0
+            for index, value in enumerate(list(results)):
+                if int(value) == 0 and int(ch["statuses"].get("운명", 0)) > 0:
+                    ch["statuses"]["운명"] -= 1
+                    results[index] = random.randint(1, max(1, int(found.get("value", 5))))
+                    rerolled += 1
+            if rerolled:
+                total = sum(results)
+                lines.append(f"운명의 수레바퀴: 운명 소모 후 코인 {rerolled}개 재판정 (남은 운명 {int(ch['statuses'].get('운명', 0))})")
     if skill_activates and ch.get("enemy_preset") == "낙상(落想)":
         special["flat_power"] += int(found.get("flat_power", 0))
         if special["base_name"].endswith("우회신향전-殺"):
@@ -9913,6 +9967,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 )
                 if sapphire_necklace_evaded:
                     lines.append("사파이어 목걸이 [투과]: 5% 확률 발동 — 피해 무시")
+                found["_aryan_attack_max"] = bool(results) and all(int(value) >= int(found.get("value", 0)) for value in results)
                 damage = calculate_attack_damage(
                     final_total, ch, target_ch, found, lines, "공격",
                     unopposed=(no_clash_action or bool(found.get("no_clash", False))),
@@ -10858,9 +10913,12 @@ async def progress_turn(interaction: discord.Interaction):
                 battle.setdefault("ai_setup_lines", []).append(
                     f"현상소: {source_ch.get('name', '플레이어')}의 {source_skill_name} 촬영"
                 )
+        aryan_forced = enemy.setdefault("weapon_state", {}).pop("아르얀로드_강제행동", None)
         forced = enemy.setdefault("weapon_state", {}).pop("낙상_강제행동", None)
         extra_forced = enemy.setdefault("weapon_state", {}).pop("낙상_추가행동", None)
-        if enemy.get("enemy_preset") == "고치의 과거" and enemy.setdefault("weapon_state", {}).pop("고치의 과거_나생회귀_대기", False):
+        if aryan_forced:
+            planned = [aryan_forced]
+        elif enemy.get("enemy_preset") == "고치의 과거" and enemy.setdefault("weapon_state", {}).pop("고치의 과거_나생회귀_대기", False):
             planned = ["고치의 과거 - 나생-회귀"]
             enemy["cost"] = max(10, int(enemy.get("cost", 0)))
         elif forced:
