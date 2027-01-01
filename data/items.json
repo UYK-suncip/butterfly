@@ -577,6 +577,32 @@
           }
         }
       }
+    },
+    {
+      "name": "NaCl",
+      "desc": "합 위력 +5. 공격 적중 시 대상에게 소금 3 부여.",
+      "passive": {
+        "clash_power": 5
+      },
+      "passives": [
+        {
+          "name": "염류",
+          "description": "공격 적중 시 대상에게 소금 3 부여."
+        }
+      ]
+    },
+    {
+      "name": "C6H12O6",
+      "desc": "최대 체력 +220. 매 턴 시작 시 체력 10 회복.",
+      "passive": {
+        "max_hp": 220
+      },
+      "passives": [
+        {
+          "name": "광합성",
+          "description": "매 턴 시작 시 체력 10 회복."
+        }
+      ]
     }
   ]
 }
