@@ -10021,6 +10021,22 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     damage += labor_extra_damage
                     lines.append(f"끝나지 않는 야근: 대상 근로 {labor_bonus_stacks} 제거, 추가 피해 {labor_extra_damage}")
                 actual = apply_damage(target_ch, damage)
+                if actual > 0 and ch.get("enemy_preset") == "찢긴 아르얀로드":
+                    if special["base_name"] == "찢겨짐":
+                        target_bleed_before = max(0, int(target_ch.setdefault("statuses", {}).get("출혈", 0)))
+                        add_keyword(target_ch, "출혈", 3, lines=lines)
+                        add_keyword(ch, "출혈", 2, lines=lines)
+                        if target_bleed_before >= 10:
+                            consumed_target = max(0, int(target_ch.setdefault("statuses", {}).pop("출혈", 0)))
+                            consumed_self = max(0, int(ch.setdefault("statuses", {}).pop("출혈", 0)))
+                            extra_bleed_damage = apply_status_damage(target_ch, consumed_target + consumed_self)
+                            mental_loss = apply_mental_damage(target_ch, 10, lines, "찢겨짐")
+                            lines.append(f"찢겨짐: 출혈 소모 ({consumed_target}+{consumed_self}), 추가 피해 {extra_bleed_damage}, 정신력 -{mental_loss}")
+                    if special.get("fate_wheel"):
+                        mental_loss = random.randint(0, 2)
+                        if mental_loss:
+                            actual_mental = apply_mental_damage(target_ch, mental_loss, lines, "운명의 수레바퀴")
+                            lines.append(f"운명의 수레바퀴: 정신력 -{actual_mental}")
                 if ch.get("enemy_preset") == "고치의 과거" and actual > 0:
                     current_hp_ratio = max(0, int(ch.get("hp", 0))) * 100 // max(1, int(ch.get("max_hp", 180)))
                     causality_burn = current_hp_ratio // 20
