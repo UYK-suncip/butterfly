@@ -10962,7 +10962,14 @@ async def progress_turn(interaction: discord.Interaction):
         if battle_outcome(battle) is not None:
             battle_ended = True
 
-    # 정신력은 턴 경계에서 초기화하지 않고 전투 종료 시에만 초기화합니다.
+    # E.G.O 침식 행동을 수행한 캐릭터만 턴 종료 시 정신력을 0으로 초기화합니다.
+    for participant_uid in ego_corrosion_turn_uids:
+        if participant_uid in CHARACTERS:
+            CHARACTERS[participant_uid]["mentality"] = 0
+            touched.add(participant_uid)
+            boundary_lines.append(
+                f"**{CHARACTERS[participant_uid]['name']}**: E.G.O 침식 종료 — 정신력 0으로 초기화"
+            )
 
     for participant_uid in players + enemies:
         ch = CHARACTERS.get(participant_uid)
