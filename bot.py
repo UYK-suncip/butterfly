@@ -8073,7 +8073,7 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     statuses = ch.setdefault("statuses", {})
     modifier = 0
     if ch.get("enemy_preset") == "고치의 과거":
-        modifier += max(0, int(statuses.get("과거 얽힘", 0))) // 5
+        modifier += 1 if int(statuses.get("과거 얽힘", 0)) >= 5 else 0
         modifier -= 2 * (max(0, int(statuses.get("다가오는 미래", 0))) // 10)
     if ch.get("weapon") == "미련 서린 칼끝" and weapon_effects_enabled(ch):
         modifier -= int(ch.setdefault("weapon_state", {}).get("mi_reon_clash_penalty", 0))
@@ -9984,11 +9984,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         gained = grant_burn(ch, target_ch, 4 + burn_bonus, lines, "소훼")
                         lines.append(f"소훼: 화상 +{gained}")
                     elif special["base_name"] == "겁화":
-                        coin_value = int(found.get("value", 0))
                         per_coin = max(0, int(found.get("coins", 0)))
-                        qualifying = max(0, coin_value - 2)
-                        gained = grant_burn(ch, target_ch, qualifying * per_coin, lines, "겁화")
-                        if per_coin >= 3:
+                        qualifying = sum(1 for coin_result in results if int(coin_result) >= 3)
+                        gained = grant_burn(ch, target_ch, qualifying * 2, lines, "겁화")
+                        max_coin = max(results) if results else 0
+                        max_coin_count = sum(1 for coin_result in results if coin_result == max_coin)
+                        if max_coin_count >= 3:
                             trigger_burn_once(ch, target_ch, lines, "겁화")
                             trigger_burn_once(ch, target_ch, lines, "겁화")
                         lines.append(f"겁화: 코인값 3 이상 코인 기준 화상 +{gained}")
