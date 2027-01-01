@@ -2372,11 +2372,13 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     if ch.get("artifact") == "쐐기 창날" and weapon_effects_enabled(ch):
         gained = add_keyword(ch, "전장 파악", 1)
         lines.append(f"도시의 사냥꾼: 전장 파악 +{gained}")
-    if ch.get("weapon") == "쌍 쐐기 창" and weapon_effects_enabled(ch):
+    if ch.get("weapon") == "한쌍의 쐐기" and weapon_effects_enabled(ch):
         gained = add_keyword(ch, "신속", 1)
-        lines.append(f"쌍 쐐기 창 [신속한 쐐기]: 신속 +{gained}")
+        lines.append(f"한쌍의 쐐기 [신속한 쐐기]: 신속 +{gained}")
     if ch.get("armor") == "하얀 트리코튼":
         _, active_battle = find_battle_for_character(ch)
+        if active_battle and int(active_battle.get("round", 1)) == 1:
+            activate_tricotton_wedge_formation(ch, lines, empowered=False)
         allies = (active_battle.get("players", []) if uid in active_battle.get("players", []) else active_battle.get("enemies", [])) if active_battle else []
         staggered_allies = [ally_uid for ally_uid in allies if ally_uid != uid and ally_uid in CHARACTERS and (int(CHARACTERS[ally_uid].setdefault("statuses", {}).get("흐트러짐", 0)) > 0 or CHARACTERS[ally_uid].setdefault("weapon_state", {}).get("staggered_this_turn") or CHARACTERS[ally_uid].setdefault("weapon_state", {}).get("staggered_next_turn"))]
         if staggered_allies:
@@ -6058,6 +6060,36 @@ def has_named_gear(ch: dict, *names: str) -> bool:
 HAND_CARD_KEYWORDS = ("송학", "억새", "청벚꽃")
 
 
+def activate_tricotton_wedge_formation(ch: dict, lines: list[str], empowered: bool = False) -> bool:
+    """하얀 트리코튼의 자동 쐐기 대형 전개 발동을 처리합니다."""
+    uid = next((key for key, value in CHARACTERS.items() if value is ch), None)
+    if uid is None or ch.get("armor") != "하얀 트리코튼":
+        return False
+    battle_key = next(
+        (key for key, battle in ACTIVE_BATTLES.items()
+         if uid in battle.get("players", []) or uid in battle.get("enemies", [])),
+        None,
+    )
+    if battle_key is None:
+        return False
+    state = ch.setdefault("weapon_state", {})
+    flag = "하얀 트리코튼_격돌준비_승기15" if empowered else "하얀 트리코튼_격돌준비_첫턴"
+    if state.get(flag) == battle_key:
+        return False
+    state[flag] = battle_key
+    gained = add_keyword(ch, "질풍", 1, lines=lines)
+    lines.append(f"하얀 트리코튼 [...전원 격돌 준비]: 쐐기 대형 전개 자동 사용 — 질풍 +{gained}")
+    battle = ACTIVE_BATTLES[battle_key]
+    own_team = set(battle.get("players", []) if uid in battle.get("players", []) else battle.get("enemies", []))
+    linked = find_ally_with_gear(own_team, uid, "라미에르[여명]", "라미에르[황혼]", "여명", "황혼")
+    if linked and linked in CHARACTERS and not is_dead(CHARACTERS[linked]):
+        guard = add_keyword(CHARACTERS[linked], "원호방어", 1, lines=lines)
+        lines.append(f"{CHARACTERS[linked]['name']}에게 원호방어 +{guard}")
+    if empowered:
+        lines.append("하얀 트리코튼 [...전원 격돌 준비]: 승기 15 최초 달성 — 위력 -5, 가중치 +2 강화형 발동")
+    return True
+
+
 def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = None,
                 lines: Optional[list[str]] = None) -> int:
     """상태 키워드를 부여합니다. 카토우의 그리스는 실제 패 획득량마다 별도로 판정합니다."""
@@ -6106,6 +6138,9 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
         statuses.pop(keyword, None)
     if keyword == "양력" and gained:
         statuses["화상"] = max(0, int(statuses.get("화상", 0))) + gained
+    if keyword == "승기" and old < 15 <= new and ch.get("armor") == "하얀 트리코튼":
+        pending = lines if lines is not None else ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", [])
+        activate_tricotton_wedge_formation(ch, pending, empowered=True)
     if (gained > 0 and keyword == "제독검세(提督劍勢)"
             and ch.get("weapon") == "제독살검(提督殺劍)"
             and weapon_effects_enabled(ch)
@@ -6929,21 +6964,22 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
         if stage == 3:
             self_burn = grant_burn(attacker, attacker, 1, lines, "레바테인 해방")
             lines.append(f"레바테인 해방: 자신에게 화상 {self_burn} 부여")
-    if weapon == "쌍 쐐기 창":
+    if weapon == "한쌍의 쐐기":
         state = attacker.setdefault("weapon_state", {})
         if not state.get("쌍쐐기창_추가효과처리중"):
             if random.choice((True, False)):
                 gained = add_keyword(attacker, "호흡", 1, lines=lines)
-                lines.append(f"쌍 쐐기 창 [꽤뚫기]: 자신에게 호흡 {gained} 획득")
+                lines.append(f"한쌍의 쐐기 [꽤뚫기]: 자신에게 호흡 {gained} 획득")
             else:
                 applied = add_keyword(defender, "진동", 1, lines=lines)
-                lines.append(f"쌍 쐐기 창 [꽤뚫어 흔들기]: 대상에게 진동 {applied} 부여")
-            gained = add_keyword(attacker, "승기", 1, lines=lines)
-            lines.append(f"쌍 쐐기 창 [가속 랜스]: 적중 — 승기 +{gained}")
+                lines.append(f"한쌍의 쐐기 [꽤뚫어 흔들기]: 대상에게 진동 {applied} 부여")
+            if chance_hit(33):
+                gained = add_keyword(attacker, "승기", 1, lines=lines)
+                lines.append(f"한쌍의 쐐기 [가속 랜스]: 적중 (33%) — 승기 +{gained}")
             if skill.get("_last_clash_won"):
                 extra_gain = add_keyword(attacker, "승기", 1, lines=lines)
                 wind = add_keyword(attacker, "질풍", 1, lines=lines)
-                lines.append(f"쌍 쐐기 창 [가속 랜스]: 합 승리 — 승기 +{extra_gain}, 질풍 +{wind}")
+                lines.append(f"한쌍의 쐐기 [가속 랜스]: 합 승리 — 승기 +{extra_gain}, 질풍 +{wind}")
             battle = next((b for b in ACTIVE_BATTLES.values()
                            if any(CHARACTERS.get(x) is attacker for x in b.get("players", []) + b.get("enemies", []))), None)
             turn = int(battle.get("round", 1)) if battle else 1
@@ -6965,7 +7001,7 @@ def apply_weapon_hit_passives(attacker: dict, defender: dict, skill: dict, coin_
                         extra_power = sum(extra_rolls) + weapon_attack_bonus(attacker, extra_skill, lines)
                         if omitted:
                             lines.append(f"{extra_name}: 누락 코인 {omitted}")
-                        lines.append(f"쌍 쐐기 창: {extra_name} 발동 (50%) — 위력 {' + '.join(map(str, extra_rolls))} = {extra_power}")
+                        lines.append(f"한쌍의 쐐기: {extra_name} 발동 (50%) — 위력 {' + '.join(map(str, extra_rolls))} = {extra_power}")
                         apply_unopposed_hit(attacker, defender, extra_skill, extra_power, lines, extra_name)
                     finally:
                         state.pop("쌍쐐기창_추가효과처리중", None)
@@ -7281,7 +7317,8 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
             if linked:
                 skill["name"], skill["coins"], skill["value"] = skill["name"] + "[연계]", 5, 8
                 special["linked_uid"], special["variant"], special["mental_gain"] = linked, "연계", 20
-    if name == "쐐기 대형 전개" and ch.get("armor") == "하얀 트리코튼":
+    if (name == "쐐기 대형 전개" and ch.get("armor") == "하얀 트리코튼"
+            and int(ch.setdefault("statuses", {}).get("승기", 0)) >= 15):
         skill["coins"] = int(skill.get("coins", 0)) + 3
         skill["value"] = 5
         special["tricotton_wedge_formation"] = True
@@ -7412,7 +7449,7 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier += 1
     if ch.get("artifact") == "쐐기 창날" and weapon_effects_enabled(ch) and is_wedge_spear_skill(skill):
         modifier += max(0, int(statuses.get("전장 파악", 0))) // 7
-    if (ch.get("weapon") == "쌍 쐐기 창" and weapon_effects_enabled(ch)
+    if (ch.get("weapon") == "한쌍의 쐐기" and weapon_effects_enabled(ch)
             and "베기" in skill.get("props", []) and int(statuses.get("신속", 0)) > 0):
         modifier += 1
     if ch.get("weapon") == "천살성도-아라야시키" and weapon_effects_enabled(ch):
@@ -9479,11 +9516,26 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 elif special["base_name"] == "절체절명":
                     add_keyword(extra_target, "위기", lines=lines)
                 touched.add(extra_uid)
+        if (skill_activates and is_opponent and weapon == "한쌍의 쐐기"
+                and weapon_effects_enabled(ch) and is_wedge_spear_skill(found)
+                and target_ch is not None and not is_dead(target_ch)
+                and final_total >= int(target_ch.get("hp", 0))):
+            pierce_candidates = [
+                candidate_uid for candidate_uid in other_team
+                if candidate_uid not in (uid, target_uid) and not is_dead(CHARACTERS[candidate_uid])
+            ]
+            if pierce_candidates:
+                pierce_uid = random.choice(pierce_candidates)
+                if pierce_uid not in extra_target_uids:
+                    extra_target_uids.append(pierce_uid)
+                    special["wedge_pierce_target_uid"] = pierce_uid
+                    lines.append(f"한쌍의 쐐기 [쐐기 관통]: 처치 가능한 위력 — 가중치 +1 ({CHARACTERS[pierce_uid]['name']}, 피해 50%)")
         if skill_activates and is_opponent and extra_target_uids:
             weight_results = []
             for extra_uid in extra_target_uids:
                 extra_target = CHARACTERS[extra_uid]
-                dealt = apply_unopposed_hit(ch, extra_target, found, final_total, lines, "가중치 추가 공격")
+                extra_power = max(0, final_total // 2) if extra_uid == special.get("wedge_pierce_target_uid") else final_total
+                dealt = apply_unopposed_hit(ch, extra_target, found, extra_power, lines, "가중치 추가 공격")
                 weight_results.append(f"{extra_target['name']} 피해 {dealt}")
                 touched.add(extra_uid)
             lines.append("가중치: " + ", ".join(weight_results))
@@ -11131,7 +11183,7 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
         cost -= 2
     if weapon == "벤티쿠네오스" and name in WEDGE_SPEAR_SKILLS:
         cost -= 2
-    if weapon == "쌍 쐐기 창" and name == "쐐기 창술":
+    if weapon == "한쌍의 쐐기" and name == "쐐기 창술":
         cost -= 2
     if (weapon == "제독살검(提督殺劍)" and weapon_effects_enabled(ch) and name in {
         "대적출검세", "진전살적세", "향우격적세", "우회신향전",
