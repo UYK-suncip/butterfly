@@ -35,7 +35,7 @@ FORGOTTEN_SKILLS_FILE = DATA_DIR / "forgotten_skills.json" # 캐릭터별 잊어
 LIBRARY_LOANS_FILE = DATA_DIR / "library_loans.json" # 도서관 대여 현황 및 일일 대여 기록
 LIBRARY_CHANNEL_ID = 1583466499174305862
 LIBRARY_TZ = ZoneInfo("Asia/Seoul")
-LIBRARY_BOOK_NAMES = ("생존비법 전서", "합을 이기는 법", "후드에서 살아남기", "예측 불가능하게 행동할 것", "무리 영웅전", "지도자를 앞에 두고 뒤에서 실권을 잡는 법", "고전 동화 - 5%를 5번 뚫은 불쌍한 아이")
+LIBRARY_BOOK_NAMES = ("생존비법 전서", "합을 이기는 법", "후드에서 살아남기", "예측 불가능하게 행동할 것", "무리 영웅전", "지도자를 앞에 두고 뒤에서 실권을 잡는 법(저자: 아라)", "고전 동화 - 5%를 5번 뚫은 불쌍한 아이")
 ENEMY_PRESET_FILE = DATA_DIR / "enemy_presets.json" # 전생 스테이지 적 프리셋
 
 # 스킬 한 줄 = "이름: N코인 / 코인값 +V 합산값 [효과...] [코스트]"
