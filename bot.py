@@ -8208,6 +8208,8 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
 def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     statuses = ch.setdefault("statuses", {})
     modifier = 0
+    if ch.get("artifact") == "운명의 장난":
+        modifier += 2
     if ch.get("enemy_preset") == "고치의 과거":
         modifier += 1 if int(statuses.get("과거 얽힘", 0)) >= 5 else 0
         modifier -= 2 * (max(0, int(statuses.get("다가오는 미래", 0))) // 10)
@@ -8786,6 +8788,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     other_team = enemy_team if uid in player_team else player_team
     living_enemy_uids_before = [enemy_uid for enemy_uid in other_team if not is_dead(CHARACTERS[enemy_uid])]
     found, special = prepare_effective_skill(base, ch, uid, own_team)
+    if ch.get("artifact") == "운명의 장난":
+        gamble = random.choice((-10, 10))
+        special["flat_power"] = int(special.get("flat_power", 0)) + gamble
+        lines.append(f"운명의 장난 [도박사의 오류]: 이번 스킬 위력 {gamble:+d}")
     # 몸 비틀기는 공격 스킬이 아니라 합 승리로 상대의 해당 공격을 회피하는 방어 행동입니다.
     is_body_twist = special.get("base_name") == "몸 비틀기"
     is_body_twist_clash = clash_context.get("kind") == "clash" and not clash_context.get("no_clash")
@@ -11954,6 +11960,17 @@ async def progress_turn(interaction: discord.Interaction):
                 "낙상 격파 보상: 제독검보(提督劒譜) ×1, 미련 서린 칼끝 ×1, "
                 f"제독비책 ×1 / 식검사적세 {skill_reward_text}"
             )
+        if outcome == "players" and any(
+            CHARACTERS.get(uid, {}).get("enemy_preset") == "찢긴 아르얀로드"
+            for uid in enemies
+        ):
+            for winner_uid in players:
+                winner = CHARACTERS.get(winner_uid)
+                if winner:
+                    gear_inventory = winner.setdefault("equipment_inventory", {})
+                    gear_inventory["운명의 장난"] = int(gear_inventory.get("운명의 장난", 0)) + 1
+                    touched.add(winner_uid)
+            progress_lines.append("찢긴 아르얀로드 격파 보상: 모든 승리자에게 아티팩트 **운명의 장난 ×1**")
         # 플레이어 팀 승리 보상: 일반 전투는 흰 실과 주홍 실. 고치/헥사파츠/환상체 전투는 실 보상 없음.
         temporary_ids = set(battle.get("temporary_participants", []))
         enemy_characters = [CHARACTERS[uid] for uid in enemies if uid in CHARACTERS]
