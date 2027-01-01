@@ -3810,6 +3810,8 @@ async def craft_recipe_autocomplete(interaction: discord.Interaction, current: s
     matches = []
     for entry in crafting_recipes():
         display_name = recipe_display_name(ch, entry)
+        if not can_craft(ch, entry):
+            continue
         if current.lower() not in display_name.lower():
             continue
         materials = entry.get("materials", [])
