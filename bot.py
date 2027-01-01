@@ -10769,7 +10769,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     lines.append(f"CO2: 호흡 -{breath}, 화상 -{burn}")
                 if chemistry_name == "H2O":
                     healed_target = apply_healing(target_ch, 10)
-                    lines.append(f"H2O: 대상 체력 +{healed_target}")
+                    before_burn = max(0, int(target_statuses.get("화상", 0)))
+                    removed_burn = min(5, before_burn)
+                    if removed_burn:
+                        target_statuses["화상"] -= removed_burn
+                        if target_statuses["화상"] <= 0:
+                            target_statuses.pop("화상", None)
+                    lines.append(f"H2O: 대상 체력 +{healed_target}, 화상 -{removed_burn}")
                     if int(ch.setdefault("weapon_state", {}).get("케미컬_이번턴_Na", 0)) == int(battle.get("round", 1)):
                         extra = apply_damage(target_ch, 100)
                         burn_gain = add_keyword(target_ch, "화상", 7)
