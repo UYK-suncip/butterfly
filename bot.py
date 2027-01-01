@@ -3261,7 +3261,7 @@ async def force_end_battle(interaction: discord.Interaction, key: str, battle: d
     for uid in players + enemies:
         if uid not in temporary_ids and uid in CHARACTERS:
             await refresh_sheet(uid)
-    await interaction.response.send_message(
+    await interaction.followup.send(
         "관리자에 의해 전투가 강제 종료되었습니다. 승패 판정 및 전투 보상은 적용되지 않았습니다.",
         ephemeral=False,
     )
@@ -6204,6 +6204,8 @@ async def force_end_battle_command(interaction: discord.Interaction):
     if not battle:
         await reply_error(interaction, "이 스레드에는 진행 중인 전투가 없습니다.")
         return
+    # 전투원 시트 갱신 등 종료 처리가 길어질 수 있으므로 먼저 응답을 확보합니다.
+    await interaction.response.defer(thinking=True, ephemeral=False)
     await force_end_battle(interaction, key, battle)
 
 
