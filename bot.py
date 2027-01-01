@@ -1,6 +1,8 @@
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 import random
 import asyncio
 import time
@@ -30,6 +32,10 @@ EQUIP_FILE = DATA_DIR / "equipment.json"     # 무기/방어구/아티팩트 목
 SKILL_FILE = DATA_DIR / "skills.json"        # 스킬 목록 (직접 수정 가능)
 SKILL_TIER_FILE = DATA_DIR / "skill_tiers.json" # 스킬 급수 목록
 FORGOTTEN_SKILLS_FILE = DATA_DIR / "forgotten_skills.json" # 캐릭터별 잊어버린 스킬 기록
+LIBRARY_LOANS_FILE = DATA_DIR / "library_loans.json" # 도서관 대여 현황 및 일일 대여 기록
+LIBRARY_CHANNEL_ID = 1583466499174305862
+LIBRARY_TZ = ZoneInfo("Asia/Seoul")
+LIBRARY_BOOK_NAMES = ("생존비법 전서", "합을 이기는 법", "후드에서 살아남기", "예측 불가능하게 행동할 것", "무리 영웅전", "지도자를 앞에 두고 뒤에서 실권을 잡는 법", "고전 동화 - 5%를 5번 뚫은 불쌍한 아이")
 ENEMY_PRESET_FILE = DATA_DIR / "enemy_presets.json" # 전생 스테이지 적 프리셋
 
 # 스킬 한 줄 = "이름: N코인 / 코인값 +V 합산값 [효과...] [코스트]"
@@ -402,6 +408,72 @@ def load_catalog(path: Path, default: dict, key: str) -> list:
 
 def load_items() -> list:
     return load_catalog(ITEM_FILE, DEFAULT_ITEMS, "items")
+
+
+def load_library_loans() -> dict:
+    if not LIBRARY_LOANS_FILE.exists():
+        return {"daily": {}, "loans": {}}
+    try:
+        data = json.loads(_read_utf8(LIBRARY_LOANS_FILE))
+        return {
+            "daily": data.get("daily", {}) if isinstance(data, dict) else {},
+            "loans": data.get("loans", {}) if isinstance(data, dict) else {},
+        }
+    except (json.JSONDecodeError, OSError):
+        print("library_loans.json 형식 오류 - 빈 대여 기록으로 시작합니다.")
+        return {"daily": {}, "loans": {}}
+
+
+LIBRARY_LOANS = load_library_loans()
+
+
+def save_library_loans() -> None:
+    _atomic_write(LIBRARY_LOANS_FILE, LIBRARY_LOANS)
+
+
+def library_now() -> datetime:
+    return datetime.now(LIBRARY_TZ)
+
+
+def library_item_passive_total(ch: dict, key: str) -> int:
+    catalog = {
+        str(entry.get("name", "")): entry.get("passive", {})
+        for entry in load_items()
+        if entry.get("library_book") and isinstance(entry.get("passive"), dict)
+    }
+    return sum(
+        int(catalog.get(book, {}).get(key, 0)) * max(0, int(ch.setdefault("items", {}).get(book, 0)))
+        for book in LIBRARY_BOOK_NAMES
+    )
+
+
+def expire_library_loans(now: Optional[datetime] = None) -> list[str]:
+    now = now or library_now()
+    changed_users = set()
+    loans = LIBRARY_LOANS.setdefault("loans", {})
+    for book, loan in list(loans.items()):
+        try:
+            expiry = datetime.fromisoformat(str(loan.get("expires_at", "")))
+        except (TypeError, ValueError):
+            expiry = now
+        if expiry <= now:
+            uid = str(loan.get("uid", ""))
+            ch = CHARACTERS.get(uid)
+            if ch:
+                inventory = ch.setdefault("items", {})
+                if int(inventory.get(book, 0)) > 0:
+                    inventory.pop(book, None)
+                    changed_users.add(uid)
+            loans.pop(book, None)
+    if changed_users:
+        save_library_loans()
+        save_characters()
+    return list(changed_users)
+
+
+async def refresh_expired_library_loans() -> None:
+    for uid in expire_library_loans():
+        await refresh_sheet(uid)
 
 # 기존 캐릭터의 최대 체력 보너스 적용량을 초기 기준값으로 기록합니다.
 for _character in CHARACTERS.values():
