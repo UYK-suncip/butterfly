@@ -29,6 +29,7 @@ BATTLE_FILE = DATA_DIR / "active_battles.json" # 진행 중인 전투 상태
 EQUIP_FILE = DATA_DIR / "equipment.json"     # 무기/방어구/아티팩트 목록 (직접 수정 가능)
 SKILL_FILE = DATA_DIR / "skills.json"        # 스킬 목록 (직접 수정 가능)
 SKILL_TIER_FILE = DATA_DIR / "skill_tiers.json" # 스킬 급수 목록
+FORGOTTEN_SKILLS_FILE = DATA_DIR / "forgotten_skills.json" # 캐릭터별 잊어버린 스킬 기록
 ENEMY_PRESET_FILE = DATA_DIR / "enemy_presets.json" # 전생 스테이지 적 프리셋
 
 # 스킬 한 줄 = "이름: N코인 / 코인값 +V 합산값 [효과...] [코스트]"
@@ -96,6 +97,39 @@ def _read_utf8(path: Path) -> str:
     except UnicodeDecodeError as exc:
         print(f"{path.name} UTF-8 인코딩 오류 (byte {exc.start}) — 잘못된 바이트를 대체해 읽습니다.")
         return raw.decode("utf-8", errors="replace")
+
+
+def load_forgotten_skills() -> dict:
+    if not FORGOTTEN_SKILLS_FILE.exists():
+        return {}
+    try:
+        data = json.loads(_read_utf8(FORGOTTEN_SKILLS_FILE))
+        return {
+            str(uid): list(dict.fromkeys(str(name) for name in names if name))
+            for uid, names in data.items()
+            if isinstance(names, list)
+        } if isinstance(data, dict) else {}
+    except (json.JSONDecodeError, OSError):
+        print("forgotten_skills.json 형식 오류 - 빈 기록으로 시작합니다.")
+        return {}
+
+
+FORGOTTEN_SKILLS = load_forgotten_skills()
+
+
+def save_forgotten_skills() -> None:
+    _atomic_write(FORGOTTEN_SKILLS_FILE, FORGOTTEN_SKILLS)
+
+
+def record_forgotten_skills(uid: str, names) -> None:
+    entries = FORGOTTEN_SKILLS.setdefault(str(uid), [])
+    changed = False
+    for name in names:
+        if name and name not in entries:
+            entries.append(name)
+            changed = True
+    if changed:
+        save_forgotten_skills()
 
 
 def clamp_mentality(value: int) -> int:
@@ -4035,6 +4069,7 @@ class SkillReplacementSelect(discord.ui.Select):
         tiers = ch.setdefault("skill_tiers", {})
         tiers.pop(old_skill, None)
         tiers[view.current_skill[0]] = view.current_skill[1]
+        record_forgotten_skills(view.uid, [old_skill])
         view.results.append(f"{view.current_skill[0]} 획득 — {old_skill} 대체")
         view.current_skill = None
         save_characters()
@@ -4107,6 +4142,7 @@ class SkillReplacementView(discord.ui.View):
     app_commands.Choice(name="기본수련 (흰 매듭 ×1)", value="기본수련"),
     app_commands.Choice(name="고급수련 (흰 매듭 ×2)", value="고급수련"),
     app_commands.Choice(name="심화수련 (흰 매듭 ×5)", value="심화수련"),
+    app_commands.Choice(name="수련복기 (흰 매듭 ×1)", value="수련복기"),
 ])
 async def skill_training(interaction: discord.Interaction, training: app_commands.Choice[str], user: Optional[discord.User] = None):
     target = user or interaction.user
@@ -4117,6 +4153,20 @@ async def skill_training(interaction: discord.Interaction, training: app_command
     ch = CHARACTERS.get(uid)
     if not ch:
         await reply_error(interaction, "등록된 캐릭터가 없습니다.")
+        return
+    if training.value == "수련복기":
+        forgotten = FORGOTTEN_SKILLS.get(uid, [])
+        if not forgotten:
+            await reply_error(interaction, "복기할 수 있는 잊어버린 스킬이 없습니다.")
+            return
+        if int(ch.setdefault("currencies", {}).get("흰 매듭", 0)) < 1:
+            await reply_error(interaction, "흰 매듭이 부족합니다. 필요 ×1")
+            return
+        await interaction.response.send_message(
+            f"**{ch['name']}** — 복기할 스킬을 선택하세요. (흰 매듭 ×1)",
+            view=ForgottenSkillRecoveryView(uid, interaction.user.id),
+            ephemeral=True,
+        )
         return
     config = TRAINING_TABLES[training.value]
     unlock_key = config.get("unlock")
@@ -4780,7 +4830,10 @@ class SkillSelect(discord.ui.Select):
         if len(selected) > 4:
             await interaction.response.send_message("플레이어가 보유할 수 있는 스킬은 최대 4개입니다.", ephemeral=True)
             return
+        removed_skills = [name for name in ch["skills"] if name not in selected]
         ch["skills"] = selected
+        if removed_skills:
+            record_forgotten_skills(self.uid, removed_skills)
         tier_map = load_skill_tiers()
         ch.setdefault("skill_tiers", {}).update({n: tier_map[n] for n in selected if n in tier_map})
         for old_name in list(ch["skill_tiers"]):
