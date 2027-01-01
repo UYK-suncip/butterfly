@@ -1803,6 +1803,14 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     elif attacker.get("enemy_preset") == "그리운 얼굴의 죽음":
         reduction = int(reduction * 0.5)
     damage = max(0, int(final_power) - reduction - outgoing)
+    if attacker.get("enemy_preset") == "고치의 과거":
+        nasaeng = max(0, int(attacker.setdefault("statuses", {}).get("나생", 0)))
+        if nasaeng:
+            damage = int(damage * (1 + 0.05 * (nasaeng // 111)))
+    if defender.get("enemy_preset") == "고치의 과거":
+        future = max(0, int(defender.setdefault("statuses", {}).get("다가오는 미래", 0)))
+        if future:
+            damage = int(damage * (1 + 0.03 * future))
     if attacker.get("artifact") == "쐐기 창날" and weapon_effects_enabled(attacker) and is_wedge_spear_skill(skill):
         silver = max(0, int(defender.setdefault("statuses", {}).get("은색 표식", 0))) // 2
         defender_state = defender.setdefault("weapon_state", {})
@@ -2308,6 +2316,11 @@ def apply_turn_boundary_effects(uid: str) -> list[str]:
             sadness = max(0, int(statuses.get("불확실한 슬픔의 감정", 0)))
             if damage and sadness:
                 damage = int(damage * (1 + sadness / 100))
+            if ch.get("enemy_preset") != "고치의 과거":
+                _, past_battle = find_battle_for_character(ch)
+                if past_battle and any(CHARACTERS.get(x, {}).get("enemy_preset") == "고치의 과거" for x in past_battle.get("enemies", [])):
+                    current_round = max(1, int(past_battle.get("round", 1)))
+                    damage = int(damage * (1 + 2 / current_round))
             actual = apply_status_damage(ch, damage, can_stagger=False)
             lines.append(f"화상 {stacks}스택: 체력 -{actual}" +
                          (f" (불확실한 슬픔의 감정 +{sadness}%)" if sadness else ""))
@@ -2507,6 +2520,15 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     if (ch.get("armor") == "하얀 트리코튼" and start_battle
             and int(start_battle.get("round", 1)) == 1):
         ch.setdefault("weapon_state", {}).pop("하얀 트리코튼_불굴_발동", None)
+    if ch.get("enemy_preset") == "고치의 과거" and start_battle:
+        current_round = max(1, int(start_battle.get("round", 1)))
+        if current_round <= 12:
+            gained = add_keyword(ch, "과거 얽힘", 1, cap=12)
+            if gained:
+                lines.append(f"과거로부터 얽힌 실: 과거 얽힘 +{gained} ({int(statuses.get('과거 얽힘', 0))}/13)")
+        else:
+            gained = add_keyword(ch, "다가오는 미래", 1)
+            lines.append(f"과거로부터 얽힌 실: 다가오는 미래 +{gained}")
     if ch.get("artifact") == "쐐기 창날" and weapon_effects_enabled(ch):
         gained = add_keyword(ch, "전장 파악", 1)
         lines.append(f"도시의 사냥꾼: 전장 파악 +{gained}")
@@ -2992,7 +3014,7 @@ def load_skills() -> dict:
                 print(f"적 스킬 건너뜀: {line!r} ({e})")
                 continue
             skill["enemy_preset"] = preset_name
-            if preset_name in ("소지 아비 마리", "응룡", "지혜의 뱀", "그리운 얼굴의 죽음", "붉은 두건의 용병", "커다랗고 나쁠 늑대", "지난 날의 침낭") and " - " in skill["name"]:
+            if preset_name in ("소지 아비 마리", "응룡", "지혜의 뱀", "그리운 얼굴의 죽음", "붉은 두건의 용병", "커다랗고 나쁠 늑대", "지난 날의 침낭", "고치의 과거") and " - " in skill["name"]:
                 skill["base_name"] = skill["name"].split(" - ", 1)[1]
             skill["allow_negative_coin_value"] = True
             skill["enemy_effects"] = copy.deepcopy(entry.get("effects", []))
@@ -6796,6 +6818,10 @@ def apply_mirror_passive(owner: dict, other: dict, lines: list[str], owner_label
 
 def apply_received_hit_passive(defender: dict, lines: list[str], label: str,
                                attacker: Optional[dict] = None) -> None:
+    if defender.get("enemy_preset") == "고치의 과거" and attacker is not None and not is_dead(attacker):
+        gained_burn = grant_burn(defender, attacker, random.randint(1, 2), lines, "과거[過去]")
+        if gained_burn:
+            lines.append(f"과거[過去]: 피격 반격 — {attacker['name']} 화상 +{gained_burn}")
     if defender.get("enemy_preset") == "노동과 헌신":
         statuses = defender.setdefault("statuses", {})
         labor = max(0, int(statuses.get("근로", 0)))
@@ -6880,6 +6906,11 @@ def trigger_burn_once(attacker: dict, defender: dict, lines: list[str], label: s
     sadness = max(0, int(defender.setdefault("statuses", {}).get("불확실한 슬픔의 감정", 0)))
     if damage and sadness:
         damage = int(damage * (1 + sadness / 100))
+    if defender.get("enemy_preset") != "고치의 과거":
+        _, past_battle = find_battle_for_character(defender)
+        if past_battle and any(CHARACTERS.get(x, {}).get("enemy_preset") == "고치의 과거" for x in past_battle.get("enemies", [])):
+            current_round = max(1, int(past_battle.get("round", 1)))
+            damage = int(damage * (1 + 2 / current_round))
     actual = apply_status_damage(defender, damage, can_stagger=False)
     passion = max(0, int(attacker.setdefault("statuses", {}).get("격정의 마음", 0)))
     mental_gain = burn // 5 if passion else 0
@@ -8029,6 +8060,9 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
 def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     statuses = ch.setdefault("statuses", {})
     modifier = 0
+    if ch.get("enemy_preset") == "고치의 과거":
+        modifier += max(0, int(statuses.get("과거 얽힘", 0))) // 5
+        modifier -= 2 * (max(0, int(statuses.get("다가오는 미래", 0))) // 10)
     if ch.get("weapon") == "미련 서린 칼끝" and weapon_effects_enabled(ch):
         modifier -= int(ch.setdefault("weapon_state", {}).get("mi_reon_clash_penalty", 0))
     if int(statuses.get("갈 곳 잃은 분노", 0)) > 0:
@@ -8678,6 +8712,19 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             if clash_context.get("kind") == "clash" and not clash_context.get("won", False):
                 found["damage_multiplier"] = float(found.get("damage_multiplier", 1.0)) * 0.25
                 lines.append("고통 함께하기: 합 패배 — 피해량 75% 감소")
+    if ch.get("enemy_preset") == "고치의 과거":
+        past = max(0, int(ch.setdefault("statuses", {}).get("과거 얽힘", 0)))
+        future = max(0, int(ch.setdefault("statuses", {}).get("다가오는 미래", 0)))
+        if future == 0 and past >= 1 and special["base_name"] in ("난격", "소훼", "겁화"):
+            bonus = 1 + (1 if past >= 5 else 0)
+            special["past_burn_bonus"] = bonus
+        if past >= 12 and special["base_name"] in ("난격", "소훼", "겁화"):
+            found["unbreakable_coin"] = True
+        if past >= 9:
+            special["flat_power"] = int(special.get("flat_power", 0)) + 3
+        if target_uid in CHARACTERS and special["base_name"] == "소훼":
+            if int(CHARACTERS[target_uid].setdefault("statuses", {}).get("화상", 0)) >= 8:
+                special["clash_modifier_bonus"] = int(special.get("clash_modifier_bonus", 0)) + 1
     if ch.get("enemy_preset") == "지혜의 뱀":
         if special["base_name"] == "죽음이 다가오겠지":
             found["power_reduction_resistance"] = 0.5
@@ -9752,6 +9799,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     damage += labor_extra_damage
                     lines.append(f"끝나지 않는 야근: 대상 근로 {labor_bonus_stacks} 제거, 추가 피해 {labor_extra_damage}")
                 actual = apply_damage(target_ch, damage)
+                if ch.get("enemy_preset") == "고치의 과거" and actual > 0:
+                    nasaeng_gain = actual * (3 if special["base_name"] == "요란" else 1)
+                    before_nasaeng = max(0, int(ch.setdefault("statuses", {}).get("나생", 0)))
+                    add_keyword(ch, "나생", nasaeng_gain, cap=999)
+                    gained_nasaeng = max(0, int(ch["statuses"].get("나생", 0)) - before_nasaeng)
+                    lines.append(f"삼도[三途]: 피해 {actual} — 나생 +{gained_nasaeng}")
                 if (actual > 0 and target_ch.get("artifact") == "사파이어 목걸이"
                         and not is_dead(ch) and chance_hit(10)):
                     reflected = min(30, int(actual * 0.20))
@@ -9837,6 +9890,32 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     lines.append("변덕스러운자비: 공격을 받아 효과 제거")
                 apply_fate_sword_target_effects(ch, target_ch, found, lines, "공격")
                 apply_wax_skill_hit_effects(ch, target_ch, found, int(found.get("coins", 1)), lines, "공격")
+                if ch.get("enemy_preset") == "고치의 과거" and actual > 0:
+                    past_status = ch.setdefault("statuses", {})
+                    past_stacks = max(0, int(past_status.get("과거 얽힘", 0)))
+                    burn_bonus = int(special.get("past_burn_bonus", 0))
+                    if special["base_name"] == "난격":
+                        gained = grant_burn(ch, target_ch, 2 + burn_bonus, lines, "난격")
+                        add_keyword(ch, "호흡", 2)
+                        lines.append(f"난격: 화상 +{gained}, 호흡 +2")
+                    elif special["base_name"] == "분쇄":
+                        add_keyword(target_ch, "출혈", 2)
+                        add_keyword(ch, "호흡", 2)
+                        lines.append("분쇄: 출혈 2 부여, 호흡 2 획득")
+                    elif special["base_name"] == "단야":
+                        trigger_burn_once(ch, target_ch, lines, "단야")
+                    elif special["base_name"] == "소훼":
+                        gained = grant_burn(ch, target_ch, 4 + burn_bonus, lines, "소훼")
+                        lines.append(f"소훼: 화상 +{gained}")
+                    elif special["base_name"] == "겁화":
+                        coin_value = int(found.get("value", 0))
+                        per_coin = max(0, int(found.get("coins", 0)))
+                        qualifying = max(0, coin_value - 2)
+                        gained = grant_burn(ch, target_ch, qualifying * per_coin, lines, "겁화")
+                        if per_coin >= 3:
+                            trigger_burn_once(ch, target_ch, lines, "겁화")
+                            trigger_burn_once(ch, target_ch, lines, "겁화")
+                        lines.append(f"겁화: 코인값 3 이상 코인 기준 화상 +{gained}")
                 if skill_activates and not evaded and is_wedge_spear_skill(found):
                     if ch.get("artifact") == "쐐기 창날" and weapon_effects_enabled(ch):
                         add_vibration(target_ch, 2)
