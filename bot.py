@@ -4281,7 +4281,9 @@ class SkillReplacementView(discord.ui.View):
 
     async def skip_current(self, interaction: discord.Interaction):
         if self.current_skill:
-            self.results.append(f"{self.current_skill[0]} 습득하지 않음")
+            skipped_skill = self.current_skill[0]
+            record_forgotten_skills(self.uid, [skipped_skill])
+            self.results.append(f"{skipped_skill} 습득하지 않음 — 잊은 기술 목록에 기록")
         self.current_skill = None
         await self.show_next(interaction)
 
