@@ -559,6 +559,24 @@
         "clash_power": 1,
         "power_bonus": -1
       }
+    },
+    {
+      "name": "실뭉치",
+      "type": "usable",
+      "desc": "사용 시 흰 실 0~5개와 주홍 실 0~5개를 각각 무작위로 획득한다.",
+      "consume_on_use": true,
+      "consumable_effect": {
+        "random_currency_rewards": {
+          "흰 실": {
+            "min": 0,
+            "max": 5
+          },
+          "주홍 실": {
+            "min": 0,
+            "max": 5
+          }
+        }
+      }
     }
   ]
 }
