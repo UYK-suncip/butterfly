@@ -3717,15 +3717,23 @@ async def roll(
 def crafting_recipes() -> list[dict]:
     equipment = load_equipment()
     recipes = []
-    allowed = {"일회용 괴언어 해독 장치", "제독살검(提督殺劍)"}
+    # 무기·방어구·아티팩트는 재료 레시피가 등록된 모든 장비를 제작 대상으로 취급합니다.
+    # 일부 장비만 이름으로 허용하던 기존 제한 때문에 목검 등 다수의 레시피가 누락되었습니다.
     for group in ("weapons", "armors", "artifacts"):
-        recipes.extend(e for e in equipment.get(group, [])
-                       if e.get("name") in allowed and e.get("materials"))
-    recipes.extend(e for e in load_items()
-                   if e.get("name") in allowed and e.get("materials"))
+        recipes.extend(
+            entry for entry in equipment.get(group, [])
+            if entry.get("name") and entry.get("materials")
+        )
+    allowed_items = {"일회용 괴언어 해독 장치", "제독살검(提督殺劍)"}
+    recipes.extend(
+        entry for entry in load_items()
+        if entry.get("name") in allowed_items and entry.get("materials")
+    )
     knot_names = {"흰 매듭", "붉은 매듭", "주홍 매듭"}
-    recipes.extend(e for e in load_currencies()
-                   if e.get("name") in knot_names and e.get("materials"))
+    recipes.extend(
+        entry for entry in load_currencies()
+        if entry.get("name") in knot_names and entry.get("materials")
+    )
     return recipes
 
 
