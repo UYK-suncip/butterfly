@@ -3466,8 +3466,9 @@ def battle_outcome(battle: dict) -> Optional[str]:
 
 @bot.tree.command(
     name="roll",
-    description="TRPG 주사위를 굴립니다. (예: 5+3d6)"
+    description="관리자용 TRPG 주사위를 굴립니다. (예: 5+3d6)"
 )
+@app_commands.default_permissions(administrator=True)
 @app_commands.describe(
     name="판정할 캐릭터의 이름",
     formula="주사위 공식 (예: 5+3d6)",
@@ -3479,6 +3480,10 @@ async def roll(
     formula: str,
     mentality: app_commands.Range[int, -30, 30]
 ):
+    if not is_server_admin(interaction):
+        await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
+        return
+
     # 공식 파싱
     match = re.fullmatch(
         r"\s*(-?\d+)\s*\+\s*(\d+)\s*[dD]\s*(\d+)\s*",
