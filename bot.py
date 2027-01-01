@@ -4522,9 +4522,79 @@ async def skill_training(interaction: discord.Interaction, training: app_command
     ch.setdefault("skill_tiers", {})[selected_skill] = selected_tier
     save_characters()
     await refresh_sheet(uid)
-    await interaction.response.send_message(result_text + "\n기술을 습득했습니다.", ephemeral=True)
+    await interaction.response.send_message(
+        result_text + "\n기술을 습득했습니다.\n\n" + skill_acquisition_description(selected_skill),
+        ephemeral=True,
+    )
 
 
+async def transfer_skill_autocomplete(interaction: discord.Interaction, current: str):
+    ch = CHARACTERS.get(str(interaction.user.id))
+    if not ch:
+        return []
+    return [
+        app_commands.Choice(name=name[:100], value=name[:100])
+        for name in ch.get("skills", [])
+        if current.casefold() in str(name).casefold()
+    ][:25]
+
+
+@bot.tree.command(name="기술양도", description="보유한 기술 하나를 다른 캐릭터에게 즉시 양도합니다.")
+@app_commands.describe(target_user="기술을 받을 사용자", skill="양도할 보유 기술")
+@app_commands.autocomplete(skill=transfer_skill_autocomplete)
+async def transfer_skill(interaction: discord.Interaction, target_user: discord.User, skill: str):
+    sender_uid = str(interaction.user.id)
+    receiver_uid = str(target_user.id)
+    sender = CHARACTERS.get(sender_uid)
+    receiver = CHARACTERS.get(receiver_uid)
+    if not sender or not receiver:
+        await reply_error(interaction, "양도자와 수령자 모두 등록된 캐릭터가 있어야 합니다.")
+        return
+    if sender_uid == receiver_uid:
+        await reply_error(interaction, "자기 자신에게는 기술을 양도할 수 없습니다.")
+        return
+    if skill not in sender.get("skills", []):
+        await reply_error(interaction, "양도할 기술을 보유하고 있지 않습니다.")
+        return
+    if skill in receiver.get("skills", []) or skill in receiver.get("temporary_skills", []):
+        await reply_error(interaction, "받는 캐릭터가 이미 해당 기술을 보유하고 있습니다.")
+        return
+    if any(
+        sender_uid in battle.get("players", []) + battle.get("enemies", [])
+        or receiver_uid in battle.get("players", []) + battle.get("enemies", [])
+        for battle in ACTIVE_BATTLES.values()
+    ):
+        await reply_error(interaction, "전투 중인 캐릭터는 기술을 양도하거나 받을 수 없습니다.")
+        return
+
+    sender["skills"].remove(skill)
+    tier = sender.setdefault("skill_tiers", {}).pop(skill, None)
+    receiver_tier = tier or load_skill_tiers().get(skill)
+    if receiver_tier:
+        receiver.setdefault("skill_tiers", {})[skill] = receiver_tier
+    save_characters()
+    await refresh_sheet(sender_uid)
+
+    if len(receiver.setdefault("skills", [])) >= 4:
+        view = SkillReplacementView(receiver_uid, target_user.id, [(skill, receiver_tier or "미분류")])
+        if interaction.channel:
+            await interaction.channel.send(
+                f"**{sender['name']}**이(가) **{receiver['name']}**에게 **{skill}**을(를) 양도했습니다.\n"
+                f"{target_user.mention} 보유 기술이 가득 찼습니다. 아래에서 대체할 기술을 선택하거나 습득하지 않을 수 있습니다.\n\n"
+                + skill_acquisition_description(skill),
+                view=view,
+            )
+        await interaction.response.send_message("기술을 양도했습니다. 수령자에게 기술 선택 메시지를 보냈습니다.", ephemeral=True)
+        return
+
+    receiver.setdefault("skills", []).append(skill)
+    save_characters()
+    await refresh_sheet(receiver_uid)
+    await interaction.response.send_message(
+        f"**{sender['name']}** → **{receiver['name']}** 기술 양도 완료: **{skill}**\n\n"
+        + skill_acquisition_description(skill),
+        ephemeral=False,
+    )
 
 
 async def item_skill_autocomplete(interaction: discord.Interaction, current: str):
@@ -12325,6 +12395,35 @@ def catalog_gimmick_lines(entry: dict) -> list[str]:
     return lines
 
 
+def skill_keyword_gimmick_lines(skill_names) -> list[str]:
+    """스킬 원문에 등장하는 상태 키워드의 설명을 모읍니다."""
+    catalog = load_status_keywords()
+    skills = load_skills()
+    raw_text = "\n".join(str(skills.get(name, {}).get("raw", "")) for name in skill_names)
+    matched = []
+    for entry in catalog:
+        name = str(entry.get("name", "")).strip()
+        desc = str(entry.get("desc", "")).strip()
+        if not name or not desc:
+            continue
+        found = f"[{name}]" in raw_text if len(name) == 1 else name in raw_text
+        if found:
+            matched.append((name, desc))
+    matched.sort(key=lambda item: (-len(item[0]), item[0]))
+    return [f"**{name}**: {desc}" for name, desc in matched]
+
+
+def skill_acquisition_description(skill_name: str) -> str:
+    skill = load_skills().get(skill_name)
+    if not skill:
+        return "스킬 설명을 찾을 수 없습니다."
+    lines = [str(skill.get("raw", skill.get("line", "설명 없음")))]
+    keywords = skill_keyword_gimmick_lines([skill_name])
+    if keywords:
+        lines.append("관련 키워드 기믹:\n" + "\n".join(keywords))
+    return "\n".join(lines)
+
+
 def build_gimmick_embed(uid: str) -> discord.Embed:
     ch = CHARACTERS[uid]
     embed = discord.Embed(title=f"기믹 도감 — {ch['name']}", description="현재 보유한 스킬·아이템과 장착 장비의 설명 및 고유 효과입니다.", color=discord.Color.blurple())
@@ -12341,6 +12440,13 @@ def build_gimmick_embed(uid: str) -> discord.Embed:
         else:
             skill_lines.append(f"**{name}** — skills.json에 등록되지 않음")
     embed.add_field(name="보유 스킬 및 임시 스킬", value=clip("\n\n".join(skill_lines) or "없음"), inline=False)
+
+    keyword_lines = skill_keyword_gimmick_lines(skill_names)
+    embed.add_field(
+        name="스킬에 사용되는 키워드 기믹",
+        value=clip("\n".join(keyword_lines) or "보유 스킬에서 참조하는 키워드 기믹 없음"),
+        inline=False,
+    )
 
     equipment = load_equipment()
     gear_lines = []
