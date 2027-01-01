@@ -9752,13 +9752,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         results.append(reused)
         lines.append(f"무리의 주먹 [일섬]: 단일 코인 재사용 ({reused})")
     total = sum(results)
-    if skill_activates and ch.get("enemy_preset") == "찢긴 아르얀로드" and special.get("fate_wheel"):
-        maximum_coins = sum(1 for value in results if int(value) >= int(found.get("value", 5)))
-        if maximum_coins and not action.get("_fate_wheel_reuse"):
-            ch.setdefault("weapon_state", {})["아르얀로드_수레바퀴_재사용"] = {
-                "count": maximum_coins, "target_uid": target_uid,
-            }
-            lines.append(f"운명의 수레바퀴: 최댓값 코인 {maximum_coins}개 — 스킬 재사용 예약")
     if skill_activates and ch.get("enemy_preset") == "찢긴 아르얀로드":
         if special.get("fate_gain_from_roll"):
             gained = max(1, total // 2)
@@ -9778,6 +9771,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             if rerolled:
                 total = sum(results)
                 lines.append(f"운명의 수레바퀴: 운명 소모 후 코인 {rerolled}개 재판정 (남은 운명 {int(ch['statuses'].get('운명', 0))})")
+        if special.get("fate_wheel"):
+            maximum_coins = sum(1 for value in results if int(value) >= int(found.get("value", 5)))
+            if maximum_coins and not action.get("_fate_wheel_reuse"):
+                ch.setdefault("weapon_state", {})["아르얀로드_수레바퀴_재사용"] = {
+                    "count": maximum_coins, "target_uid": target_uid,
+                }
+                lines.append(f"운명의 수레바퀴: 최댓값 코인 {maximum_coins}개 — 스킬 재사용 예약")
     if skill_activates and ch.get("enemy_preset") == "낙상(落想)":
         special["flat_power"] += int(found.get("flat_power", 0))
         if special["base_name"].endswith("우회신향전-殺"):
