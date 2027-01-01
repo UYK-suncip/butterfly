@@ -1779,15 +1779,16 @@ def is_dead(ch: dict) -> bool:
 def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: dict) -> int:
     """최종 위력에서 방어 기술의 턴 한정 감소량을 차감합니다."""
     defenses = defender.setdefault("turn_defenses", [])
-    reduction = sum(
+    reduction = 0 if skill.get("ignore_incoming_reductions") else sum(
         int(effect.get("amount", 0))
         for effect in defenses
         if effect.get("kind") in ("incoming_power_reduction", "incoming_damage_reduction")
     )
     outgoing = sum(int(effect.get("amount", 0)) for effect in attacker.setdefault("turn_defenses", []) if effect.get("kind") == "outgoing_power_reduction")
-    reduction += int(defender.setdefault("statuses", {}).get("금강", 0))
-    reduction += int(defender.setdefault("statuses", {}).get("보호", 0))
-    reduction += 4 * int(defender.setdefault("statuses", {}).get("월광", 0))
+    if not skill.get("ignore_incoming_reductions"):
+        reduction += int(defender.setdefault("statuses", {}).get("금강", 0))
+        reduction += int(defender.setdefault("statuses", {}).get("보호", 0))
+        reduction += 4 * int(defender.setdefault("statuses", {}).get("월광", 0))
     reduction += int(defender.setdefault("statuses", {}).get("獨", 0)) // 4
     armor_entry = equipped_armor_entry(defender)
     reduction += int(armor_entry.get("incoming_power_reduction", 0))
@@ -1951,8 +1952,6 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         damage = int(damage * 0.2)
         if before_adjustment:
             lines.append(f"조정: 최댓값이 아닌 스킬 — 받는 피해 80% 감소 ({before_adjustment} → {damage})")
-    if skill.get("ignore_incoming_reductions"):
-        damage = max(0, int(final_power))
     if attacker.get("enemy_preset") == "그리운 얼굴의 죽음" and skill.get("base_name", skill.get("name", "")).endswith("회고") and int(defender.setdefault("statuses", {}).get("그리움", 0)) > 0:
         before_reminiscence = damage
         damage = int(damage * 1.3)
@@ -2559,7 +2558,6 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         lines.append(f"수레바퀴: 모든 적 최댓값 확률 -{penalty}% " + ("(변주 발동)" if doubled else ""))
         if int(statuses.get("운명", 0)) >= 12:
             ch.setdefault("weapon_state", {})["아르얀로드_강제행동"] = "찢긴 아르얀로드 - 운명의 수레바퀴"
-            statuses["운명"] = 0
             lines.append("은의 바퀴: 운명 12 — 기존 행동을 취소하고 운명의 수레바퀴 예약")
     if ch.get("enemy_preset") == "고치의 과거" and start_battle:
         current_round = max(1, int(start_battle.get("round", 1)))
@@ -6524,6 +6522,12 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
             CHARACTERS.pop(temporary_uid, None)
         await reply_error(interaction, "적 팀에 생존한 캐릭터가 없습니다.")
         return
+    for boss_uid in enemies:
+        boss = CHARACTERS.get(boss_uid)
+        if boss and boss.get("enemy_preset") == "찢긴 아르얀로드":
+            combined_hp = sum(max(1, int(CHARACTERS[player_uid].get("max_hp", 100))) for player_uid in players)
+            boss["max_hp"] = max(1, combined_hp // 2)
+            boss["hp"] = boss["max_hp"]
 
     already_fighting = {
         uid
