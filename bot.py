@@ -4084,23 +4084,10 @@ async def currency_exploration(
         ]
         for tier in config["weights"]
     }
-    selected_tier = random.choices(
-        list(config["weights"].keys()),
-        weights=list(config["weights"].values()),
-        k=1,
-    )[0]
-    if not pools.get(selected_tier):
-        await reply_error(
-            interaction,
-            f"{selected_tier} 재화 목록이 비어 있어 탐색을 진행하지 않았습니다. 주홍 매듭은 차감되지 않았습니다.",
-        )
-        return
-
-    reward = random.choice(pools[selected_tier])
     reward_amounts = {
         "돌": 4, "나무": 3, "흙": 10, "뼈": 5, "고무": 4,
         "유리 조각": 3, "플라스틱": 4, "가죽": 3,
-        "철": 2, "청동": 2, "수정": 2, "주석": 2, "화약": 3, "구리": 3,
+        "철": 2, "청동": 2, "수정": 3, "주석": 2, "화약": 3, "구리": 3,
         "마나석": 1, "금강석": 1, "백옥": 1, "루비": 1, "사파이어": 1,
         "에메랄드": 1, "미스릴": 1, "흑요석": 1, "합금": 2, "월석": 1,
         "진공간척": 1, "반도체": 2,
@@ -4110,19 +4097,41 @@ async def currency_exploration(
         "우라늄": 1, "옥타나이트로큐베인": 1, "플루오로안티몬산": 1,
         "디메틸수은": 1, "폴로늄-210": 1, "보툴리눔 독소": 1, "어느 변수": 1,
     }
-    reward_amount = int(reward_amounts.get(reward, 1))
+    # 한 번의 탐색 비용으로 서로 독립적인 보상 추첨을 2회 진행합니다.
+    draws = []
+    for _ in range(2):
+        selected_tier = random.choices(
+            list(config["weights"].keys()),
+            weights=list(config["weights"].values()),
+            k=1,
+        )[0]
+        if not pools.get(selected_tier):
+            await reply_error(
+                interaction,
+                f"{selected_tier} 재화 목록이 비어 있어 탐색을 진행하지 않았습니다. 주홍 매듭은 차감되지 않았습니다.",
+            )
+            return
+        reward = random.choice(pools[selected_tier])
+        reward_amount = int(reward_amounts.get(reward, 1))
+        draws.append((reward, reward_amount, selected_tier))
+
     inventory[currency] = held - config["cost"]
     if inventory[currency] <= 0:
         inventory.pop(currency, None)
-    inventory[reward] = int(inventory.get(reward, 0)) + reward_amount
+    for reward, reward_amount, _ in draws:
+        inventory[reward] = int(inventory.get(reward, 0)) + reward_amount
 
     save_characters()
     await refresh_sheet(uid)
+    result_lines = [
+        f"{index}. **{reward} ×{reward_amount}** ({tier})"
+        for index, (reward, reward_amount, tier) in enumerate(draws, 1)
+    ]
     await interaction.response.send_message(
-        f"**{ch['name']}**의 {exploration.value} 결과\n"
-        f"획득 재화: **{reward} ×{reward_amount}** ({selected_tier})\n"
-        f"소모 재화: {currency} ×{config['cost']}\n"
-        f"남은 {currency}: ×{int(inventory.get(currency, 0))}",
+        f"**{ch['name']}**의 {exploration.value} 결과 (2회 추첨)\n"
+        + "\n".join(result_lines)
+        + f"\n소모 재화: {currency} ×{config['cost']}"
+        + f"\n남은 {currency}: ×{int(inventory.get(currency, 0))}",
     )
 
 
