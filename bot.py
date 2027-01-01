@@ -4042,16 +4042,30 @@ async def currency_exploration(
         return
 
     reward = random.choice(pools[selected_tier])
+    reward_amounts = {
+        "돌": 4, "나무": 3, "흙": 10, "뼈": 5, "고무": 4,
+        "유리 조각": 3, "플라스틱": 4, "가죽": 3,
+        "철": 2, "청동": 2, "수정": 2, "주석": 2, "화약": 3, "구리": 3,
+        "마나석": 1, "금강석": 1, "백옥": 1, "루비": 1, "사파이어": 1,
+        "에메랄드": 1, "미스릴": 1, "흑요석": 1, "합금": 2, "월석": 1,
+        "진공간척": 1, "반도체": 2,
+        "강화석": 1, "운석": 1, "도깨비석": 1, "마법석(원하는 속성)": 1,
+        "용의 정수": 1, "새벽석": 1, "차원 파편": 1, "노을석": 1, "청춘석": 1,
+        "조커석(원하는 재화)": 1,
+        "우라늄": 1, "옥타나이트로큐베인": 1, "플루오로안티몬산": 1,
+        "디메틸수은": 1, "폴로늄-210": 1, "보툴리눔 독소": 1, "어느 변수": 1,
+    }
+    reward_amount = int(reward_amounts.get(reward, 1))
     inventory[currency] = held - config["cost"]
     if inventory[currency] <= 0:
         inventory.pop(currency, None)
-    inventory[reward] = int(inventory.get(reward, 0)) + 1
+    inventory[reward] = int(inventory.get(reward, 0)) + reward_amount
 
     save_characters()
     await refresh_sheet(uid)
     await interaction.response.send_message(
         f"**{ch['name']}**의 {exploration.value} 결과\n"
-        f"획득 재화: **{reward} ×1** ({selected_tier})\n"
+        f"획득 재화: **{reward} ×{reward_amount}** ({selected_tier})\n"
         f"소모 재화: {currency} ×{config['cost']}\n"
         f"남은 {currency}: ×{int(inventory.get(currency, 0))}",
     )
@@ -4248,9 +4262,9 @@ class ForgottenSkillSelect(discord.ui.Select):
         cancel.callback = view.cancel_recovery
         view.add_item(cancel)
         note = (
-            f"**{view.selected_skill}**을(를) 복기할까요? 흰 매듭 1개를 소모합니다."
+            f"**{view.selected_skill}**을(를) 복기할까요? 흰 실 1개를 소모합니다."
             if ch and len(ch.get("skills", [])) < 4
-            else f"**{view.selected_skill}**을(를) 복기합니다. 보유 기술이 4개이므로 대체할 기술도 선택한 뒤 확정하세요. 흰 매듭 1개를 소모합니다."
+            else f"**{view.selected_skill}**을(를) 복기합니다. 보유 기술이 4개이므로 대체할 기술도 선택한 뒤 확정하세요. 흰 실 1개를 소모합니다."
         )
         await interaction.response.edit_message(content=note, view=view)
 
@@ -4277,7 +4291,7 @@ class ForgottenSkillReplacementSelect(discord.ui.Select):
             content=(
                 f"복기할 기술: **{self.owner_view.selected_skill}**\n"
                 f"대체할 기술: **{self.owner_view.replace_skill}**\n"
-                "수련복기를 확정하면 흰 매듭 1개를 소모합니다."
+                "수련복기를 확정하면 흰 실 1개를 소모합니다."
             ),
             view=self.owner_view,
         )
@@ -4315,8 +4329,8 @@ class ForgottenSkillRecoveryView(discord.ui.View):
             await reply_error(interaction, "이미 보유 중인 스킬입니다. 복기할 수 없습니다.")
             return
         inventory = ch.setdefault("currencies", {})
-        if int(inventory.get("흰 매듭", 0)) < 1:
-            await reply_error(interaction, "흰 매듭이 부족합니다. 필요 ×1")
+        if int(inventory.get("흰 실", 0)) < 1:
+            await reply_error(interaction, "흰 실이 부족합니다. 필요 ×1")
             return
 
         skills = ch.setdefault("skills", [])
@@ -4340,15 +4354,15 @@ class ForgottenSkillRecoveryView(discord.ui.View):
         FORGOTTEN_SKILLS[self.uid].remove(self.selected_skill)
         if not FORGOTTEN_SKILLS[self.uid]:
             FORGOTTEN_SKILLS.pop(self.uid, None)
-        inventory["흰 매듭"] = int(inventory.get("흰 매듭", 0)) - 1
-        if inventory["흰 매듭"] <= 0:
-            inventory.pop("흰 매듭", None)
+        inventory["흰 실"] = int(inventory.get("흰 실", 0)) - 1
+        if inventory["흰 실"] <= 0:
+            inventory.pop("흰 실", None)
 
         save_forgotten_skills()
         save_characters()
         await refresh_sheet(self.uid)
         self.stop()
-        result = f"**{ch['name']}**이(가) **{self.selected_skill}**을(를) 수련복기했습니다. 흰 매듭 ×1 소모."
+        result = f"**{ch['name']}**이(가) **{self.selected_skill}**을(를) 수련복기했습니다. 흰 실 ×1 소모."
         if replaced:
             result += f"\n대체된 기술 **{replaced}**은(는) 잊어버린 기술 목록에 기록했습니다."
         await interaction.response.edit_message(content=result, view=None)
@@ -4360,7 +4374,7 @@ class ForgottenSkillRecoveryView(discord.ui.View):
     app_commands.Choice(name="기본수련 (흰 매듭 ×1)", value="기본수련"),
     app_commands.Choice(name="고급수련 (흰 매듭 ×2)", value="고급수련"),
     app_commands.Choice(name="심화수련 (흰 매듭 ×5)", value="심화수련"),
-    app_commands.Choice(name="수련복기 (흰 매듭 ×1)", value="수련복기"),
+    app_commands.Choice(name="수련복기 (흰 실 ×1)", value="수련복기"),
 ])
 async def skill_training(interaction: discord.Interaction, training: app_commands.Choice[str], user: Optional[discord.User] = None):
     target = user or interaction.user
@@ -4377,11 +4391,11 @@ async def skill_training(interaction: discord.Interaction, training: app_command
         if not forgotten:
             await reply_error(interaction, "복기할 수 있는 잊어버린 스킬이 없습니다.")
             return
-        if int(ch.setdefault("currencies", {}).get("흰 매듭", 0)) < 1:
-            await reply_error(interaction, "흰 매듭이 부족합니다. 필요 ×1")
+        if int(ch.setdefault("currencies", {}).get("흰 실", 0)) < 1:
+            await reply_error(interaction, "흰 실이 부족합니다. 필요 ×1")
             return
         await interaction.response.send_message(
-            f"**{ch['name']}** — 복기할 스킬을 선택하세요. (흰 매듭 ×1)",
+            f"**{ch['name']}** — 복기할 스킬을 선택하세요. (흰 실 ×1)",
             view=ForgottenSkillRecoveryView(uid, interaction.user.id),
             ephemeral=True,
         )
@@ -6601,7 +6615,8 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
         state = ch.setdefault("weapon_state", {})
         gained_this_turn = max(0, int(state.get("천살성도_이번턴획득량", 0)))
         amount = min(amount, max(0, 20 - gained_this_turn))
-    new = old + amount
+    if keyword != "잔영":
+        new = 1 if keyword == "잔영" and amount > 0 else old + amount
     if cap is not None:
         new = min(cap, new)
     gained = new - old
