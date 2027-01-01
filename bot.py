@@ -8722,9 +8722,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             found["unbreakable_coin"] = True
         if past >= 9:
             special["flat_power"] = int(special.get("flat_power", 0)) + 3
-        if target_uid in CHARACTERS and special["base_name"] == "소훼":
-            if int(CHARACTERS[target_uid].setdefault("statuses", {}).get("화상", 0)) >= 8:
-                special["clash_modifier_bonus"] = int(special.get("clash_modifier_bonus", 0)) + 1
     if ch.get("enemy_preset") == "지혜의 뱀":
         if special["base_name"] == "죽음이 다가오겠지":
             found["power_reduction_resistance"] = 0.5
@@ -8802,6 +8799,18 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
     target_uid = action.get("target_uid")
     if clash_context and clash_context.get("opponent_uid"):
         target_uid = clash_context["opponent_uid"]
+    if ch.get("enemy_preset") == "고치의 과거":
+        if target_uid in CHARACTERS and special["base_name"] == "소훼":
+            if int(CHARACTERS[target_uid].setdefault("statuses", {}).get("화상", 0)) >= 8:
+                special["clash_modifier_bonus"] = int(special.get("clash_modifier_bonus", 0)) + 1
+        if special["base_name"] == "요란":
+            max_hp = max(1, int(ch.get("max_hp", 180)))
+            lost_percent = max(0, max_hp - int(ch.get("hp", 0))) * 100 // max_hp
+            extra = min(2, lost_percent // 33)
+            if extra:
+                found["coins"] = int(found.get("coins", 1)) + extra
+                found["weight"] = int(found.get("weight", 0)) + extra
+                lines.append(f"요란: 잃은 체력 {lost_percent}% — 코인 수/가중치 +{extra}")
     if ch.get("enemy_preset") == "지난 날의 침낭" and special.get("base_name") == "그건…내꺼야!":
         candidates = [x for x in other_team if x in CHARACTERS and not is_dead(CHARACTERS[x])]
         if candidates:
@@ -9800,6 +9809,19 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     lines.append(f"끝나지 않는 야근: 대상 근로 {labor_bonus_stacks} 제거, 추가 피해 {labor_extra_damage}")
                 actual = apply_damage(target_ch, damage)
                 if ch.get("enemy_preset") == "고치의 과거" and actual > 0:
+                    current_hp_ratio = max(0, int(ch.get("hp", 0))) * 100 // max(1, int(ch.get("max_hp", 180)))
+                    causality_burn = current_hp_ratio // 20
+                    if causality_burn:
+                        gained_causality = grant_burn(ch, target_ch, causality_burn, lines, "인과[因果]")
+                        lines.append(f"인과[因果]: 현재 체력 비율 {current_hp_ratio}% — 화상 +{gained_causality}")
+                    if clash_context.get("kind") == "clash" and clash_won:
+                        target_burn = max(0, int(target_ch.setdefault("statuses", {}).get("화상", 0)))
+                        if target_burn >= 30:
+                            target_ch["statuses"]["화상"] = target_burn - 5
+                            if target_ch["statuses"]["화상"] <= 0:
+                                target_ch["statuses"].pop("화상", None)
+                            lines.append(f"인과[因果]: 합 승리 및 화상 30 이상 — 화상 5 소모")
+                            trigger_burn_once(ch, target_ch, lines, "인과[因果]")
                     nasaeng_gain = actual * (3 if special["base_name"] == "요란" else 1)
                     before_nasaeng = max(0, int(ch.setdefault("statuses", {}).get("나생", 0)))
                     add_keyword(ch, "나생", nasaeng_gain, cap=999)
