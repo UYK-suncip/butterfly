@@ -4572,7 +4572,7 @@ async def borrow_library_book(interaction: discord.Interaction):
     if now.hour < 7:
         await reply_error(interaction, "책 대여는 오전 7시 이후부터 가능합니다. 오전 7시가 지난 뒤 다시 이용해주세요.")
         return
-    if LIBRARY_LOANS.setdefault("daily", {}).get(uid) == now.strftime("%Y-%m-%d"):
+    if LIBRARY_LOANS.setdefault("daily", {}).get(uid) == library_service_day(now):
         await reply_error(interaction, "오늘은 이미 책을 대여했습니다. 책 대여는 하루 1회만 가능합니다.")
         return
     borrowed = set(LIBRARY_LOANS.setdefault("loans", {}).keys())
