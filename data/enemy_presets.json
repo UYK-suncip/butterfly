@@ -1718,6 +1718,268 @@
           ]
         ]
       ]
+    },
+    "케미컬": {
+      "hp": 500,
+      "cost_min": 0,
+      "cost_max": 0,
+      "clash": {
+        "coins": 2,
+        "coin_value": 6,
+        "power_bonus": 0
+      },
+      "type": "환상체",
+      "grade": "HE",
+      "passive": "화학실험: 스킬을 특정 순서로 연속 사용하면 화학 반응이 발생해 결합 생성물 스킬로 대체된다.",
+      "skills": [
+        {
+          "line": "케미컬 - C: 1코인/코인값+5 [성질:타격]",
+          "effects": []
+        },
+        {
+          "line": "케미컬 - H: 1코인/코인값+12 [성질:타격]",
+          "effects": [
+            {
+              "target": "opponent",
+              "status": "화상",
+              "amount": 1
+            }
+          ]
+        },
+        {
+          "line": "케미컬 - O: 1코인/코인값+6 [성질:타격]",
+          "effects": []
+        },
+        {
+          "line": "케미컬 - N: 1코인/코인값+10 [성질:타격]",
+          "effects": [
+            {
+              "target": "opponent",
+              "stat": "mentality",
+              "amount": -5
+            }
+          ]
+        },
+        {
+          "line": "케미컬 - Na: 3코인/코인값+5 [성질:타격]",
+          "effects": []
+        },
+        {
+          "line": "케미컬 - Cl: 2코인/코인값+8 [성질:타격]",
+          "effects": [
+            {
+              "target": "opponent",
+              "stat": "mentality",
+              "amount": -10
+            }
+          ]
+        },
+        {
+          "line": "케미컬 - CO2: 2코인/코인값+8 [성질:타격]",
+          "effects": [
+            {
+              "target": "opponent",
+              "stat": "mentality",
+              "amount": -5
+            }
+          ]
+        },
+        {
+          "line": "케미컬 - CH4: 3코인/코인값+6 [성질:타격]",
+          "effects": []
+        },
+        {
+          "line": "케미컬 - OH: 1코인/코인값+10 [성질:타격]",
+          "effects": [
+            {
+              "target": "opponent",
+              "stat": "mentality",
+              "amount": 3
+            }
+          ]
+        },
+        {
+          "line": "케미컬 - H2O: 1코인/코인값+1 [성질:타격]",
+          "effects": []
+        },
+        {
+          "line": "케미컬 - HCl: 4코인/코인값+10 [성질:타격]",
+          "effects": [
+            {
+              "target": "opponent",
+              "stat": "mentality",
+              "amount": -15
+            },
+            {
+              "target": "opponent",
+              "status": "부식",
+              "amount": 1
+            }
+          ]
+        },
+        {
+          "line": "케미컬 - O3: 3코인/코인값+8 [성질:타격]",
+          "effects": [
+            {
+              "target": "opponent",
+              "stat": "mentality",
+              "amount": -10
+            }
+          ]
+        },
+        {
+          "line": "케미컬 - NH4: 2코인/코인값+7 [성질:타격]",
+          "effects": [
+            {
+              "target": "opponent",
+              "stat": "mentality",
+              "amount": -7
+            },
+            {
+              "target": "opponent",
+              "status": "침잠",
+              "amount": 2
+            }
+          ]
+        },
+        {
+          "line": "케미컬 - NO3: 1코인/코인값+10 [성질:타격]",
+          "effects": []
+        },
+        {
+          "line": "케미컬 - HNO3: 4코인/코인값+10 [성질:타격]",
+          "effects": [
+            {
+              "target": "opponent",
+              "stat": "mentality",
+              "amount": -15
+            },
+            {
+              "target": "opponent",
+              "status": "부식",
+              "amount": 1
+            }
+          ]
+        },
+        {
+          "line": "케미컬 - NaOH: 4코인/코인값+10 [성질:타격]",
+          "effects": [
+            {
+              "target": "opponent",
+              "stat": "mentality",
+              "amount": -15
+            },
+            {
+              "target": "opponent",
+              "status": "부식",
+              "amount": 1
+            }
+          ]
+        },
+        {
+          "line": "케미컬 - NaCl: 1코인/코인값+4 [성질:타격]",
+          "effects": [
+            {
+              "target": "opponent",
+              "status": "소금",
+              "amount": 3
+            },
+            {
+              "target": "opponent",
+              "stat": "mentality",
+              "amount": 5
+            }
+          ]
+        }
+      ],
+      "pattern": [
+        [
+          [
+            "케미컬 - C",
+            1
+          ],
+          [
+            "케미컬 - O",
+            1
+          ],
+          [
+            "케미컬 - N",
+            1
+          ],
+          [
+            "케미컬 - H",
+            1
+          ]
+        ],
+        [
+          [
+            "케미컬 - OH",
+            1
+          ],
+          [
+            "케미컬 - Na",
+            1
+          ],
+          [
+            "케미컬 - H",
+            1
+          ],
+          [
+            "케미컬 - Cl",
+            1
+          ]
+        ],
+        [
+          [
+            "케미컬 - C",
+            1
+          ],
+          [
+            "케미컬 - O",
+            1
+          ],
+          [
+            "케미컬 - H",
+            1
+          ],
+          [
+            "케미컬 - Na",
+            1
+          ]
+        ],
+        [
+          [
+            "케미컬 - O",
+            2
+          ],
+          [
+            "케미컬 - C",
+            1
+          ],
+          [
+            "케미컬 - H",
+            1
+          ]
+        ],
+        [
+          [
+            "케미컬 - Na",
+            1
+          ],
+          [
+            "케미컬 - O",
+            1
+          ],
+          [
+            "케미컬 - H",
+            1
+          ],
+          [
+            "케미컬 - O",
+            1
+          ]
+        ]
+      ]
     }
   }
 }
