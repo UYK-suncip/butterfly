@@ -11456,7 +11456,7 @@ async def progress_turn(interaction: discord.Interaction):
                 "낙상 격파 보상: 제독검보(提督劒譜) ×1, 미련 서린 칼끝 ×1, "
                 f"제독비책 ×1 / 식검사적세 {skill_reward_text}"
             )
-        # 플레이어 팀 승리 보상: 고치/헥사파츠 전투는 붉은 실, 일반 전투는 흰 실과 주홍 실.
+        # 플레이어 팀 승리 보상: 일반 전투는 흰 실과 주홍 실. 고치/헥사파츠/환상체 전투는 실 보상 없음.
         temporary_ids = set(battle.get("temporary_participants", []))
         enemy_characters = [CHARACTERS[uid] for uid in enemies if uid in CHARACTERS]
         is_player_battle = any(
