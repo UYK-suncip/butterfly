@@ -6615,8 +6615,7 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
         state = ch.setdefault("weapon_state", {})
         gained_this_turn = max(0, int(state.get("천살성도_이번턴획득량", 0)))
         amount = min(amount, max(0, 20 - gained_this_turn))
-    if keyword != "잔영":
-        new = 1 if keyword == "잔영" and amount > 0 else old + amount
+    new = (1 if amount > 0 else old) if keyword == "잔영" else old + amount
     if cap is not None:
         new = min(cap, new)
     gained = new - old
