@@ -4934,6 +4934,35 @@ async def equipment_autocomplete(interaction: discord.Interaction, current: str)
     return options[:25]
 
 
+@bot.tree.command(name="장비해제", description="장착 중인 무기·방어구·아티팩트를 해제합니다.")
+@app_commands.describe(slot="해제할 장비 부위")
+@app_commands.choices(slot=[
+    app_commands.Choice(name="무기", value="weapon"),
+    app_commands.Choice(name="방어구", value="armor"),
+    app_commands.Choice(name="아티팩트", value="artifact"),
+])
+async def unequip(interaction: discord.Interaction, slot: app_commands.Choice[str]):
+    uid = str(interaction.user.id)
+    ch = CHARACTERS.get(uid)
+    if not ch:
+        await reply_error(interaction, "등록된 캐릭터가 없습니다. /등록을 먼저 해주세요.")
+        return
+    if slot.value not in EQUIP_SLOTS:
+        await reply_error(interaction, "올바른 장비 부위가 아닙니다.")
+        return
+    current = ch.get(slot.value)
+    if not current:
+        await reply_error(interaction, f"현재 장착 중인 {EQUIP_SLOTS[slot.value][0]}이(가) 없습니다.")
+        return
+    equip_character_item(ch, slot.value, None)
+    save_characters()
+    await refresh_sheet(uid)
+    await interaction.response.send_message(
+        f"**{ch['name']}** — {EQUIP_SLOTS[slot.value][0]} **{current}** 해제 완료.",
+        ephemeral=True,
+    )
+
+
 @bot.tree.command(name="장착", description="제작해 보유 중인 무기·방어구·아티팩트를 장착하거나 해제합니다.")
 @app_commands.describe(slot="장착할 장비 부위", equipment="장착할 장비 (보유한 장비만 선택 가능)")
 @app_commands.choices(slot=[
