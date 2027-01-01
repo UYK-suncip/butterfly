@@ -6097,7 +6097,43 @@ def activate_tricotton_wedge_formation(ch: dict, lines: list[str], empowered: bo
         guard = add_keyword(CHARACTERS[linked], "원호방어", 1, lines=lines)
         lines.append(f"{CHARACTERS[linked]['name']}에게 원호방어 +{guard}")
     if empowered:
-        lines.append("하얀 트리코튼 [...전원 격돌 준비]: 승기 15 최초 달성 — 위력 -5, 가중치 +2 강화형 발동")
+        # 꿰뚫어오는 쐐기의 코인 3개 추가와 강화형 가중치 +2를
+        # 각각 추가 공격 대상 수로 환산합니다. 기본 대상 1명 + 3코인 + 2가중치.
+        opposing_team = battle.get("enemies", []) if uid in battle.get("players", []) else battle.get("players", [])
+        targets = [
+            target_uid for target_uid in opposing_team
+            if target_uid in CHARACTERS and not is_dead(CHARACTERS[target_uid])
+        ]
+        if targets:
+            attack_skill = {
+                "name": "쐐기 대형 전개",
+                "base_name": "쐐기 대형 전개",
+                "coins": 3,
+                "value": 5,
+                "props": ["베기"],
+                "raw": "쐐기 대형 전개: 강화형",
+            }
+            rolls, _, omitted = roll_skill(
+                attack_skill, int(ch.get("mentality", 0)),
+                ch.setdefault("statuses", {}), artifact=ch.get("artifact")
+            )
+            attack_power = max(0, sum(rolls) - 5 + weapon_attack_bonus(ch, attack_skill, lines))
+            target_count = min(len(targets), 1 + 3 + 2)
+            selected_targets = random.sample(targets, target_count)
+            lines.append(
+                f"하얀 트리코튼 [...전원 격돌 준비]: 승기 15 최초 달성 — "
+                f"강화형 쐐기 대형 전개 (코인 {rolls}, 누락 {omitted}, 위력 {attack_power}, "
+                f"위력 -5, 공격 대상 +2)"
+            )
+            for target_uid in selected_targets:
+                target = CHARACTERS[target_uid]
+                dealt = apply_unopposed_hit(
+                    ch, target, attack_skill, attack_power, lines,
+                    "하얀 트리코튼 강화형 쐐기 대형 전개"
+                )
+                lines.append(f"강화형 쐐기 대형 전개: {target.get('name', target_uid)}에게 피해 {dealt}")
+        else:
+            lines.append("하얀 트리코튼 [...전원 격돌 준비]: 승기 15 최초 달성 — 공격 가능한 적이 없어 강화형 공격 생략")
     return True
 
 
