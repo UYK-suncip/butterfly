@@ -4283,6 +4283,9 @@ class SkillReplacementView(discord.ui.View):
         if self.current_skill:
             skipped_skill = self.current_skill[0]
             record_forgotten_skills(self.uid, [skipped_skill])
+            ch = CHARACTERS.get(self.uid)
+            if ch:
+                ch.setdefault("skill_tiers", {}).pop(skipped_skill, None)
             self.results.append(f"{skipped_skill} 습득하지 않음 — 잊은 기술 목록에 기록")
         self.current_skill = None
         await self.show_next(interaction)
@@ -4513,7 +4516,8 @@ async def skill_training(interaction: discord.Interaction, training: app_command
         save_characters()
         view = SkillReplacementView(uid, interaction.user.id, [(selected_skill, selected_tier)])
         await interaction.response.send_message(
-            result_text + "\n\n보유 기술이 최대 4개입니다. 기존 기술을 대체할까요?",
+            result_text + "\n\n" + skill_acquisition_description(selected_skill)
+            + "\n\n보유 기술이 최대 4개입니다. 기존 기술을 대체할까요?",
             view=view,
             ephemeral=True,
         )
@@ -12541,7 +12545,7 @@ async def view_enemy_status(interaction: discord.Interaction, target: str):
     for skill_name in skill_names:
         skill = skill_catalog.get(skill_name)
         if skill:
-            skill_lines.append(f"**{skill_name}**\n{skill.get('raw', '설명 없음')}")
+            skill_lines.append(f"**{skill_name}**\n{skill_acquisition_description(skill_name)}")
         else:
             skill_lines.append(f"**{skill_name}**")
     embed.add_field(name="보유 스킬과 스킬 기믹", value=clip("\n\n".join(skill_lines) or "확인 가능한 스킬 없음"), inline=False)
