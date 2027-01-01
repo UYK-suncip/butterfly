@@ -451,6 +451,7 @@ def expire_library_loans(now: Optional[datetime] = None) -> list[str]:
     now = now or library_now()
     changed_users = set()
     loans = LIBRARY_LOANS.setdefault("loans", {})
+    loans_changed = False
     for book, loan in list(loans.items()):
         try:
             expiry = datetime.fromisoformat(str(loan.get("expires_at", "")))
@@ -465,8 +466,10 @@ def expire_library_loans(now: Optional[datetime] = None) -> list[str]:
                     inventory.pop(book, None)
                     changed_users.add(uid)
             loans.pop(book, None)
-    if changed_users:
+            loans_changed = True
+    if loans_changed:
         save_library_loans()
+    if changed_users:
         save_characters()
     return list(changed_users)
 
@@ -1877,6 +1880,10 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
     if int(attacker.setdefault("items", {}).get("용옥", 0)) > 0 and int(attacker.get("hp", 0)) >= int(attacker.get("max_hp", 100)) * 0.70:
         final_power += 5
         lines.append(f"{label}: 용옥 [매화] — 주는 위력 +5")
+    book_power_bonus = library_item_passive_total(attacker, "power_bonus")
+    if book_power_bonus:
+        final_power += book_power_bonus
+        lines.append(f"{label}: 대여 도서 효과 — 최종 위력 {book_power_bonus:+d}")
     awakened_stacks = max(0, int(attacker.setdefault("statuses", {}).get("강제 각성", 0)))
     if awakened_stacks:
         final_power += awakened_stacks * 3
@@ -7914,6 +7921,7 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier += 3
     modifier += 2 * int(statuses.get("용의 기운", 0))
     modifier += 2 * int(ch.setdefault("items", {}).get("저주 인형", 0))
+    modifier += library_item_passive_total(ch, "clash_power")
     modifier -= 3 * int(statuses.get("찜", 0))
     modifier += int(statuses.get("월광", 0))
     if ch.get("artifact") == "시계태엽 오렌지":
