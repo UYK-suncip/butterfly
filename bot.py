@@ -1630,6 +1630,7 @@ def apply_damage(ch: dict, amount: int, can_stagger: bool = True, ignore_naksang
             state["고치의 과거_나생회귀_대기"] = True
             _, return_battle = find_battle_for_character(ch)
             if return_battle:
+                state["고치의 과거_나생회귀_발동턴"] = int(return_battle.get("round", 1))
                 return_uid = next((member_uid for member_uid in return_battle.get("enemies", []) + return_battle.get("players", []) if CHARACTERS.get(member_uid) is ch), None)
                 if return_uid:
                     return_battle.setdefault("queues", {})[return_uid] = []
@@ -11154,7 +11155,7 @@ async def progress_turn(interaction: discord.Interaction):
     for action_index, (uid, action, clash_holder) in enumerate(actions):
         actor = CHARACTERS.get(uid)
         if (actor and actor.get("enemy_preset") == "고치의 과거"
-                and actor.setdefault("weapon_state", {}).get("고치의 과거_나생회귀_대기")
+                and int(actor.setdefault("weapon_state", {}).get("고치의 과거_나생회귀_발동턴", -1)) == int(battle.get("round", 1))
                 and action.get("skill") != "고치의 과거 - 나생-회귀"):
             await add_progress(f"{actor['name']}: 과거의 나생 발동으로 예약 행동 취소")
             continue
