@@ -217,6 +217,7 @@ def load_characters() -> dict:
                 ch["items"].pop("밀랍 양초", None)
             ch.setdefault("max_cost", 10)
             ch.setdefault("max_hp", 100)
+            ch.setdefault("mentality", 0)
             ch["max_hp"] = max(1, int(ch["max_hp"]))
             ch["hp"] = min(max(0, int(ch.get("hp", 0))), ch["max_hp"])
             ch.setdefault("currencies", {})
