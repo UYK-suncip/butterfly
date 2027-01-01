@@ -1192,6 +1192,7 @@ def roll_skill(skill: dict, mentality: int, statuses: Optional[dict] = None, is_
     if value < 0 and not skill.get("allow_negative_coin_value", False):
         value = 0
     value_magnitude = value
+    skill["_rolled_coin_max"] = value_magnitude
     results, omitted = [], 0
     eat_omissions = max(0, int(statuses.get("먹", 0)))
     if skill.get("always_max"):
@@ -9772,13 +9773,13 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             for index, value in enumerate(list(results)):
                 if int(value) == 0 and int(ch["statuses"].get("운명", 0)) > 0:
                     ch["statuses"]["운명"] -= 1
-                    results[index] = int(found.get("value", 5)) if random.random() < 0.5 else 0
+                    results[index] = int(found.get("_rolled_coin_max", found.get("value", 5))) if random.random() < 0.5 else 0
                     rerolled += 1
             if rerolled:
                 total = sum(results)
                 lines.append(f"운명의 수레바퀴: 운명 소모 후 코인 {rerolled}개 재판정 (남은 운명 {int(ch['statuses'].get('운명', 0))})")
         if special.get("fate_wheel"):
-            maximum_coins = sum(1 for value in results if int(value) >= int(found.get("value", 5)))
+            maximum_coins = sum(1 for value in results if int(value) >= int(found.get("_rolled_coin_max", found.get("value", 5))))
             if maximum_coins and not action.get("_fate_wheel_reuse"):
                 ch.setdefault("weapon_state", {})["아르얀로드_수레바퀴_재사용"] = {
                     "count": maximum_coins, "target_uid": target_uid,
@@ -9993,7 +9994,10 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 )
                 if sapphire_necklace_evaded:
                     lines.append("사파이어 목걸이 [투과]: 5% 확률 발동 — 피해 무시")
-                found["_aryan_attack_max"] = bool(results) and all(int(value) >= int(found.get("value", 0)) for value in results)
+                found["_aryan_attack_max"] = bool(results) and all(
+                    int(value) >= int(found.get("_rolled_coin_max", found.get("value", 0)))
+                    for value in results
+                )
                 damage = calculate_attack_damage(
                     final_total, ch, target_ch, found, lines, "공격",
                     unopposed=(no_clash_action or bool(found.get("no_clash", False))),
@@ -11964,9 +11968,10 @@ async def progress_turn(interaction: discord.Interaction):
             CHARACTERS.get(uid, {}).get("enemy_preset") == "찢긴 아르얀로드"
             for uid in enemies
         ):
+            temporary_reward_ids = set(battle.get("temporary_participants", []))
             for winner_uid in players:
                 winner = CHARACTERS.get(winner_uid)
-                if winner:
+                if winner and winner_uid not in temporary_reward_ids:
                     gear_inventory = winner.setdefault("equipment_inventory", {})
                     gear_inventory["운명의 장난"] = int(gear_inventory.get("운명의 장난", 0)) + 1
                     touched.add(winner_uid)
