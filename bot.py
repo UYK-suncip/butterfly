@@ -1820,6 +1820,8 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     reduction += 2 * int(defender.setdefault("statuses", {}).get("레바테인 절연", 0))
     karma = int(defender.setdefault("statuses", {}).get("카르마", 0))
     reduction += 2 * int(defender.setdefault("statuses", {}).get("강제 각성", 0))
+    if skill.get("ignore_incoming_reductions"):
+        reduction = 0
     if "reunion" in skill.get("special_effects", []):
         reduction = 0
         outgoing = 0
@@ -2550,6 +2552,10 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         ch.setdefault("weapon_state", {}).pop("하얀 트리코튼_불굴_발동", None)
     if ch.get("enemy_preset") == "찢긴 아르얀로드" and start_battle:
         current_round = max(1, int(start_battle.get("round", 1)))
+        aryan_state = ch.setdefault("weapon_state", {})
+        if int(aryan_state.get("아르얀로드_턴시작기록", 0)) == current_round:
+            current_round += 1
+        aryan_state["아르얀로드_턴시작기록"] = current_round
         opponents = start_battle.get("players", []) if uid in start_battle.get("enemies", []) else start_battle.get("enemies", [])
         doubled = random.random() < min(100, 25 + current_round / 2) / 100
         penalty = current_round * (2 if doubled else 1)
@@ -9766,7 +9772,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             for index, value in enumerate(list(results)):
                 if int(value) == 0 and int(ch["statuses"].get("운명", 0)) > 0:
                     ch["statuses"]["운명"] -= 1
-                    results[index] = random.randint(1, max(1, int(found.get("value", 5))))
+                    results[index] = int(found.get("value", 5)) if random.random() < 0.5 else 0
                     rerolled += 1
             if rerolled:
                 total = sum(results)
