@@ -4078,14 +4078,18 @@ class SkillReplacementView(discord.ui.View):
 
 
 @bot.tree.command(name="기술수련", description="이화 수련장에서 스킬을 무작위로 습득합니다.")
-@app_commands.describe(training="수련 단계", user="수련할 캐릭터")
+@app_commands.describe(training="수련 단계", user="수련할 캐릭터 (생략 시 본인, 타인 지정은 관리자 전용)")
 @app_commands.choices(training=[
     app_commands.Choice(name="기본수련 (흰 매듭 ×1)", value="기본수련"),
     app_commands.Choice(name="고급수련 (흰 매듭 ×2)", value="고급수련"),
     app_commands.Choice(name="심화수련 (흰 매듭 ×5)", value="심화수련"),
 ])
-async def skill_training(interaction: discord.Interaction, training: app_commands.Choice[str], user: discord.User):
-    uid = str(user.id)
+async def skill_training(interaction: discord.Interaction, training: app_commands.Choice[str], user: Optional[discord.User] = None):
+    target = user or interaction.user
+    uid = str(target.id)
+    if uid != str(interaction.user.id) and not is_server_admin(interaction):
+        await reply_error(interaction, "다른 사용자를 대상으로 기술수련을 진행하려면 서버 관리자 권한이 필요합니다.")
+        return
     ch = CHARACTERS.get(uid)
     if not ch:
         await reply_error(interaction, "등록된 캐릭터가 없습니다.")
@@ -5314,23 +5318,19 @@ class DeleteConfirmView(discord.ui.View):
 # 캐릭터 명령어
 # ==================================
 
-@bot.tree.command(name="등록", description="사용자 ID로 캐릭터를 생성합니다. (체력 100 / 정신력 0)")
-@app_commands.default_permissions(administrator=True)
-@app_commands.describe(user="등록할 사용자 (멘션 또는 ID)", name="캐릭터 이름 (생략 시 디스코드 표시 이름)")
-async def register(interaction: discord.Interaction, user: discord.User, name: Optional[str] = None):
-    if not is_server_admin(interaction):
-        await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
-        return
-
-    uid = str(user.id)
-    if not can_manage(interaction, uid):
-        await reply_error(interaction, "본인 캐릭터이거나 서버 관리 권한이 있어야 등록할 수 있습니다.")
+@bot.tree.command(name="등록", description="본인 또는 지정한 사용자의 캐릭터를 생성합니다. (체력 100 / 정신력 0)")
+@app_commands.describe(user="등록할 사용자 (생략 시 본인, 타인 지정은 관리자 전용)", name="캐릭터 이름 (생략 시 디스코드 표시 이름)")
+async def register(interaction: discord.Interaction, user: Optional[discord.User] = None, name: Optional[str] = None):
+    target = user or interaction.user
+    uid = str(target.id)
+    if uid != str(interaction.user.id) and not is_server_admin(interaction):
+        await reply_error(interaction, "다른 사용자를 등록하려면 서버 관리자 권한이 필요합니다.")
         return
     if uid in CHARACTERS:
         await reply_error(interaction, f"이미 등록된 캐릭터입니다: **{CHARACTERS[uid]['name']}**")
         return
 
-    CHARACTERS[uid] = new_character(name or user.display_name)
+    CHARACTERS[uid] = new_character(name or target.display_name)
     save_characters()
     await interaction.response.send_message(
         f"**{CHARACTERS[uid]['name']}** 등록 완료! (체력 100 / 정신력 0)\n"
