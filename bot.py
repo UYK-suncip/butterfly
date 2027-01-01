@@ -446,6 +446,13 @@ def library_now() -> datetime:
     return datetime.now(LIBRARY_TZ)
 
 
+def library_service_day(now: Optional[datetime] = None) -> str:
+    """도서관의 하루는 오전 7시에 시작합니다."""
+    now = now or library_now()
+    service_date = now.date() if now.hour >= 7 else (now - timedelta(days=1)).date()
+    return service_date.isoformat()
+
+
 def library_item_passive_total(ch: dict, key: str) -> int:
     catalog = {
         str(entry.get("name", "")): entry.get("passive", {})
@@ -4513,7 +4520,7 @@ class LibraryBookBorrowView(discord.ui.View):
             await interaction.response.edit_message(content="책 대여는 오전 7시 이후부터 가능합니다.", embed=None, view=None)
             return
         uid = str(interaction.user.id)
-        if LIBRARY_LOANS.setdefault("daily", {}).get(uid) == now.strftime("%Y-%m-%d"):
+        if LIBRARY_LOANS.setdefault("daily", {}).get(uid) == library_service_day(now):
             await interaction.response.edit_message(content="오늘은 이미 책을 대여했습니다. 책 대여는 하루 1회만 가능합니다.", embed=None, view=None)
             return
         borrowed = set(LIBRARY_LOANS.setdefault("loans", {}).keys())
@@ -4535,7 +4542,7 @@ class LibraryBookBorrowView(discord.ui.View):
         book_name = str(book["name"])
         expiry = now.replace(hour=7, minute=0, second=0, microsecond=0) + timedelta(days=1)
         ch.setdefault("items", {})[book_name] = 1
-        LIBRARY_LOANS["daily"][uid] = now.strftime("%Y-%m-%d")
+        LIBRARY_LOANS["daily"][uid] = library_service_day(now)
         LIBRARY_LOANS["loans"][book_name] = {
             "uid": uid, "borrowed_at": now.isoformat(), "expires_at": expiry.isoformat()
         }
@@ -5138,8 +5145,7 @@ class EquipSelect(discord.ui.Select):
         self.slot = slot
         current = CHARACTERS[uid].get(slot)
         entries = load_equipment().get(key, [])
-        if slot == "weapon":
-            entries = entries[weapon_page * 24:(weapon_page + 1) * 24]
+        entries = entries[weapon_page * 24:(weapon_page + 1) * 24]
 
         options = [discord.SelectOption(label="없음", value=NONE_VALUE, default=current is None)]
         seen = set()
@@ -5645,16 +5651,19 @@ class ManageView(discord.ui.View):
             previous.callback = self.previous_skill_page
             self.add_item(previous)
             self.add_item(following)
-            weapon_page_count = max(1, (len(load_equipment().get("weapons", [])) + 23) // 24)
+            weapon_page_count = max(
+                1,
+                max((len(load_equipment().get(group, [])) + 23) // 24 for group in ("weapons", "armors", "artifacts")),
+            )
             if weapon_page_count > 1:
                 previous_weapon = discord.ui.Button(
-                    label=f"무기 ◀ {weapon_page + 1}/{weapon_page_count}",
+                    label=f"장비 ◀ {weapon_page + 1}/{weapon_page_count}",
                     style=discord.ButtonStyle.secondary,
                     row=4,
                     disabled=weapon_page <= 0,
                 )
                 following_weapon = discord.ui.Button(
-                    label=f"무기 {weapon_page + 1}/{weapon_page_count} ▶",
+                    label=f"장비 {weapon_page + 1}/{weapon_page_count} ▶",
                     style=discord.ButtonStyle.secondary,
                     row=4,
                     disabled=weapon_page >= weapon_page_count - 1,
@@ -5777,7 +5786,10 @@ class ManageView(discord.ui.View):
         )
 
     async def next_weapon_page(self, interaction: discord.Interaction):
-        page_count = max(1, (len(load_equipment().get("weapons", [])) + 23) // 24)
+        page_count = max(
+            1,
+            max((len(load_equipment().get(group, [])) + 23) // 24 for group in ("weapons", "armors", "artifacts")),
+        )
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid),
             view=ManageView(self.uid, self.page, self.skill_page, min(page_count - 1, self.weapon_page + 1), self.status_page),
