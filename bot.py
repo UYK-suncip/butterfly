@@ -4136,6 +4136,142 @@ class SkillReplacementView(discord.ui.View):
         )
 
 
+class ForgottenSkillSelect(discord.ui.Select):
+    def __init__(self, owner_view):
+        self.owner_view = owner_view
+        forgotten = FORGOTTEN_SKILLS.get(owner_view.uid, [])
+        options = [
+            discord.SelectOption(label=name[:100], value=name[:100])
+            for name in forgotten[:25]
+        ]
+        super().__init__(
+            placeholder="다시 배우고 싶은 스킬을 선택하세요",
+            min_values=1,
+            max_values=1,
+            options=options,
+            row=0,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        view = self.owner_view
+        view.selected_skill = self.values[0]
+        view.clear_items()
+        ch = CHARACTERS.get(view.uid)
+        if ch and len(ch.get("skills", [])) >= 4:
+            view.add_item(ForgottenSkillReplacementSelect(view))
+        confirm = discord.ui.Button(label="수련복기 확정", style=discord.ButtonStyle.success, row=1)
+        confirm.callback = view.confirm_recovery
+        view.add_item(confirm)
+        cancel = discord.ui.Button(label="취소", style=discord.ButtonStyle.secondary, row=1)
+        cancel.callback = view.cancel_recovery
+        view.add_item(cancel)
+        note = (
+            f"**{view.selected_skill}**을(를) 복기할까요? 흰 매듭 1개를 소모합니다."
+            if ch and len(ch.get("skills", [])) < 4
+            else f"**{view.selected_skill}**을(를) 복기합니다. 보유 기술이 4개이므로 대체할 기술도 선택한 뒤 확정하세요. 흰 매듭 1개를 소모합니다."
+        )
+        await interaction.response.edit_message(content=note, view=view)
+
+
+class ForgottenSkillReplacementSelect(discord.ui.Select):
+    def __init__(self, owner_view):
+        self.owner_view = owner_view
+        ch = CHARACTERS[owner_view.uid]
+        options = [
+            discord.SelectOption(label=name[:100], value=name[:100])
+            for name in ch.get("skills", [])
+        ]
+        super().__init__(
+            placeholder="대체할 현재 보유 기술을 선택하세요",
+            min_values=1,
+            max_values=1,
+            options=options,
+            row=0,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        self.owner_view.replace_skill = self.values[0]
+        await interaction.response.edit_message(
+            content=(
+                f"복기할 기술: **{self.owner_view.selected_skill}**\n"
+                f"대체할 기술: **{self.owner_view.replace_skill}**\n"
+                "수련복기를 확정하면 흰 매듭 1개를 소모합니다."
+            ),
+            view=self.owner_view,
+        )
+
+
+class ForgottenSkillRecoveryView(discord.ui.View):
+    def __init__(self, uid: str, owner_id: int):
+        super().__init__(timeout=180)
+        self.uid = str(uid)
+        self.owner_id = int(owner_id)
+        self.selected_skill = None
+        self.replace_skill = None
+        self.add_item(ForgottenSkillSelect(self))
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message("이 수련복기는 요청한 사용자만 진행할 수 있습니다.", ephemeral=True)
+            return False
+        return True
+
+    async def cancel_recovery(self, interaction: discord.Interaction):
+        self.stop()
+        await interaction.response.edit_message(content="수련복기를 취소했습니다. 재화는 소모되지 않았습니다.", view=None)
+
+    async def confirm_recovery(self, interaction: discord.Interaction):
+        ch = CHARACTERS.get(self.uid)
+        if not ch or not self.selected_skill:
+            await reply_error(interaction, "캐릭터 또는 복기할 스킬을 찾을 수 없습니다.")
+            return
+        forgotten = FORGOTTEN_SKILLS.get(self.uid, [])
+        if self.selected_skill not in forgotten:
+            await reply_error(interaction, "선택한 스킬의 잊어버린 기록을 찾을 수 없습니다. 다시 시도해주세요.")
+            return
+        if self.selected_skill in ch.get("skills", []):
+            await reply_error(interaction, "이미 보유 중인 스킬입니다. 복기할 수 없습니다.")
+            return
+        inventory = ch.setdefault("currencies", {})
+        if int(inventory.get("흰 매듭", 0)) < 1:
+            await reply_error(interaction, "흰 매듭이 부족합니다. 필요 ×1")
+            return
+
+        skills = ch.setdefault("skills", [])
+        replaced = None
+        if len(skills) >= 4:
+            if self.replace_skill not in skills:
+                await reply_error(interaction, "보유 기술이 가득 찼습니다. 대체할 기술을 선택해주세요.")
+                return
+            index = skills.index(self.replace_skill)
+            replaced = skills[index]
+            skills[index] = self.selected_skill
+            ch.setdefault("skill_tiers", {}).pop(replaced, None)
+        else:
+            skills.append(self.selected_skill)
+
+        tier = load_skill_tiers().get(self.selected_skill)
+        if tier:
+            ch.setdefault("skill_tiers", {})[self.selected_skill] = tier
+        if replaced:
+            record_forgotten_skills(self.uid, [replaced])
+        FORGOTTEN_SKILLS[self.uid].remove(self.selected_skill)
+        if not FORGOTTEN_SKILLS[self.uid]:
+            FORGOTTEN_SKILLS.pop(self.uid, None)
+        inventory["흰 매듭"] = int(inventory.get("흰 매듭", 0)) - 1
+        if inventory["흰 매듭"] <= 0:
+            inventory.pop("흰 매듭", None)
+
+        save_forgotten_skills()
+        save_characters()
+        await refresh_sheet(self.uid)
+        self.stop()
+        result = f"**{ch['name']}**이(가) **{self.selected_skill}**을(를) 수련복기했습니다. 흰 매듭 ×1 소모."
+        if replaced:
+            result += f"\n대체된 기술 **{replaced}**은(는) 잊어버린 기술 목록에 기록했습니다."
+        await interaction.response.edit_message(content=result, view=None)
+
+
 @bot.tree.command(name="기술수련", description="이화 수련장에서 스킬을 무작위로 습득합니다.")
 @app_commands.describe(training="수련 단계", user="수련할 캐릭터 (생략 시 본인, 타인 지정은 관리자 전용)")
 @app_commands.choices(training=[
