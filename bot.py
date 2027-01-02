@@ -3124,12 +3124,25 @@ def load_skills() -> dict:
                 continue
         if curse_name not in existing_names:
             lines.append(curse_skill)
+    existing_skill_names = set()
+    for existing_line in lines:
+        try:
+            existing_skill_names.add(parse_skill(str(existing_line))["name"])
+        except ValueError:
+            continue
     for ego_name, ego_lines in EGO_SKILL_LINES.items():
         for ego_line in ego_lines:
-            if ego_name == "밀랍날개" and parse_skill(ego_line)["name"] == "타오르는 일격":
+            ego_skill_name = parse_skill(ego_line)["name"]
+            if ego_name == "밀랍날개" and ego_skill_name == "타오르는 일격":
                 continue
-            lines.append(ego_line)
-    lines.extend(EGO_CORROSION_LINES.values())
+            if ego_skill_name not in existing_skill_names:
+                lines.append(ego_line)
+                existing_skill_names.add(ego_skill_name)
+    for corrosion_line in EGO_CORROSION_LINES.values():
+        corrosion_name = parse_skill(corrosion_line)["name"]
+        if corrosion_name not in existing_skill_names:
+            lines.append(corrosion_line)
+            existing_skill_names.add(corrosion_name)
 
     skills = {}
     for line in lines:
