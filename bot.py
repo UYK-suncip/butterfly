@@ -35,7 +35,7 @@ FORGOTTEN_SKILLS_FILE = DATA_DIR / "forgotten_skills.json" # 캐릭터별 잊어
 LIBRARY_LOANS_FILE = DATA_DIR / "library_loans.json" # 도서관 대여 현황 및 일일 대여 기록
 LIBRARY_CHANNEL_ID = 1583466499174305862
 LIBRARY_TZ = ZoneInfo("Asia/Seoul")
-LIBRARY_BOOK_NAMES = ("생존비법 전서", "합을 이기는 법", "후드에서 살아남기", "예측 불가능하게 행동할 것", "무리 영웅전", "지도자를 앞에 두고 뒤에서 실권을 잡는 법(저자: 아라)", "고전 동화 - 5%를 5번 뚫은 불쌍한 아이")
+LIBRARY_BOOK_NAMES = ("생존비법 전서", "합을 이기는 법", "후드에서 살아남기", "무리 영웅전", "지도자를 앞에 두고 뒤에서 실권을 잡는 법(저자: 아라)", "고전 동화 - 5%를 5번 뚫은 불쌍한 아이")
 ENEMY_PRESET_FILE = DATA_DIR / "enemy_presets.json" # 전생 스테이지 적 프리셋
 
 # 스킬 한 줄 = "이름: N코인 / 코인값 +V 합산값 [효과...] [코스트]"
@@ -437,6 +437,17 @@ def load_library_loans() -> dict:
 
 LIBRARY_LOANS = load_library_loans()
 
+# 구버전에서 별도 책으로 지급된 효과를 후드에서 살아남기에 통합합니다.
+LEGACY_UNPREDICTABLE_BOOK = "예측 불가능하게 행동할 것"
+for _ch in CHARACTERS.values():
+    _items = _ch.setdefault("items", {})
+    _legacy_count = max(0, int(_items.pop(LEGACY_UNPREDICTABLE_BOOK, 0)))
+    if _legacy_count:
+        _hood_count = max(0, int(_items.get("후드에서 살아남기", 0)))
+        _items["후드에서 살아남기"] = _hood_count + _legacy_count
+if any(int(ch.setdefault("items", {}).get("후드에서 살아남기", 0)) > 0 for ch in CHARACTERS.values()):
+    save_characters()
+
 
 def save_library_loans() -> None:
     _atomic_write(LIBRARY_LOANS_FILE, LIBRARY_LOANS)
@@ -484,7 +495,15 @@ def expire_library_loans(now: Optional[datetime] = None) -> list[str]:
             ch = CHARACTERS.get(uid)
             if ch:
                 inventory = ch.setdefault("items", {})
-                if int(inventory.get(book, 0)) > 0:
+                if book == LEGACY_UNPREDICTABLE_BOOK:
+                    # 통합 전 대여 기록은 통합된 책 수량에서 1권만 반납 처리합니다.
+                    hood_count = max(0, int(inventory.get("후드에서 살아남기", 0)))
+                    if hood_count > 1:
+                        inventory["후드에서 살아남기"] = hood_count - 1
+                    elif hood_count == 1:
+                        inventory.pop("후드에서 살아남기", None)
+                    changed_users.add(uid)
+                elif int(inventory.get(book, 0)) > 0:
                     inventory.pop(book, None)
                     changed_users.add(uid)
             loans.pop(book, None)
