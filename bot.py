@@ -1979,6 +1979,7 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         outgoing = 0
     elif attacker.get("enemy_preset") == "그리운 얼굴의 죽음":
         reduction = int(reduction * 0.5)
+    reduction -= 2 * max(0, int(defender.setdefault("statuses", {}).get("송곳", 0)))
     damage = max(0, int(final_power) - reduction - outgoing)
     if attacker.get("enemy_preset") == "고치의 과거":
         nasaeng = max(0, int(attacker.setdefault("statuses", {}).get("나생", 0)))
@@ -8667,10 +8668,10 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
 def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     statuses = ch.setdefault("statuses", {})
     modifier = 0
-    if int(statuses.get("빛송곳", 0)) > 0 and chance_hit(20):
-        modifier -= 2
-    if int(statuses.get("송곳", 0)) > 0:
-        modifier += 2
+    if int(statuses.get("빛송곳", 0)) > 0:
+        if "_lightspike_penalty" not in skill:
+            skill["_lightspike_penalty"] = -2 if chance_hit(20) else 0
+        modifier += int(skill["_lightspike_penalty"])
     if ch.get("artifact") == "운명의 장난":
         modifier += 2
     if ch.get("enemy_preset") == "고치의 과거":
@@ -9806,6 +9807,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         and not special.get("oracle_evaded")
         and not actor_staggered
     )
+    if (ch.get("enemy_preset") == "탐식" and special.get("base_name") == "탐식기회"
+            and clash_context and clash_context.get("kind") == "clash" and not clash_won
+            and target_ch is not None):
+        before_mental = int(target_ch.get("mentality", 0))
+        target_ch["mentality"] = clamp_mentality(before_mental + 10)
+        lines.append(f"탐식기회: 합 패배 — {target_ch['name']} 정신력 +{target_ch['mentality'] - before_mental}")
     if (skill_activates and target_ch is not None and ch.get("artifact") == "쐐기 창날"
             and weapon_effects_enabled(ch) and is_wedge_spear_skill(found)):
         add_vibration(target_ch, 2)
@@ -10785,10 +10792,6 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         "kind": "outgoing_power_reduction", "amount": 3, "turns": 1
                     })
                     lines.append(f"교만사슬: {target_ch['name']} 이번 턴 주는 위력 -3")
-                if ch.get("enemy_preset") == "탐식" and special["base_name"] == "탐식기회" and clash_context and clash_context.get("kind") == "clash" and not clash_won:
-                    before_mental = int(target_ch.get("mentality", 0))
-                    target_ch["mentality"] = clamp_mentality(before_mental + 10)
-                    lines.append(f"탐식기회: 합 패배 — {target_ch['name']} 정신력 +{target_ch['mentality'] - before_mental}")
                 if skill_activates and ch.get("enemy_preset") == "지혜의 뱀":
                     snake_skill = special["base_name"]
                     if snake_skill == "지혜를 누려라" and int(target_ch.setdefault("statuses", {}).get("유혹", 0)) > 0:
