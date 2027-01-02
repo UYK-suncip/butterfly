@@ -515,8 +515,10 @@ for _ch in CHARACTERS.values():
     if _legacy_count:
         _hood_count = max(0, int(_items.get("후드에서 살아남기", 0)))
         _items["후드에서 살아남기"] = _hood_count + _legacy_count
-if any(int(ch.setdefault("items", {}).get("후드에서 살아남기", 0)) > 0 for ch in CHARACTERS.values()):
-    save_characters()
+_legacy_hood_items_need_save = any(
+    int(ch.setdefault("items", {}).get("후드에서 살아남기", 0)) > 0
+    for ch in CHARACTERS.values()
+)
 
 
 def save_library_loans() -> None:
@@ -612,6 +614,10 @@ for _character in CHARACTERS.values():
             _character["hp"] = min(max(0, int(_character.get("hp", 0))), _character["max_hp"])
         _character["_ego_gift_slot_migrated"] = True
     _character["_item_max_hp_applied"] = item_max_hp_bonus(_character)
+
+# 이전 책 이름 통합으로 변경된 캐릭터 데이터는 슬롯 마이그레이션 후 저장합니다.
+if _legacy_hood_items_need_save:
+    save_characters()
 
 
 def item_is_non_stackable(name: str) -> bool:
