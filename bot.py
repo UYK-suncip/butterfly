@@ -11178,6 +11178,9 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         for effect in found["stat_effects"]:
             if special["base_name"] == "휴식시간":
                 continue
+            if ("합 패배 시" in str(found.get("raw", ""))
+                    and effect.get("target") == "상대" and effect["stat"] == "mentality"):
+                continue
             effect_target = target_ch if effect.get("target") == "상대" else ch
             if effect_target is None:
                 continue
