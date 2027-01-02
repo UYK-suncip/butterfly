@@ -5261,11 +5261,7 @@ def equip_character_item(
             if inventory[selected] <= 0:
                 inventory.pop(selected, None)
     ch[slot] = selected
-    if slot == "artifact":
-        if selected == "예지안" and previous != "예지안":
-            ch.setdefault("statuses", {})["예지안"] = 20
-        elif previous == "예지안" and selected != "예지안":
-            ch.setdefault("statuses", {}).pop("예지안", None)
+    # 예지안 키워드는 장착 시가 아니라 전투 시작 시 지급합니다.
     if slot == "weapon" and selected in WEAPON_DURABILITY_MAX:
         get_weapon_durability(ch, selected)
     if slot == "weapon" and selected == "천퇴성도" and previous != "천퇴성도":
@@ -6862,6 +6858,9 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
             for card in HAND_CARD_KEYWORDS:
                 add_keyword(ch, card, lines=start_effects[uid])
             start_effects[uid].append("쿠로후쿠 [탄]: 송학·억새·청벚꽃 각 1 획득")
+        if ch.get("artifact") == "예지안":
+            ch.setdefault("statuses", {})["예지안"] = 20
+            start_effects[uid].append("예지안: 전투 시작 — 예지안 키워드 20 획득")
         if ch.get("weapon") == "제독살검(提督殺劍)" and weapon_effects_enabled(ch):
             ch.setdefault("statuses", {})["기법"] = "세법(勢法)"
             start_effects[uid].append("제독살검 [제독세법]: 세법(勢法) 획득")
@@ -9530,7 +9529,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         before_mental = int(ch.get("mentality", 0))
         ch["mentality"] = clamp_mentality(before_mental + 6)
         lines.append(f"너희의 권리다: 합 패배 — 정신력 +{ch['mentality'] - before_mental}")
-    if skill_activates and ch.get("artifact") == "예지안":
+    if skill_activates and int(ch.setdefault("statuses", {}).get("예지안", 0)) > 0:
         # 예지안은 턴당 최대 10코인분까지만 스킬 사용으로 소모됩니다.
         foresight_state = ch.setdefault("weapon_state", {})
         current_round = int(battle.get("round", 1))
@@ -10165,7 +10164,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             ch["mentality"] = clamp_mentality(ch["mentality"] + int(special["mental_gain"]))
             lines.append(f"정신력 +{special['mental_gain']} → {ch['mentality']}")
 
-        if is_opponent and (found["coins"] or "합값으로 계산" in found["raw"]) and not special.get("toy_skip_attack"):
+        if is_opponent and (found["coins"] or "합값으로 계산" in found["raw"] or no_clash_action) and not special.get("toy_skip_attack"):
             taunter_uid = None if int(target_ch.setdefault("statuses", {}).get("도발", 0)) > 0 else next((x for x in other_team if x != target_uid and int(CHARACTERS[x].get("statuses", {}).get("초롱", 0)) > 0), None)
             if taunter_uid:
                 target_uid, target_ch = taunter_uid, CHARACTERS[taunter_uid]
