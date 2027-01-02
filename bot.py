@@ -7350,7 +7350,7 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
                 # 호출 측에서 결과 lines를 전달하지 않은 경우에도 턴 종료 요약에 남깁니다.
                 pending = ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", [])
                 pending.append(message)
-    if keyword == "씨앗" and old < 5 <= new:
+    if keyword == "씨앗" and old < 5 <= new and not is_dead(ch):
         statuses.pop("씨앗", None)
         statuses["만개"] = 1
         state = ch.setdefault("weapon_state", {})
@@ -10813,11 +10813,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     target_ch.setdefault("weapon_state", {})["microchip_next_turn"] = True
                     lines.append("테스트::마이크로: 다음 턴 마이크로칩 부여 예약")
                 lines.append(f"{target_ch['name']} 피해: {actual} (체력 {target_ch['hp']})")
-                if skill_activates and not evaded and ch.get("enemy_preset") == "탐식" and chance_hit(50):
+                if skill_activates and not evaded and not is_dead(target_ch) and ch.get("enemy_preset") == "탐식" and chance_hit(50):
                     gained_burn = grant_burn(ch, target_ch, 1, lines, "탐욕심")
                     if gained_burn:
                         lines.append(f"탐욕심: 공격 적중 — {target_ch['name']} 화상 +{gained_burn} (50%)")
-                if skill_activates and not evaded and ch.get("enemy_preset") == "오만" and special["base_name"] == "교만사슬":
+                if skill_activates and not evaded and not is_dead(target_ch) and ch.get("enemy_preset") == "오만" and special["base_name"] == "교만사슬":
                     target_ch.setdefault("turn_defenses", []).append({
                         "kind": "outgoing_power_reduction", "amount": 3, "turns": 1
                     })
