@@ -266,8 +266,7 @@ def ego_gift_entry(name: Optional[str]) -> dict:
     return next((entry for entry in load_items() if str(entry.get("name", "")) == str(name)), {})
 
 
-def ego_gift_stats(name: Optional[str]) -> dict:
-    entry = ego_gift_entry(name)
+def ego_gift_stats_from_entry(entry: dict) -> dict:
     passive = entry.get("passive", {})
     extra = entry.get("ego_gift_stats", {})
     if not isinstance(passive, dict):
@@ -277,17 +276,24 @@ def ego_gift_stats(name: Optional[str]) -> dict:
     return {**passive, **extra}
 
 
-def ego_gift_category(name: str) -> Optional[str]:
-    entry = ego_gift_entry(name)
+def ego_gift_stats(name: Optional[str]) -> dict:
+    return ego_gift_stats_from_entry(ego_gift_entry(name))
+
+
+def ego_gift_category_from_entry(entry: dict) -> Optional[str]:
     if not entry or entry.get("library_book"):
         return None
-    stats = ego_gift_stats(name)
+    stats = ego_gift_stats_from_entry(entry)
     # 두 능력치를 모두 가진 에깊은 합 위력 슬롯을 우선 사용합니다.
     if int(stats.get("clash_power", 0)) > 0:
         return "clash"
     if int(stats.get("max_hp", 0)) > 0:
         return "hp"
     return None
+
+
+def ego_gift_category(name: str) -> Optional[str]:
+    return ego_gift_category_from_entry(ego_gift_entry(name))
 
 
 def is_ego_gift_item(name: str) -> bool:
@@ -5512,7 +5518,7 @@ async def unequip(interaction: discord.Interaction, slot: app_commands.Choice[st
     )
 
 
-@bot.tree.command(name="장착", description="무기·방어구·아티팩트·에고기프트를 장착하거나 해제합니다.")
+@bot.tree.command(name="장착", description="무기·방어구·아티팩트·체력/합 위력 에고기프트를 장착하거나 해제합니다.")
 @app_commands.describe(slot="장비 부위", equipment="장착할 장비를 선택하거나 '해제'를 선택하세요")
 @app_commands.choices(slot=[
     app_commands.Choice(name="무기", value="weapon"),
@@ -7037,8 +7043,8 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
             for entry in load_items()
             if entry.get("passive")
             for _ in range(
-                1 if is_ego_gift_item(str(entry.get("name", ""))) and equipped_ego_gift_is(ch, str(entry.get("name", "")))
-                else 0 if is_ego_gift_item(str(entry.get("name", "")))
+                1 if ego_gift_category_from_entry(entry) is not None and equipped_ego_gift_is(ch, str(entry.get("name", "")))
+                else 0 if ego_gift_category_from_entry(entry) is not None
                 else max(0, int(ch.setdefault("items", {}).get(entry.get("name", ""), 0)))
             )
         ]
