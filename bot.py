@@ -8830,7 +8830,7 @@ def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_tea
     if name == "광격":
         self_kw("마비")
     if name == "착영휘도":
-        self_kw("원한")
+        self_kw("원한", 1, 1)
         self_kw("호흡", 5)
     if name == "무영참":
         self_kw("회피값", 3)
