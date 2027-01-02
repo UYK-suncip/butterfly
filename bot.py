@@ -7350,7 +7350,7 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
                 # 호출 측에서 결과 lines를 전달하지 않은 경우에도 턴 종료 요약에 남깁니다.
                 pending = ch.setdefault("weapon_state", {}).setdefault("pending_turn_result_lines", [])
                 pending.append(message)
-    if keyword == "씨앗" and old < 5 <= new and ch.get("enemy_preset") == "꽃":
+    if keyword == "씨앗" and old < 5 <= new:
         statuses.pop("씨앗", None)
         statuses["만개"] = 1
         state = ch.setdefault("weapon_state", {})
@@ -11552,7 +11552,7 @@ async def progress_turn(interaction: discord.Interaction):
         if boss_lines:
             battle.setdefault("ai_setup_lines", []).extend(f"{enemy['name']}: {x}" for x in boss_lines)
         planned = []
-        if enemy.get("enemy_preset") == "꽃" and int(enemy.setdefault("statuses", {}).get("만개", 0)) > 0:
+        if int(enemy.setdefault("statuses", {}).get("만개", 0)) > 0:
             battle.setdefault("ai_setup_lines", []).append(f"{enemy['name']}: 만개 상태 — 공격 불가 (줄기 생존)")
             continue
         if enemy.get("enemy_preset") == "현상소":
@@ -11781,6 +11781,10 @@ async def progress_turn(interaction: discord.Interaction):
             if queues.get(participant_uid):
                 queues[participant_uid].clear()
                 battle.setdefault("ai_setup_lines", []).append(f"{participant['name']}: 식사 상태 — 이번 턴 행동 불가")
+        elif int(participant.setdefault("statuses", {}).get("만개", 0)) > 0:
+            if queues.get(participant_uid):
+                queues[participant_uid].clear()
+                battle.setdefault("ai_setup_lines", []).append(f"{participant['name']}: 만개 상태 — 이번 턴 행동 불가")
         state = participant.setdefault("weapon_state", {})
         if state.pop("staggered_next_turn", False):
             state["staggered_this_turn"] = True
@@ -12049,6 +12053,9 @@ async def progress_turn(interaction: discord.Interaction):
             await add_progress(f"{actor['name']}: 과거의 나생 발동으로 예약 행동 취소")
             continue
         if is_dead(CHARACTERS[uid]):
+            continue
+        if int(CHARACTERS[uid].setdefault("statuses", {}).get("만개", 0)) > 0:
+            await add_progress(f"{CHARACTERS[uid]['name']}: 만개 상태 — 예약 행동 취소")
             continue
         action_state = CHARACTERS[uid].setdefault("weapon_state", {})
         action_disabled = bool(CHARACTERS[uid].setdefault("statuses", {}).pop("행동불가", 0))
