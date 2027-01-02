@@ -8534,7 +8534,6 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     modifier = 0
     if ch.get("artifact") == "운명의 장난":
         modifier += 2
-    modifier += 5 * max(0, int(ch.setdefault("items", {}).get("NaCl", 0)))
     if ch.get("enemy_preset") == "고치의 과거":
         modifier += 1 if int(statuses.get("과거 얽힘", 0)) >= 5 else 0
         modifier -= 2 * (max(0, int(statuses.get("다가오는 미래", 0))) // 10)
