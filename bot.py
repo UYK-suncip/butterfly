@@ -4134,25 +4134,18 @@ async def grant_asset(
         action_text = f"×{amount} 지급"
     elif amount < 0:
         requested = abs(amount)
-        from_inventory = min(before, requested)
+        slot_by_kind = {"무기": "weapon", "방어구": "armor", "아티팩트": "artifact"}
+        equipped_slot = slot_by_kind.get(kind)
+        equipped_count = 1 if equipped_slot and ch.get(equipped_slot) == asset else 0
+        actual_removed = min(requested, before + equipped_count)
+        from_inventory = min(before, actual_removed)
         after = before - from_inventory
-        remaining = requested - from_inventory
-        if kind in ("무기", "방어구", "아티팩트") and remaining > 0:
-            slot_by_kind = {"무기": "weapon", "방어구": "armor", "아티팩트": "artifact"}
-            slot = slot_by_kind[kind]
-            if ch.get(slot) == asset:
-                ch[slot] = None
-                removed_equipped.append(slot)
-                remaining -= 1
-                if asset == "예지안":
-                    ch.setdefault("statuses", {}).pop("예지안", None)
-            if remaining > 0:
-                await reply_error(interaction, f"차감할 수량이 부족합니다. 보관 {before}개, 장착 1개 여부를 확인해주세요.")
-                return
-        elif remaining > 0:
-            # 아이템/재화는 보유량보다 많이 차감해도 0개까지만 차감합니다.
-            remaining = 0
-        action_text = f"×{abs(amount)} 차감"
+        if actual_removed > from_inventory and equipped_count:
+            ch[equipped_slot] = None
+            removed_equipped.append(equipped_slot)
+            if asset == "예지안":
+                ch.setdefault("statuses", {}).pop("예지안", None)
+        action_text = f"×{actual_removed} 차감"
     else:
         after = before
         action_text = "수량 변경 없음"
@@ -8619,11 +8612,11 @@ def attempt_evasion(attacker: dict, defender: dict, incoming_skill: dict,
                 lines.append("예지안 소진: 예지안 키워드 제거, 예지안 과열 +1 (장비 유지)")
     if foresight_evasion:
         state = defender.setdefault("weapon_state", {})
-        turn_number = int(battle.get("round", 1))
-        if int(state.get("예지안_코닐리오_발동턴", -1)) != turn_number:
+        turn_key = f"{int(battle.get('thread_id', 0))}:{int(battle.get('round', 1))}"
+        if state.get("예지안_코닐리오_발동턴") != turn_key:
             rabbit = load_skills().get("세치오나투라 디 코닐리오")
             if rabbit and not is_dead(attacker):
-                state["예지안_코닐리오_발동턴"] = turn_number
+                state["예지안_코닐리오_발동턴"] = turn_key
                 rabbit = copy.deepcopy(rabbit)
                 rolls, _, omitted = roll_skill(rabbit, int(defender.get("mentality", 0)), defender.setdefault("statuses", {}), artifact=defender.get("artifact"))
                 rabbit_power = sum(rolls)
