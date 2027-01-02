@@ -333,10 +333,12 @@ def item_max_hp_bonus(ch: dict) -> int:
 def legacy_item_max_hp_bonus(ch: dict) -> int:
     """슬롯 도입 전 인벤토리 보유만으로 적용되던 최대 체력 보너스."""
     catalog = {str(entry.get("name")): entry for entry in load_items()}
-    return sum(
-        int(catalog.get(str(name), {}).get("passive", {}).get("max_hp", 0)) * max(0, int(amount))
-        for name, amount in ch.get("items", {}).items()
-    )
+    total = 0
+    for name, amount in ch.get("items", {}).items():
+        passive = catalog.get(str(name), {}).get("passive", {})
+        if isinstance(passive, dict):
+            total += int(passive.get("max_hp", 0)) * max(0, int(amount))
+    return total
 
 
 def sync_item_max_hp(ch: dict) -> int:
