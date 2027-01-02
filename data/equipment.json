@@ -2198,20 +2198,16 @@
       "incoming_damage_reduction": 3,
       "materials": [
         {
+          "name": "질풍석",
+          "amount": 1
+        },
+        {
           "name": "가죽",
-          "amount": 19
+          "amount": 5
         },
         {
           "name": "수정",
-          "amount": 10
-        },
-        {
-          "name": "백옥",
           "amount": 3
-        },
-        {
-          "name": "청춘석",
-          "amount": 1
         }
       ],
       "passives": [
@@ -2852,20 +2848,16 @@
       "cost_modifier": 3,
       "materials": [
         {
+          "name": "질풍석",
+          "amount": 1
+        },
+        {
           "name": "차원 파편",
-          "amount": 2
-        },
-        {
-          "name": "강화석",
-          "amount": 2
-        },
-        {
-          "name": "노을석",
           "amount": 1
         },
         {
           "name": "수정",
-          "amount": 7
+          "amount": 2
         }
       ],
       "passives": [
