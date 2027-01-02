@@ -9880,18 +9880,23 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             before_fate = int(ch.setdefault("statuses", {}).get("운명", 0))
             ch["statuses"]["운명"] = min(12, before_fate + gained)
             lines.append(f"물레 돌리기: 운명 +{ch['statuses']['운명'] - before_fate} ({ch['statuses']['운명']}/12)")
-        if special.get("fate_wheel") and int(ch.setdefault("statuses", {}).get("운명", 0)) > 0:
-            rerolled = 0
-            for index, value in enumerate(list(results)):
-                if int(value) == 0 and int(ch["statuses"].get("운명", 0)) > 0:
-                    ch["statuses"]["운명"] -= 1
-                    results[index] = int(found.get("_rolled_coin_max", found.get("value", 5))) if random.random() < 0.5 else 0
-                    rerolled += 1
-            if rerolled:
-                total = sum(results)
-                lines.append(f"운명의 수레바퀴: 운명 소모 후 코인 {rerolled}개 재판정 (남은 운명 {int(ch['statuses'].get('운명', 0))})")
         if special.get("fate_wheel"):
-            maximum_coins = sum(1 for value in results if int(value) >= int(found.get("_rolled_coin_max", found.get("value", 5))))
+            coin_max = int(found.get("_rolled_coin_max", found.get("value", 5)))
+            reroll_count = 0
+            # 각 코인은 최댓값이 나올 때까지 운명을 1씩 소모해 재판정합니다.
+            # 운명이 바닥나면 해당 코인의 현재 결과를 유지합니다.
+            for index in range(len(results)):
+                while int(results[index]) < coin_max and int(ch.setdefault("statuses", {}).get("운명", 0)) > 0:
+                    ch["statuses"]["운명"] -= 1
+                    reroll_count += 1
+                    results[index] = coin_max if random.random() < 0.5 else 0
+            if reroll_count:
+                total = sum(results)
+                lines.append(
+                    f"운명의 수레바퀴: 최댓값이 나올 때까지 코인 재판정 "
+                    f"({reroll_count}회, 운명 {int(ch['statuses'].get('운명', 0))}/12)"
+                )
+            maximum_coins = sum(1 for value in results if int(value) >= coin_max)
             if maximum_coins and not action.get("_fate_wheel_reuse"):
                 ch.setdefault("weapon_state", {})["아르얀로드_수레바퀴_재사용"] = {
                     "count": maximum_coins, "target_uid": target_uid,
