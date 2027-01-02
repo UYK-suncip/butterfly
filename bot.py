@@ -174,6 +174,7 @@ def load_characters() -> dict:
                 ch["crafted_recipes"] = list(recipes)
             ch.setdefault("max_cost", 10)
             ch.setdefault("clash_settings", {})
+            ch.setdefault("ego_gift", None)
             previous_skills = [s["name"] if isinstance(s, dict) else s for s in ch.get("skills", [])]
             previous_skills = ["Furioso-Replica" if n == "푸리오소-레플리카" else n for n in previous_skills]
             temporary = ["Furioso-Replica" if n == "푸리오소-레플리카" else n for n in ch.get("temporary_skills", [])]
@@ -269,15 +270,24 @@ def is_ego_gift_item(name: str) -> bool:
     if entry.get("library_book"):
         return False
     passive = entry.get("passive", {})
+    extra = entry.get("ego_gift_stats", {})
     if not isinstance(passive, dict):
-        return False
-    return int(passive.get("max_hp", 0)) > 0 or int(passive.get("clash_power", 0)) > 0
+        passive = {}
+    if not isinstance(extra, dict):
+        extra = {}
+    stats = {**passive, **extra}
+    return int(stats.get("max_hp", 0)) > 0 or int(stats.get("clash_power", 0)) > 0
 
 
 def equipped_ego_gift_passive(ch: dict) -> dict:
     entry = ego_gift_entry(ch.get("ego_gift"))
     passive = entry.get("passive", {})
-    return passive if isinstance(passive, dict) and is_ego_gift_item(str(entry.get("name", ""))) else {}
+    extra = entry.get("ego_gift_stats", {})
+    if not isinstance(passive, dict):
+        passive = {}
+    if not isinstance(extra, dict):
+        extra = {}
+    return {**passive, **extra} if is_ego_gift_item(str(entry.get("name", ""))) else {}
 
 
 def equipped_ego_gift_is(ch: dict, name: str) -> bool:
@@ -1885,7 +1895,7 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
             reduction += 10
         elif defender.get("weapon") == "모글레이":
             reduction += 2
-    fate_hope_count = max(0, int(defender.setdefault("items", {}).get("천살성-희", 0)))
+    fate_hope_count = 1 if equipped_ego_gift_is(defender, "천살성-희") else 0
     fate_stacks = max(0, int(defender.setdefault("statuses", {}).get("천살성도", 0)))
     fate_reduction = fate_hope_count * (fate_stacks // 10) * 2
     reduction += fate_reduction
@@ -1950,7 +1960,7 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         damage += 1
     fracture = int(attacker.setdefault("statuses", {}).get("골절", 0))
     damage = max(0, damage - fracture)
-    if int(defender.setdefault("items", {}).get("용옥", 0)) > 0 and int(defender.get("hp", 0)) >= int(defender.get("max_hp", 100)) * 0.70:
+    if equipped_ego_gift_is(defender, "용옥") and int(defender.get("hp", 0)) >= int(defender.get("max_hp", 100)) * 0.70:
         damage += 5
 
     if int(defender.setdefault("statuses", {}).get("울림", 0)) and "타격" in skill.get("props", []):
@@ -2006,7 +2016,7 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
         if revolving // 3:
             final_power += revolving // 3
             lines.append(f"{label}: 제독검보 [회법] — 회(廻) {revolving}, 최종 위력 +{revolving // 3}")
-    if int(attacker.setdefault("items", {}).get("용옥", 0)) > 0 and int(attacker.get("hp", 0)) >= int(attacker.get("max_hp", 100)) * 0.70:
+    if equipped_ego_gift_is(attacker, "용옥") and int(attacker.get("hp", 0)) >= int(attacker.get("max_hp", 100)) * 0.70:
         final_power += 5
         lines.append(f"{label}: 용옥 [매화] — 주는 위력 +5")
     book_power_bonus = library_item_passive_total(attacker, "power_bonus")
@@ -2618,8 +2628,8 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     lines = []
     _, start_battle = find_battle_for_character(ch)
     item_inventory = ch.setdefault("items", {})
-    if int(item_inventory.get("C6H12O6", 0)) > 0:
-        healed = apply_healing(ch, 10 * int(item_inventory.get("C6H12O6", 0)))
+    if equipped_ego_gift_is(ch, "C6H12O6"):
+        healed = apply_healing(ch, 10)
         if healed:
             lines.append(f"광합성: 체력 +{healed}")
     salt = max(0, int(statuses.get("소금", 0)))
@@ -2769,7 +2779,7 @@ def apply_turn_start_effects(uid: str) -> list[str]:
                     if living:
                         queued.append({"skill": "노동과 헌신 - 사직서 던지기", "target_uid": random.choice(living), "enemy_ai": True})
                         lines.append("만성 피로: 사직서 던지기 추가 사용 예약")
-    if int(ch.setdefault("items", {}).get("비자유노동", 0)) > 0:
+    if equipped_ego_gift_is(ch, "비자유노동"):
         state = ch.setdefault("weapon_state", {})
         state["비자유노동_윤허되지_않은_사직_합보정"] = 0
         if int(ch.get("hp", 0)) * 2 >= max(1, int(ch.get("max_hp", 100))):
@@ -2857,8 +2867,8 @@ def apply_turn_start_effects(uid: str) -> list[str]:
                        if CHARACTERS.get(member_uid) is ch)
             activate_burning_field(active_battle, uid)
         lines.append("이카루스 [밀랍날개]: 정신력 20 이상 — E.G.O 개화, 전용 장비 장착")
-    if int(ch.setdefault("items", {}).get("그리움", 0)) > 0:
-        actual = apply_mental_damage(ch, 10 * int(ch["items"]["그리움"]), lines, "아릿함")
+    if equipped_ego_gift_is(ch, "그리움"):
+        actual = apply_mental_damage(ch, 10, lines, "아릿함")
         lines.append(f"아릿함: 정신력 -{actual}")
     if ch.get("artifact") == "따뜻한 바다 사진":
         before = int(ch.get("mentality", 0))
@@ -8539,20 +8549,15 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier += 1
         if skill.get("base_name", skill.get("name")) in ("공간참-잔", "극공간참-절연"):
             modifier += 3
-    modifier += 3 * int(ch.setdefault("items", {}).get("비디오테이프", 0))
-    modifier += 9 * int(ch.setdefault("items", {}).get("천살성-희", 0))
-    modifier += 5 * int(ch.setdefault("items", {}).get("그리움", 0))
-    modifier += 4 * int(ch.setdefault("items", {}).get("비자유노동", 0))
-    modifier += int(ch.setdefault("weapon_state", {}).get("비자유노동_윤허되지_않은_사직_합보정", 0))
-    modifier += 7 * int(ch.setdefault("items", {}).get("붉은 흉터", 0))
+    modifier += int(equipped_ego_gift_passive(ch).get("clash_power", 0))
+    if equipped_ego_gift_is(ch, "비자유노동"):
+        modifier += int(ch.setdefault("weapon_state", {}).get("비자유노동_윤허되지_않은_사직_합보정", 0))
     modifier += int(statuses.get("강제 각성", 0))
     modifier += 3 * int(statuses.get("유혹", 0))
     modifier += int(ch.setdefault("weapon_state", {}).get("consumable_clash_bonus", 0))
-    modifier += 8 * int(ch.setdefault("items", {}).get("용옥", 0))
     if int(ch.setdefault("statuses", {}).get("변덕스러운자비", 0)) > 0:
         modifier += 3
     modifier += 2 * int(statuses.get("용의 기운", 0))
-    modifier += 2 * int(ch.setdefault("items", {}).get("저주 인형", 0))
     modifier += library_item_passive_total(ch, "clash_power")
     modifier -= 3 * int(statuses.get("찜", 0))
     modifier += int(statuses.get("월광", 0))
@@ -8652,9 +8657,8 @@ def attempt_evasion(attacker: dict, defender: dict, incoming_skill: dict,
     charges = max(0, int(statuses.get("예지안", 0)))
     foresight_evasion = charges > 0
     bonus = evasion_modifier(defender)
-    잔영실_count = max(0, int(defender.setdefault("items", {}).get("잔영실", 0)))
+    잔영실_evasion = equipped_ego_gift_is(defender, "잔영실") and int(defender.get("cost", 0)) >= 4
     잔영실_cost = int(defender.get("cost", 0))
-    잔영실_evasion = 잔영실_count > 0 and 잔영실_cost >= 4
     if charges <= 0 and bonus <= 0 and not 잔영실_evasion:
         return False
     if 잔영실_evasion:
@@ -9140,7 +9144,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             color=discord.Color.dark_grey(),
         )
         return embed, {uid, opponent_uid} if opponent_uid else {uid}
-    if int(ch.setdefault("items", {}).get("비디오테이프", 0)) > 0:
+    if equipped_ego_gift_is(ch, "비디오테이프"):
         state = ch.setdefault("weapon_state", {})
         if not state.get("비디오테이프_할인스킬"):
             counts = state.setdefault("비디오테이프_사용횟수", {})
@@ -9149,8 +9153,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             if counts[tape_skill_name] >= 3:
                 state["비디오테이프_할인스킬"] = tape_skill_name
                 lines.append(f"비디오테이프 [경험, 기억]: {tape_skill_name} 3회 사용 — 해당 스킬 코스트 -1 (이번 전투 1회 한정)")
-    if int(ch.setdefault("items", {}).get("그리움", 0)) > 0:
-        found["value"] = int(found.get("value", 0)) + 10 * int(ch["items"]["그리움"])
+    if equipped_ego_gift_is(ch, "그리움"):
+        found["value"] = int(found.get("value", 0)) + 10
     if int(ch.setdefault("statuses", {}).get("유혹", 0)) > 0:
         special["flat_power"] = int(special.get("flat_power", 0)) + 3
         if action.get("_temptation_convert"):
@@ -11132,7 +11136,7 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                         extra = apply_damage(target_ch, 100)
                         burn_gain = add_keyword(target_ch, "화상", 7)
                         lines.append(f"H2O [Na 반응]: 추가 피해 {extra}, 화상 +{burn_gain}")
-            if int(ch.setdefault("items", {}).get("NaCl", 0)) > 0:
+            if equipped_ego_gift_is(ch, "NaCl"):
                 gained = add_keyword(target_ch, "소금", 3)
                 lines.append(f"NaCl [염류]: 대상 소금 +{gained}")
         grudge = int(ch.setdefault("statuses", {}).get("원한", 0))
@@ -12438,9 +12442,6 @@ async def progress_turn(interaction: discord.Interaction):
                 inventory = winner.setdefault("items", {})
                 inventory["NaCl"] = int(inventory.get("NaCl", 0)) + 1
                 inventory["C6H12O6"] = int(inventory.get("C6H12O6", 0)) + 1
-                current_bonus = item_max_hp_bonus(winner)
-                winner["_item_max_hp_applied"] = max(0, current_bonus - 220)
-                sync_item_max_hp(winner)
                 touched.add(winner_uid)
             progress_lines.append("케미컬 격파 보상: 모든 승리자에게 비소모 아이템 **NaCl ×1** (합 위력 +5, 공격 적중 시 소금 3 부여), **C6H12O6 ×1** (최대 체력 +220, 매 턴 시작 시 체력 10 회복)")
             save_characters()
