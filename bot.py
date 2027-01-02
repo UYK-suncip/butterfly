@@ -592,8 +592,11 @@ async def refresh_expired_library_loans() -> None:
         await refresh_sheet(uid)
 
 # 기존 캐릭터의 인벤토리 자동 적용 에깊 보너스를 슬롯 장착 방식으로 이전합니다.
+_ego_gift_migration_changed = _legacy_hood_items_need_save
 for _character in CHARACTERS.values():
     _legacy_equipped_gift = _character.pop("ego_gift", None)
+    if _legacy_equipped_gift or not _character.get("_ego_gift_slot_migrated"):
+        _ego_gift_migration_changed = True
     _legacy_slot_bonus = 0
     if _legacy_equipped_gift:
         _legacy_category = ego_gift_category(_legacy_equipped_gift)
@@ -615,8 +618,8 @@ for _character in CHARACTERS.values():
         _character["_ego_gift_slot_migrated"] = True
     _character["_item_max_hp_applied"] = item_max_hp_bonus(_character)
 
-# 이전 책 이름 통합으로 변경된 캐릭터 데이터는 슬롯 마이그레이션 후 저장합니다.
-if _legacy_hood_items_need_save:
+# 마이그레이션 결과와 완료 표식을 저장해 재시작 시 능력치가 중복 차감되지 않게 합니다.
+if _ego_gift_migration_changed:
     save_characters()
 
 
