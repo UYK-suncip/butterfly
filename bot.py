@@ -8823,6 +8823,8 @@ def attempt_evasion(attacker: dict, defender: dict, incoming_skill: dict,
         bool(dodge_state.get("enemy_dodge_ready"))
         and int(dodge_state.get("enemy_dodge_round", battle.get("round", 1))) == int(battle.get("round", 1))
     )
+    if not dodge_ready and int(dodge_state.get("enemy_dodge_round", battle.get("round", 1))) != int(battle.get("round", 1)):
+        dodge_state.pop("enemy_dodge_mental_penalty", None)
     if charges <= 0 and bonus <= 0 and not 잔영실_evasion and not dodge_ready:
         return False
     if dodge_ready:
