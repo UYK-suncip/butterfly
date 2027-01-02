@@ -905,6 +905,7 @@ def configure_projection_form(uid: str, ch: dict, battle: dict, mode: str,
         "응룡", "벽새", "지혜의 뱀", "그리운 얼굴의 죽음",
         "붉은 두건의 용병", "커다랗고 나쁠 늑대",
         "노동과 헌신", "지난 날의 침낭",
+        "오만", "탐식",
     }
     candidates = [name for name in presets if name not in excluded_presets]
     if not candidates:
