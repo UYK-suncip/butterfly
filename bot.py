@@ -174,7 +174,8 @@ def load_characters() -> dict:
                 ch["crafted_recipes"] = list(recipes)
             ch.setdefault("max_cost", 10)
             ch.setdefault("clash_settings", {})
-            ch.setdefault("ego_gift", None)
+            ch.setdefault("ego_gift_hp", None)
+            ch.setdefault("ego_gift_clash", None)
             previous_skills = [s["name"] if isinstance(s, dict) else s for s in ch.get("skills", [])]
             previous_skills = ["Furioso-Replica" if n == "푸리오소-레플리카" else n for n in previous_skills]
             temporary = ["Furioso-Replica" if n == "푸리오소-레플리카" else n for n in ch.get("temporary_skills", [])]
@@ -265,38 +266,52 @@ def ego_gift_entry(name: Optional[str]) -> dict:
     return next((entry for entry in load_items() if str(entry.get("name", "")) == str(name)), {})
 
 
-def is_ego_gift_item(name: str) -> bool:
+def ego_gift_stats(name: Optional[str]) -> dict:
     entry = ego_gift_entry(name)
-    if entry.get("library_book"):
-        return False
     passive = entry.get("passive", {})
     extra = entry.get("ego_gift_stats", {})
     if not isinstance(passive, dict):
         passive = {}
     if not isinstance(extra, dict):
         extra = {}
-    stats = {**passive, **extra}
-    return int(stats.get("max_hp", 0)) > 0 or int(stats.get("clash_power", 0)) > 0
+    return {**passive, **extra}
 
 
-def equipped_ego_gift_passive(ch: dict) -> dict:
-    entry = ego_gift_entry(ch.get("ego_gift"))
-    passive = entry.get("passive", {})
-    extra = entry.get("ego_gift_stats", {})
-    if not isinstance(passive, dict):
-        passive = {}
-    if not isinstance(extra, dict):
-        extra = {}
-    return {**passive, **extra} if is_ego_gift_item(str(entry.get("name", ""))) else {}
+def ego_gift_category(name: str) -> Optional[str]:
+    entry = ego_gift_entry(name)
+    if not entry or entry.get("library_book"):
+        return None
+    stats = ego_gift_stats(name)
+    # 두 능력치를 모두 가진 에깊은 합 위력 슬롯을 우선 사용합니다.
+    if int(stats.get("clash_power", 0)) > 0:
+        return "clash"
+    if int(stats.get("max_hp", 0)) > 0:
+        return "hp"
+    return None
+
+
+def is_ego_gift_item(name: str) -> bool:
+    return ego_gift_category(name) is not None
+
+
+def equipped_ego_gift_passive(ch: dict, slot: str = "ego_gift_clash") -> dict:
+    return ego_gift_stats(ch.get(slot))
 
 
 def equipped_ego_gift_is(ch: dict, name: str) -> bool:
-    return ch.get("ego_gift") == name and is_ego_gift_item(name)
+    return name in (ch.get("ego_gift_hp"), ch.get("ego_gift_clash"))
+
+
+def equipped_ego_gift_max_hp(ch: dict) -> int:
+    return sum(
+        int(ego_gift_stats(ch.get(slot)).get("max_hp", 0))
+        for slot in ("ego_gift_hp", "ego_gift_clash")
+    )
 
 
 def item_max_hp_bonus(ch: dict) -> int:
     """장착한 에고기프트, 대여 도서 및 슬롯 대상이 아닌 기존 패시브 아이템의 최대 체력 보너스."""
-    gift_bonus = int(equipped_ego_gift_passive(ch).get("max_hp", 0))
+    gift_bonus = equipped_ego_gift_max_hp(ch)
     catalog = {str(entry.get("name", "")): entry for entry in load_items()}
     legacy_bonus = 0
     for name, amount in ch.get("items", {}).items():
@@ -3291,7 +3306,8 @@ def build_sheet_embed(uid: str) -> discord.Embed:
     embed.add_field(name="무기", value=weapon_label, inline=True)
     embed.add_field(name="방어구", value=ch["armor"] or "없음", inline=True)
     embed.add_field(name="아티팩트", value=ch["artifact"] or "없음", inline=True)
-    embed.add_field(name="에고기프트", value=ch.get("ego_gift") or "없음", inline=True)
+    embed.add_field(name="체력 에고기프트", value=ch.get("ego_gift_hp") or "없음", inline=True)
+    embed.add_field(name="합 위력 에고기프트", value=ch.get("ego_gift_clash") or "없음", inline=True)
     clash = ch.get("clash_settings", {})
     embed.add_field(
         name="합 설정",
@@ -5376,13 +5392,16 @@ def equip_character_item(
     previous = ch.get(slot)
     if previous == selected:
         return
-    if slot == "ego_gift":
+    if slot in ("ego_gift_hp", "ego_gift_clash"):
         inventory = ch.setdefault("items", {})
         if previous and return_previous:
             inventory[previous] = int(inventory.get(previous, 0)) + 1
         if selected:
+            other_slot = "ego_gift_clash" if slot == "ego_gift_hp" else "ego_gift_hp"
+            expected_category = "hp" if slot == "ego_gift_hp" else "clash"
             available = int(inventory.get(selected, 0))
-            if available <= 0 or not is_ego_gift_item(selected):
+            if (available <= 0 or ego_gift_category(selected) != expected_category
+                    or ch.get(other_slot) == selected):
                 return
             inventory[selected] = available - 1
             if inventory[selected] <= 0:
@@ -5412,10 +5431,17 @@ async def equipment_autocomplete(interaction: discord.Interaction, current: str)
     slot = getattr(interaction.namespace, "slot", None)
     # 일부 discord.py 버전/상황에서는 선택값이 Choice 형태로 전달될 수 있습니다.
     slot = getattr(slot, "value", slot)
-    if not ch or (slot not in EQUIP_SLOTS and slot != "ego_gift"):
+    if not ch or (slot not in EQUIP_SLOTS and slot not in ("ego_gift_hp", "ego_gift_clash")):
         return []
-    if slot == "ego_gift":
-        catalog_names = {str(entry.get("name", "")).strip() for entry in load_items() if is_ego_gift_item(str(entry.get("name", "")))}
+    if slot in ("ego_gift_hp", "ego_gift_clash"):
+        expected_category = "hp" if slot == "ego_gift_hp" else "clash"
+        other_slot = "ego_gift_clash" if slot == "ego_gift_hp" else "ego_gift_hp"
+        catalog_names = {
+            str(entry.get("name", "")).strip()
+            for entry in load_items()
+            if ego_gift_category(str(entry.get("name", ""))) == expected_category
+            and str(entry.get("name", "")) != ch.get(other_slot)
+        }
         inventory = ch.get("items", {})
     else:
         _, group = EQUIP_SLOTS[slot]
@@ -5458,7 +5484,8 @@ async def equipment_autocomplete(interaction: discord.Interaction, current: str)
     app_commands.Choice(name="무기", value="weapon"),
     app_commands.Choice(name="방어구", value="armor"),
     app_commands.Choice(name="아티팩트", value="artifact"),
-    app_commands.Choice(name="에고기프트", value="ego_gift"),
+    app_commands.Choice(name="체력 에고기프트", value="ego_gift_hp"),
+    app_commands.Choice(name="합 위력 에고기프트", value="ego_gift_clash"),
 ])
 async def unequip(interaction: discord.Interaction, slot: app_commands.Choice[str]):
     uid = str(interaction.user.id)
@@ -5466,10 +5493,10 @@ async def unequip(interaction: discord.Interaction, slot: app_commands.Choice[st
     if not ch:
         await reply_error(interaction, "등록된 캐릭터가 없습니다. /등록을 먼저 해주세요.")
         return
-    if slot.value not in EQUIP_SLOTS and slot.value != "ego_gift":
+    if slot.value not in EQUIP_SLOTS and slot.value not in ("ego_gift_hp", "ego_gift_clash"):
         await reply_error(interaction, "올바른 장비 부위가 아닙니다.")
         return
-    label = "에고기프트" if slot.value == "ego_gift" else EQUIP_SLOTS[slot.value][0]
+    label = {"ego_gift_hp": "체력 에고기프트", "ego_gift_clash": "합 위력 에고기프트"}.get(slot.value, EQUIP_SLOTS.get(slot.value, ("", ""))[0])
     current = ch.get(slot.value)
     if not current:
         await reply_error(interaction, f"현재 장착 중인 {label}이(가) 없습니다.")
@@ -5489,7 +5516,8 @@ async def unequip(interaction: discord.Interaction, slot: app_commands.Choice[st
     app_commands.Choice(name="무기", value="weapon"),
     app_commands.Choice(name="방어구", value="armor"),
     app_commands.Choice(name="아티팩트", value="artifact"),
-    app_commands.Choice(name="에고기프트", value="ego_gift"),
+    app_commands.Choice(name="체력 에고기프트", value="ego_gift_hp"),
+    app_commands.Choice(name="합 위력 에고기프트", value="ego_gift_clash"),
 ])
 @app_commands.autocomplete(equipment=equipment_autocomplete)
 async def equip(interaction: discord.Interaction, slot: app_commands.Choice[str], equipment: str):
@@ -5498,15 +5526,17 @@ async def equip(interaction: discord.Interaction, slot: app_commands.Choice[str]
     if not ch:
         await reply_error(interaction, "등록된 캐릭터가 없습니다. /등록을 먼저 해주세요.")
         return
-    if slot.value not in EQUIP_SLOTS and slot.value != "ego_gift":
+    if slot.value not in EQUIP_SLOTS and slot.value not in ("ego_gift_hp", "ego_gift_clash"):
         await reply_error(interaction, "올바르지 않은 장비 부위입니다.")
         return
     selected = None if equipment == NONE_VALUE or equipment == "없음" else equipment
     if selected is not None:
-        if slot.value == "ego_gift":
+        if slot.value in ("ego_gift_hp", "ego_gift_clash"):
+            expected_category = "hp" if slot.value == "ego_gift_hp" else "clash"
+            other_slot = "ego_gift_clash" if slot.value == "ego_gift_hp" else "ego_gift_hp"
             count = int(ch.setdefault("items", {}).get(selected, 0))
-            if not is_ego_gift_item(selected) or count <= 0:
-                await reply_error(interaction, "해당 에고기프트를 보유하고 있지 않거나 장착 가능한 에깊이 아닙니다.")
+            if ego_gift_category(selected) != expected_category or count <= 0 or ch.get(other_slot) == selected:
+                await reply_error(interaction, "해당 에고기프트를 보유하고 있지 않거나 이 슬롯에 장착할 수 없습니다.")
                 return
         else:
             _, group = EQUIP_SLOTS[slot.value]
@@ -5518,7 +5548,7 @@ async def equip(interaction: discord.Interaction, slot: app_commands.Choice[str]
     equip_character_item(ch, slot.value, selected)
     save_characters()
     await refresh_sheet(uid)
-    label = "에고기프트" if slot.value == "ego_gift" else EQUIP_SLOTS[slot.value][0]
+    label = {"ego_gift_hp": "체력 에고기프트", "ego_gift_clash": "합 위력 에고기프트"}.get(slot.value, EQUIP_SLOTS.get(slot.value, ("", ""))[0])
     await interaction.response.send_message(
         f"**{ch['name']}** — {label}: **{selected or '없음'}**",
         ephemeral=True,
@@ -8557,7 +8587,7 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         modifier += 1
         if skill.get("base_name", skill.get("name")) in ("공간참-잔", "극공간참-절연"):
             modifier += 3
-    modifier += int(equipped_ego_gift_passive(ch).get("clash_power", 0))
+    modifier += int(equipped_ego_gift_passive(ch, "ego_gift_clash").get("clash_power", 0))
     if equipped_ego_gift_is(ch, "비자유노동"):
         modifier += int(ch.setdefault("weapon_state", {}).get("비자유노동_윤허되지_않은_사직_합보정", 0))
     modifier += int(statuses.get("강제 각성", 0))
@@ -13090,16 +13120,17 @@ def build_gimmick_embed(uid: str) -> discord.Embed:
                 durability = get_weapon_durability(ch, name)
                 details.append(f"{'체력' if name in ('티비아', '파시아') else '내구도'}: {durability['hp']} / {durability['max_hp']}")
         gear_lines.append(f"**{label}: {name}**" + ("\n" + "\n".join(details) if details else "\n고유 효과 설명 없음"))
-    gift_name = ch.get("ego_gift")
-    if gift_name:
-        gift_entry = ego_gift_entry(gift_name)
-        gift_details = catalog_gimmick_lines(gift_entry)
-        gear_lines.append(
-            f"**에고기프트: {gift_name}**"
-            + ("\n" + "\n".join(gift_details) if gift_details else "\n등록된 고유 효과 설명 없음")
-        )
-    else:
-        gear_lines.append("**에고기프트**: 없음")
+    for gift_slot, gift_label in (("ego_gift_hp", "체력 에고기프트"), ("ego_gift_clash", "합 위력 에고기프트")):
+        gift_name = ch.get(gift_slot)
+        if gift_name:
+            gift_entry = ego_gift_entry(gift_name)
+            gift_details = catalog_gimmick_lines(gift_entry)
+            gear_lines.append(
+                f"**{gift_label}: {gift_name}**"
+                + ("\n" + "\n".join(gift_details) if gift_details else "\n등록된 고유 효과 설명 없음")
+            )
+        else:
+            gear_lines.append(f"**{gift_label}**: 없음")
     embed.add_field(name="장착 장비 기믹", value=clip("\n\n".join(gear_lines)), inline=False)
 
     item_catalog = {str(item.get("name", "")): item for item in load_items()}
