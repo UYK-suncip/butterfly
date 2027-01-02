@@ -11436,6 +11436,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 value=f"{found.get('_last_critical_multiplier', 1.5):.2f}배 → **{found['_last_critical_damage']}** 피해",
                 inline=True,
             )
+        if found.get("_last_hit_critical") and found.get("_last_critical_damage") is not None:
+            embed.add_field(
+                name="크리티컬 적용 결과",
+                value=f"{found.get('_last_critical_multiplier', 1.5):.2f}배 → **{found['_last_critical_damage']}** 피해",
+                inline=True,
+            )
     if found["props"]:
         embed.add_field(name="성질", value=" / ".join(found["props"]), inline=True)
     embed.add_field(name="코스트", value=f"-{found['cost']} → 남은 코스트 {ch['cost']}", inline=True)
