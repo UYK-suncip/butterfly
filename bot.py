@@ -8561,7 +8561,6 @@ def attempt_evasion(attacker: dict, defender: dict, incoming_skill: dict,
     statuses = defender.setdefault("statuses", {})
     charges = max(0, int(statuses.get("예지안", 0)))
     foresight_evasion = charges > 0
-    foresight_artifact_active = defender.get("artifact") == "예지안"
     bonus = evasion_modifier(defender)
     잔영실_count = max(0, int(defender.setdefault("items", {}).get("잔영실", 0)))
     잔영실_cost = int(defender.get("cost", 0))
