@@ -2227,6 +2227,8 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
     forced_critical = bool(skill.get("force_critical"))
     critical = damage > 0 and (forced_critical or (breath > 0 and chance_hit(min(100, breath * 5))))
     skill["_last_hit_critical"] = bool(critical)
+    skill["_last_critical_multiplier"] = 1.0
+    skill["_last_critical_damage"] = None
     if critical:
         if attacker.get("artifact") == "쐐기 창날" and weapon_effects_enabled(attacker):
             bonus_percent += max(0, int(attacker.setdefault("statuses", {}).get("전장 파악", 0)))
@@ -2253,6 +2255,7 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
             if int(attacker.setdefault("statuses", {}).get("제독일검(提督一劍)", 0)) > 0:
                 bonus_percent += 20
         multiplier = 1.5 + bonus_percent / 100
+        skill["_last_critical_multiplier"] = multiplier
         damage = int(damage * multiplier)
         lines.append(f"{label}: 크리티컬! 피해 {multiplier:.2f}배")
         if not forced_critical:
@@ -2295,7 +2298,10 @@ def calculate_attack_damage(final_power: int, attacker: dict, defender: dict,
             actual_sin_damage = min(sin_damage, nonlethal_room)
             damage += actual_sin_damage
             lines.append(f"{label}: 원죄 [죄] — 코인당 추가 피해 {sin_damage}, 실제 적용 {actual_sin_damage} (체력 1 미만 방지)")
-    return max(0, damage)
+    final_damage = max(0, damage)
+    if critical:
+        skill["_last_critical_damage"] = final_damage
+    return final_damage
 
 
 def apply_turn_boundary_effects(uid: str) -> list[str]:
@@ -11424,6 +11430,12 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         embed.add_field(name="최댓값 출현 확률", value=f"{rate}%", inline=True)
         embed.add_field(name="개별 주사위", value=" · ".join(map(str, results)) if results else "합 패배로 발동하지 않음", inline=False)
         embed.add_field(name="최종 위력", value=str(final_total), inline=True)
+        if found.get("_last_hit_critical") and found.get("_last_critical_damage") is not None:
+            embed.add_field(
+                name="크리티컬 적용 결과",
+                value=f"{found.get('_last_critical_multiplier', 1.5):.2f}배 → **{found['_last_critical_damage']}** 피해",
+                inline=True,
+            )
     if found["props"]:
         embed.add_field(name="성질", value=" / ".join(found["props"]), inline=True)
     embed.add_field(name="코스트", value=f"-{found['cost']} → 남은 코스트 {ch['cost']}", inline=True)
