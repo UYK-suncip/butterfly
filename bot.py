@@ -8553,20 +8553,11 @@ def attempt_evasion(attacker: dict, defender: dict, incoming_skill: dict,
             lines.append(f"예지안 소모: 잔여 {charges}")
         else:
             statuses.pop("예지안", None)
-            if defender.get("artifact") == "예지안":
-                defender["artifact"] = None
-                inventory = defender.setdefault("equipment_inventory", {})
-                owned = max(0, int(inventory.get("예지안", 0)))
-                if owned:
-                    if owned <= 1:
-                        inventory.pop("예지안", None)
-                    else:
-                        inventory["예지안"] = owned - 1
             add_keyword(defender, "예지안 과열", 1)
             if add_temporary_skill(defender, "처분", battle):
-                lines.append("예지안 소진: 장비 제거, 예지안 과열 +1, 처분 습득")
+                lines.append("예지안 소진: 예지안 키워드 제거, 예지안 과열 +1, 처분 습득 (장비 유지)")
             else:
-                lines.append("예지안 소진: 장비 제거, 예지안 과열 +1")
+                lines.append("예지안 소진: 예지안 키워드 제거, 예지안 과열 +1 (장비 유지)")
     if foresight_evasion:
         rabbit = load_skills().get("세치오나투라 디 코닐리오")
         if rabbit and not is_dead(attacker):
@@ -9565,18 +9556,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                 )
             else:
                 ch["statuses"].pop("예지안", None)
-                ch["artifact"] = None
-                inventory = ch.setdefault("equipment_inventory", {})
-                owned = max(0, int(inventory.get("예지안", 0)))
-                if owned <= 1:
-                    inventory.pop("예지안", None)
-                else:
-                    inventory["예지안"] = owned - 1
                 add_keyword(ch, "예지안 과열", 1)
                 if add_temporary_skill(ch, "처분", battle):
-                    lines.append("예지안: 스킬 사용으로 완전히 소진 — 장비 제거, 예지안 과열 +1, 처분 습득")
+                    lines.append("예지안: 스킬 사용으로 완전히 소진 — 예지안 키워드 제거, 예지안 과열 +1, 처분 습득 (장비 유지)")
                 else:
-                    lines.append("예지안: 스킬 사용으로 완전히 소진 — 장비 제거, 예지안 과열 +1")
+                    lines.append("예지안: 스킬 사용으로 완전히 소진 — 예지안 키워드 제거, 예지안 과열 +1 (장비 유지)")
         elif skill_coin_count and remaining_turn_limit <= 0:
             lines.append("예지안: 이번 턴 스킬 사용 소모 한도 10코인 도달")
     if skill_activates and special["base_name"] == "선과 악을 알게하는 열매":
