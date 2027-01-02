@@ -8509,6 +8509,7 @@ def attempt_evasion(attacker: dict, defender: dict, incoming_skill: dict,
     statuses = defender.setdefault("statuses", {})
     charges = max(0, int(statuses.get("예지안", 0)))
     foresight_evasion = charges > 0
+    foresight_artifact_active = defender.get("artifact") == "예지안"
     bonus = evasion_modifier(defender)
     잔영실_count = max(0, int(defender.setdefault("items", {}).get("잔영실", 0)))
     잔영실_cost = int(defender.get("cost", 0))
@@ -8575,7 +8576,7 @@ def attempt_evasion(attacker: dict, defender: dict, incoming_skill: dict,
             if is_palermo_skill(rabbit):
                 if defender.get("weapon") == "팔레르모식 절삭도" and weapon_effects_enabled(defender):
                     rabbit_power += 3
-                if defender.get("artifact") == "예지안":
+                if foresight_artifact_active:
                     rabbit_power += 4
                 attacker_uid = next((member_uid for member_uid, member in CHARACTERS.items() if member is attacker), None)
                 marks = attacker.setdefault("weapon_state", {}).get("팔레르모_사냥표적_소유자", [])
