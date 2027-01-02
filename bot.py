@@ -7010,6 +7010,8 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
         # 흐트러짐 및 흐트러짐선 파괴 상태는 전투 단위이므로 새 전투에서 초기화합니다.
         ch.setdefault("statuses", {}).pop("흐트러짐", None)
         weapon_state = ch.setdefault("weapon_state", {})
+        weapon_state.pop("헌종이_이전턴_사용스킬", None)
+        weapon_state.pop("헌종이_이번턴_사용스킬", None)
         if ch.get("artifact") == "십자가":
             weapon_state["holy_first_turn_protection"] = True
         else:
@@ -12325,7 +12327,8 @@ async def progress_turn(interaction: discord.Interaction):
         touched.update(changed)
         output.append(embed)
         if not action.get("_헌종이_기록제외"):
-            used_name = str(action.get("skill", ""))
+            used_skill = battle_skill_for_action(uid, action) or {}
+            used_name = str(used_skill.get("base_name", used_skill.get("name", action.get("skill", ""))))
             if used_name:
                 used_this_turn = CHARACTERS[uid].setdefault("weapon_state", {}).setdefault("헌종이_이번턴_사용스킬", [])
                 if used_name not in used_this_turn:
@@ -12396,7 +12399,8 @@ async def progress_turn(interaction: discord.Interaction):
                     godan_uid, godan_action, battle, godan_context,
                     progress_callback=skill_progress,
                 )
-                used_name = str(godan_action.get("skill", ""))
+                used_skill = battle_skill_for_action(godan_uid, godan_action) or {}
+                used_name = str(used_skill.get("base_name", used_skill.get("name", godan_action.get("skill", ""))))
                 if used_name:
                     used_this_turn = CHARACTERS[godan_uid].setdefault("weapon_state", {}).setdefault("헌종이_이번턴_사용스킬", [])
                     if used_name not in used_this_turn:
