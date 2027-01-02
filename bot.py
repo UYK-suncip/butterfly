@@ -473,7 +473,11 @@ def expire_library_loans(now: Optional[datetime] = None) -> list[str]:
     for book, loan in list(loans.items()):
         try:
             expiry = datetime.fromisoformat(str(loan.get("expires_at", "")))
+            # 이전 버전에서 시간대 정보 없이 저장된 대여 기록도 한국 시간으로 해석합니다.
+            if expiry.tzinfo is None:
+                expiry = expiry.replace(tzinfo=LIBRARY_TZ)
         except (TypeError, ValueError):
+            # 만료 시각이 손상된 기록은 무기한 대여 상태로 남기지 않고 즉시 반납합니다.
             expiry = now
         if expiry <= now:
             uid = str(loan.get("uid", ""))
@@ -13446,13 +13450,27 @@ async def use_skill(
 
 @tasks.loop(minutes=1)
 async def library_loan_expiry_loop():
-    await refresh_expired_library_loans()
+    try:
+        await refresh_expired_library_loans()
+    except Exception as exc:
+        # 일시적인 저장소/시트 갱신 오류로 자동 반납 루프 자체가 종료되지 않게 합니다.
+        print(f"[도서관] 자동 반납 처리 중 오류: {type(exc).__name__}: {exc}")
+
+
+@library_loan_expiry_loop.before_loop
+async def before_library_loan_expiry_loop():
+    await bot.wait_until_ready()
 
 
 @bot.event
 async def on_ready():
     if not library_loan_expiry_loop.is_running():
         library_loan_expiry_loop.start()
+    # 재접속 직후에도 만료된 대여 기록을 즉시 정리합니다.
+    try:
+        await refresh_expired_library_loans()
+    except Exception as exc:
+        print(f"[도서관] 접속 직후 반납 처리 중 오류: {type(exc).__name__}: {exc}")
     await bot.tree.sync()
     print(f"로그인 완료: {bot.user}")
 
