@@ -1089,10 +1089,10 @@ def parse_skill(text: str) -> dict:
     for tok in brackets:
         if not tok:
             continue
-        counter_damage_match = re.search(r"(\\d+)\\s*(?:데미지|피해)\\s*반격", tok)
+        counter_damage_match = re.search(r"(\d+)\s*(?:데미지|피해)\s*반격", tok)
         if counter_damage_match:
             defense["counter_damage"] = max(defense["counter_damage"], int(counter_damage_match.group(1)))
-        counter_mental_match = re.search(r"상대\\s*정신력\\s*[-−]\\s*(\\d+)", tok)
+        counter_mental_match = re.search(r"상대\s*정신력\s*[-−]\s*(\d+)", tok)
         if counter_mental_match and ("반격" in body or "공격 받을 시" in body):
             defense["counter_mental_damage"] = max(defense["counter_mental_damage"], int(counter_mental_match.group(1)))
         for stat_match in re.finditer(r"(?:상대의?\s*|자신의\s*)?(체력|정신력)\s*([+-]\s*\d+)", tok):
