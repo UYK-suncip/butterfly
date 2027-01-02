@@ -2389,7 +2389,7 @@
           "description": "5코인, 코인값 +8, [타격/베기], 파괴불가코인."
         }
       ],
-      "cost_modifier": -1
+      "cost_modifier": 3
     },
     {
       "name": "혈서",
