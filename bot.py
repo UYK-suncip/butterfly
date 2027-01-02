@@ -6029,7 +6029,12 @@ class ManageView(discord.ui.View):
             for row, slot in enumerate(EQUIP_SLOTS):      # 행 0~2
                 self.add_item(EquipSelect(uid, slot, row, weapon_page))
             self.add_item(SkillSelect(uid, row=3, page=skill_page))
-            page_count = max(1, (len(load_skills()) + 24) // 25)
+            skill_catalog_count = sum(
+                1 for skill in load_skills().values()
+                if not skill.get("enemy_preset")
+            )
+            page_count = max(1, (skill_catalog_count + 24) // 25)
+            self.skill_page = max(0, min(int(skill_page), page_count - 1))
             following = discord.ui.Button(
                 label=f"기술 페이지 ▶ ({skill_page + 1}/{page_count})",
                 style=discord.ButtonStyle.secondary,
@@ -6137,7 +6142,11 @@ class ManageView(discord.ui.View):
         )
 
     async def next_skill_page(self, interaction: discord.Interaction):
-        page_count = max(1, (len(load_skills()) + 24) // 25)
+        skill_catalog_count = sum(
+            1 for skill in load_skills().values()
+            if not skill.get("enemy_preset")
+        )
+        page_count = max(1, (skill_catalog_count + 24) // 25)
         next_page = (self.skill_page + 1) % page_count
         await interaction.response.edit_message(
             embed=build_sheet_embed(self.uid),
