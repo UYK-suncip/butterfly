@@ -5427,6 +5427,13 @@ def equip_character_item(
             if inventory[selected] <= 0:
                 inventory.pop(selected, None)
         ch[slot] = selected
+        if slot == "ego_gift_clash":
+            state = ch.setdefault("weapon_state", {})
+            if previous == "비자유노동" or selected == "비자유노동":
+                state.pop("비자유노동_윤허되지_않은_사직_합보정", None)
+            if previous == "비디오테이프" or selected == "비디오테이프":
+                state.pop("비디오테이프_사용횟수", None)
+                state.pop("비디오테이프_할인스킬", None)
         return
     inventory = ch.setdefault("equipment_inventory", {})
     if previous and return_previous:
