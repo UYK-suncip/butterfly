@@ -591,8 +591,20 @@ async def refresh_expired_library_loans() -> None:
 
 # 기존 캐릭터의 인벤토리 자동 적용 에깊 보너스를 슬롯 장착 방식으로 이전합니다.
 for _character in CHARACTERS.values():
+    _legacy_equipped_gift = _character.pop("ego_gift", None)
+    _legacy_slot_bonus = 0
+    if _legacy_equipped_gift:
+        _legacy_category = ego_gift_category(_legacy_equipped_gift)
+        _legacy_slot = "ego_gift_clash" if _legacy_category == "clash" else "ego_gift_hp"
+        if _legacy_category and not _character.get(_legacy_slot):
+            _character[_legacy_slot] = _legacy_equipped_gift
+            _legacy_slot_bonus = int(ego_gift_stats(_legacy_equipped_gift).get("max_hp", 0))
+        else:
+            _character.setdefault("items", {})[_legacy_equipped_gift] = (
+                int(_character.setdefault("items", {}).get(_legacy_equipped_gift, 0)) + 1
+            )
     if not _character.get("_ego_gift_slot_migrated"):
-        _old_bonus = legacy_item_max_hp_bonus(_character)
+        _old_bonus = legacy_item_max_hp_bonus(_character) + _legacy_slot_bonus
         _new_bonus = item_max_hp_bonus(_character)
         _delta = _new_bonus - _old_bonus
         if _delta:
