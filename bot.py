@@ -8579,7 +8579,8 @@ def attempt_evasion(attacker: dict, defender: dict, incoming_skill: dict,
                     rabbit_power += 4
                 attacker_uid = next((member_uid for member_uid, member in CHARACTERS.items() if member is attacker), None)
                 marks = attacker.setdefault("weapon_state", {}).get("팔레르모_사냥표적_소유자", [])
-                if attacker_uid and attacker_uid in marks:
+                if (attacker_uid and attacker_uid in marks
+                        and defender.get("weapon") == "팔레르모식 절삭도" and weapon_effects_enabled(defender)):
                     rabbit_power += 3
             lines.append(f"예지안 [세치오나투라 디 코닐리오]: {' + '.join(map(str, rolls)) or '주사위 없음'} = 위력 {rabbit_power}" + (f" (누락 코인 {omitted})" if omitted else ""))
             apply_unopposed_hit(defender, attacker, rabbit, rabbit_power, lines, "세치오나투라 디 코닐리오")
@@ -12347,6 +12348,8 @@ async def progress_turn(interaction: discord.Interaction):
             participant["turn_defenses"] = []
             participant["shield"] = 0
             weapon_state = CHARACTERS[participant_uid].setdefault("weapon_state", {})
+            weapon_state.pop("팔레르모_사냥표적_uid", None)
+            weapon_state.pop("팔레르모_사냥표적_소유자", None)
             weapon_state.pop("next_turn_evasion_bonus", None)
             weapon_state.pop("turn_evasion_bonus", None)
             # 티비아의 누적 체력 소모와 폐장 발동 기록은 전투 종료 시 초기화합니다.
