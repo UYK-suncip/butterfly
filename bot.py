@@ -9539,6 +9539,46 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
         before_mental = int(ch.get("mentality", 0))
         ch["mentality"] = clamp_mentality(before_mental + 6)
         lines.append(f"너희의 권리다: 합 패배 — 정신력 +{ch['mentality'] - before_mental}")
+    if skill_activates and ch.get("artifact") == "예지안":
+        # 예지안은 턴당 최대 10코인분까지만 스킬 사용으로 소모됩니다.
+        foresight_state = ch.setdefault("weapon_state", {})
+        current_round = int(battle.get("round", 1))
+        if int(foresight_state.get("예지안_소모_턴", 0)) != current_round:
+            foresight_state["예지안_소모_턴"] = current_round
+            foresight_state["예지안_턴당_소모"] = 0
+        used_this_turn = max(0, int(foresight_state.get("예지안_턴당_소모", 0)))
+        remaining_turn_limit = max(0, 10 - used_this_turn)
+        skill_coin_count = max(0, int(found.get("coins", 0)))
+        foresight_spend = min(
+            max(0, int(ch.setdefault("statuses", {}).get("예지안", 0))),
+            skill_coin_count,
+            remaining_turn_limit,
+        )
+        if foresight_spend:
+            remaining_charges = max(0, int(ch["statuses"].get("예지안", 0)) - foresight_spend)
+            foresight_state["예지안_턴당_소모"] = used_this_turn + foresight_spend
+            if remaining_charges:
+                ch["statuses"]["예지안"] = remaining_charges
+                lines.append(
+                    f"예지안: {special['base_name']} 사용 — 코인 {foresight_spend}개 소모 "
+                    f"(잔여 {remaining_charges}, 이번 턴 {used_this_turn + foresight_spend}/10)"
+                )
+            else:
+                ch["statuses"].pop("예지안", None)
+                ch["artifact"] = None
+                inventory = ch.setdefault("equipment_inventory", {})
+                owned = max(0, int(inventory.get("예지안", 0)))
+                if owned <= 1:
+                    inventory.pop("예지안", None)
+                else:
+                    inventory["예지안"] = owned - 1
+                add_keyword(ch, "예지안 과열", 1)
+                if add_temporary_skill(ch, "처분", battle):
+                    lines.append("예지안: 스킬 사용으로 완전히 소진 — 장비 제거, 예지안 과열 +1, 처분 습득")
+                else:
+                    lines.append("예지안: 스킬 사용으로 완전히 소진 — 장비 제거, 예지안 과열 +1")
+        elif skill_coin_count and remaining_turn_limit <= 0:
+            lines.append("예지안: 이번 턴 스킬 사용 소모 한도 10코인 도달")
     if skill_activates and special["base_name"] == "선과 악을 알게하는 열매":
         gained = add_keyword(ch, "첫 죄의 과실", 1)
         lines.append(f"선과 악을 알게하는 열매: 첫 죄의 과실 +{gained}")
