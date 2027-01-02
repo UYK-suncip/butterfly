@@ -928,7 +928,7 @@ def is_wedge_spear_skill(skill: dict) -> bool:
         or name.startswith("쐐기 창술")
         or name.startswith("쐐기식 창술")
     )
-SWORDSMANSHIP_SKILLS = {"비섬보", "비검잔위", "무진검결", "만검귀종", "돌진", "노을빛 검", "낙인"}
+SWORDSMANSHIP_SKILLS = {"비섬보", "비검잔위", "무진검결", "만검귀종", "돌진", "노을빛 검", "낙인", "콜피 소타니", "카치아토레", "세치오나투라 디 체르보", "세치오나투라 디 엘레판테", "세치오나투라 디 코닐리오"}
 
 PROP_RE = re.compile(r"^성질\s*[:：]\s*(.*)$")                                   # [성질:마법/불]
 REQUIRE_RE = re.compile(r"^(.+?)\s*필요$")                                        # [무기 필요]
