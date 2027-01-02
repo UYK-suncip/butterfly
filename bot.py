@@ -1884,13 +1884,6 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     if defender.get("enemy_preset") == "응룡":
         scale = max(0, min(20, int(defender.setdefault("statuses", {}).get("뒤덮은비늘", 20))))
         damage = int(damage * (2.0 - scale * 0.05))
-    if defender.get("armor") == "우라노스":
-        _, active_battle = find_battle_for_character(defender)
-        current_round = max(1, int(active_battle.get("round", 1))) if active_battle else 1
-        armor_state = defender.setdefault("weapon_state", {})
-        if int(armor_state.get("우라노스_아크모니데스_턴", 0)) != current_round:
-            damage = int(damage * 0.25)
-            armor_state["우라노스_아크모니데스_턴"] = current_round
     skill_props = {str(prop).replace(" ", "") for prop in skill.get("props", [])}
     if defender.get("enemy_preset") == "지혜의 뱀" and ("마법" in skill_props or "마법/불" in skill_props):
         damage = int(damage * 0.5)
@@ -1943,6 +1936,13 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         damage = damage * max(0, 300 - attacker_labor) // 300
     if defender_fatigue:
         damage = damage * (300 + defender_fatigue) // 300
+    if defender.get("armor") == "우라노스":
+        _, active_battle = find_battle_for_character(defender)
+        current_round = max(1, int(active_battle.get("round", 1))) if active_battle else 1
+        armor_state = defender.setdefault("weapon_state", {})
+        if int(armor_state.get("우라노스_아크모니데스_턴", 0)) != current_round:
+            damage = int(damage * 0.25)
+            armor_state["우라노스_아크모니데스_턴"] = current_round
     return max(0, damage)
 
 
