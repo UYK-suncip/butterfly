@@ -12096,6 +12096,8 @@ async def progress_turn(interaction: discord.Interaction):
                     or e_clash_state.get("staggered_next_turn")
                 )
                 if (clash_holder["can_clash"] and not p_is_staggered and not e_is_staggered
+                        and int(CHARACTERS[p_uid].setdefault("statuses", {}).get("만개", 0)) <= 0
+                        and int(CHARACTERS[e_uid].setdefault("statuses", {}).get("만개", 0)) <= 0
                         and not is_dead(CHARACTERS[p_uid]) and not is_dead(CHARACTERS[e_uid])):
                     p_skill = battle_skill_for_action(p_uid, clash_holder["player_action"])
                     e_skill = battle_skill_for_action(e_uid, clash_holder["enemy_action"])
