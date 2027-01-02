@@ -512,18 +512,9 @@
       "type": "passive",
       "library_book": true,
       "special_acquisition": true,
-      "desc": "도서관 대여 도서. 최대 체력 +5.",
+      "desc": "도서관 대여 도서. 최대 체력 +5. 합 시작 시 합 위력이 무작위로 +1 또는 -1.",
       "passive": {
-        "max_hp": 5
-      }
-    },
-    {
-      "name": "예측 불가능하게 행동할 것",
-      "type": "passive",
-      "library_book": true,
-      "special_acquisition": true,
-      "desc": "도서관 대여 도서. 합 시작 시 합 위력이 무작위로 +1 또는 -1.",
-      "passive": {
+        "max_hp": 5,
         "random_clash_modifier": true
       }
     },
