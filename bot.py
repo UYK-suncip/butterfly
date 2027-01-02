@@ -8514,7 +8514,8 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     if ch.get("enemy_preset") == "과거(분노)":
         special["flat_power"] = int(special.get("flat_power", 0)) + 2
         special["enemy_wrath_bonus"] = 2
-    if ch.get("enemy_passive") == "possibility" and skill.get("coins") and chance_hit(30):
+    if (str(ch.get("enemy_passive", "")).startswith("possibility") and skill.get("coins")
+            and chance_hit(70 if ch.get("enemy_preset") in ("아렌", "벨레스") else 30)):
         skill["coins"] += 1
         special["enemy_possibility_coin"] = True
     if name == "연대":
