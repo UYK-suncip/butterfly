@@ -8369,6 +8369,9 @@ def prepare_effective_skill(base: dict, ch: dict, uid: str, own_team: set[str]) 
     skill["base_name"] = name
     special = {"base_name": name, "flat_power": 0, "linked_uid": None,
                "heal_burn": False, "remove_sun": False, "mental_gain": 0}
+    if ((ch.get("enemy_preset") == "아렌" and name.endswith("십자난무"))
+            or (ch.get("enemy_preset") == "벨레스" and name.endswith("레피드"))):
+        special["flat_power"] += 1
     if name == "원한스탬핑" and ch.get("weapon") == "레바테인" and weapon_effects_enabled(ch):
         statuses = ch.setdefault("statuses", {})
         if int(statuses.get("레바테인 해방", 0)) > 0:
@@ -8676,9 +8679,10 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
     statuses = ch.setdefault("statuses", {})
     modifier = 0
     if int(statuses.get("빛송곳", 0)) > 0:
-        if "_lightspike_penalty" not in skill:
-            skill["_lightspike_penalty"] = -2 if chance_hit(20) else 0
-        modifier += int(skill["_lightspike_penalty"])
+        lightspike_key = f"_lightspike_penalty_{id(ch)}"
+        if lightspike_key not in skill:
+            skill[lightspike_key] = -2 if chance_hit(20) else 0
+        modifier += int(skill[lightspike_key])
     if ch.get("artifact") == "운명의 장난":
         modifier += 2
     if ch.get("enemy_preset") == "고치의 과거":
@@ -10790,6 +10794,17 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     if counter_mental:
                         counter_actual = apply_mental_damage(ch, counter_mental, lines, f"{target_ch['name']} 반격")
                         lines.append(f"{target_ch['name']} 반격: {ch['name']} 정신력 -{counter_actual}")
+                    if target_ch.get("enemy_preset") == "오만":
+                        revenge_state = target_ch.setdefault("weapon_state", {})
+                        revenge_charges = max(0, int(revenge_state.get("복수심_반격횟수", 0)))
+                        if revenge_charges > 0 and not is_dead(ch):
+                            revenge_state["복수심_반격횟수"] = revenge_charges - 1
+                            counter_actual = apply_damage(ch, 5)
+                            counter_mental = apply_mental_damage(ch, 5, lines, "복수심")
+                            lines.append(
+                                f"복수심: {ch['name']}에게 체력 피해 {counter_actual}, 정신력 -{counter_mental} "
+                                f"(남은 반격 {revenge_charges - 1})"
+                            )
                 if found.get("test_keyword") and ch.get("weapon") == "테스트::추상" and test_weapon_active and not is_dead(target_ch):
                     add_keyword(target_ch, "마비")
                     lines.append("테스트::추상: 대상에게 마비 1 부여")
@@ -11724,6 +11739,13 @@ async def progress_turn(interaction: discord.Interaction):
                 else:
                     target_uid = random.choice(living_targets) if int(skill.get("coins", 0)) > 0 or dynamic_target_skill else None
             enemy["cost"] -= cost
+            if enemy.get("enemy_preset") == "오만" and skill_name.endswith("복수심"):
+                state = enemy.setdefault("weapon_state", {})
+                state["복수심_반격횟수"] = int(state.get("복수심_반격횟수", 0)) + 1
+                battle.setdefault("ai_setup_lines", []).append(
+                    f"{enemy['name']}: 복수심 — 반격 횟수 {state['복수심_반격횟수']}회 준비"
+                )
+                continue
             if enemy.get("enemy_preset") == "벨레스" and skill_name.endswith("닷지"):
                 enemy.setdefault("weapon_state", {})["enemy_dodge_ready"] = True
                 enemy.setdefault("weapon_state", {})["enemy_dodge_round"] = int(battle.get("round", 1))
