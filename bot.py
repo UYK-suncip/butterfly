@@ -374,6 +374,9 @@ def increase_max_hp(ch: dict, amount: int) -> int:
 
 def save_characters() -> None:
     for character in CHARACTERS.values():
+        character.setdefault("ego_gift_hp", None)
+        character.setdefault("ego_gift_clash", None)
+        character.setdefault("_ego_gift_slot_migrated", True)
         sync_item_max_hp(character)
         character["mentality"] = clamp_mentality(character.get("mentality", 0))
         character["max_hp"] = max(1, int(character.get("max_hp", 100)))
