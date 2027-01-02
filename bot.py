@@ -295,9 +295,18 @@ def equipped_ego_gift_is(ch: dict, name: str) -> bool:
 
 
 def item_max_hp_bonus(ch: dict) -> int:
-    """장착한 에고기프트와 대여 도서의 passive.max_hp 합계를 계산한다."""
+    """장착한 에고기프트, 대여 도서 및 슬롯 대상이 아닌 기존 패시브 아이템의 최대 체력 보너스."""
     gift_bonus = int(equipped_ego_gift_passive(ch).get("max_hp", 0))
-    return gift_bonus + library_item_passive_total(ch, "max_hp")
+    catalog = {str(entry.get("name", "")): entry for entry in load_items()}
+    legacy_bonus = 0
+    for name, amount in ch.get("items", {}).items():
+        entry = catalog.get(str(name), {})
+        if entry.get("library_book") or is_ego_gift_item(str(name)):
+            continue
+        passive = entry.get("passive", {})
+        if isinstance(passive, dict):
+            legacy_bonus += int(passive.get("max_hp", 0)) * max(0, int(amount))
+    return gift_bonus + legacy_bonus + library_item_passive_total(ch, "max_hp")
 
 
 def legacy_item_max_hp_bonus(ch: dict) -> int:
@@ -13082,6 +13091,16 @@ def build_gimmick_embed(uid: str) -> discord.Embed:
                 durability = get_weapon_durability(ch, name)
                 details.append(f"{'체력' if name in ('티비아', '파시아') else '내구도'}: {durability['hp']} / {durability['max_hp']}")
         gear_lines.append(f"**{label}: {name}**" + ("\n" + "\n".join(details) if details else "\n고유 효과 설명 없음"))
+    gift_name = ch.get("ego_gift")
+    if gift_name:
+        gift_entry = ego_gift_entry(gift_name)
+        gift_details = catalog_gimmick_lines(gift_entry)
+        gear_lines.append(
+            f"**에고기프트: {gift_name}**"
+            + ("\n" + "\n".join(gift_details) if gift_details else "\n등록된 고유 효과 설명 없음")
+        )
+    else:
+        gear_lines.append("**에고기프트**: 없음")
     embed.add_field(name="장착 장비 기믹", value=clip("\n\n".join(gear_lines)), inline=False)
 
     item_catalog = {str(item.get("name", "")): item for item in load_items()}
