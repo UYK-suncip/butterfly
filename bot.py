@@ -1898,7 +1898,7 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
         damage = max(0, damage - 2)
     if defender.get("artifact") == "저주의 부적":
         damage += 1
-    damage += int(defender.setdefault("statuses", {}).get("예지안 과열", 0)) * 3
+    damage += int(defender.setdefault("statuses", {}).get("예지안 과열", 0)) * 7
     damage += 3 * int(defender.setdefault("statuses", {}).get("위기", 0))
     for verdict in ("재판", "징역", "벌금", "사형"):
         if int(defender.setdefault("statuses", {}).get(verdict, 0)) > 0:
@@ -4046,17 +4046,14 @@ async def craft(interaction: discord.Interaction, recipe: Optional[str] = None):
 
 async def grant_asset_autocomplete(interaction: discord.Interaction, current: str):
     category = getattr(interaction.namespace, "category", None)
+    category = getattr(category, "value", category)
     if category == "아이템":
         names = [str(entry.get("name", "")) for entry in load_items()]
     elif category == "재화":
         names = [str(entry.get("name", "")) for entry in load_currency_options()]
-    elif category == "장비":
-        equipment = load_equipment()
-        names = [
-            str(entry.get("name", ""))
-            for group in ("weapons", "armors", "artifacts")
-            for entry in equipment.get(group, [])
-        ]
+    elif category in ("무기", "방어구", "아티팩트"):
+        group = {"무기": "weapons", "방어구": "armors", "아티팩트": "artifacts"}[category]
+        names = [str(entry.get("name", "")) for entry in load_equipment().get(group, [])]
     else:
         return []
     return [
@@ -4077,7 +4074,9 @@ async def grant_asset_autocomplete(interaction: discord.Interaction, current: st
 @app_commands.choices(category=[
     app_commands.Choice(name="아이템", value="아이템"),
     app_commands.Choice(name="재화", value="재화"),
-    app_commands.Choice(name="장비", value="장비"),
+    app_commands.Choice(name="무기", value="무기"),
+    app_commands.Choice(name="방어구", value="방어구"),
+    app_commands.Choice(name="아티팩트", value="아티팩트"),
 ])
 @app_commands.autocomplete(asset=grant_asset_autocomplete)
 async def grant_asset(
@@ -4117,28 +4116,42 @@ async def grant_asset(
         if asset not in valid_names:
             await reply_error(interaction, "재화 목록에 없는 항목입니다.")
             return
-    elif kind == "장비":
-        equipment = load_equipment()
-        valid_names = {
-            str(entry.get("name", ""))
-            for group in ("weapons", "armors", "artifacts")
-            for entry in equipment.get(group, [])
-        }
+    elif kind in ("무기", "방어구", "아티팩트"):
+        group = {"무기": "weapons", "방어구": "armors", "아티팩트": "artifacts"}[kind]
+        valid_names = {str(entry.get("name", "")) for entry in load_equipment().get(group, [])}
         inventory = ch.setdefault("equipment_inventory", {})
         if asset not in valid_names:
-            await reply_error(interaction, "장비 목록에 없는 항목입니다.")
+            await reply_error(interaction, f"{kind} 목록에 없는 항목입니다.")
             return
     else:
         await reply_error(interaction, "올바르지 않은 물품 종류입니다.")
         return
 
     before = int(inventory.get(asset, 0))
+    removed_equipped = []
     if amount > 0:
         after = before + (1 if kind == "아이템" and item_is_non_stackable(asset) else amount)
         action_text = f"×{amount} 지급"
     elif amount < 0:
-        # 보유량보다 많이 차감해도 음수가 되지 않으며, 0개가 되면 항목 자체를 제거합니다.
-        after = max(0, before + amount)
+        requested = abs(amount)
+        from_inventory = min(before, requested)
+        after = before - from_inventory
+        remaining = requested - from_inventory
+        if kind in ("무기", "방어구", "아티팩트") and remaining > 0:
+            slot_by_kind = {"무기": "weapon", "방어구": "armor", "아티팩트": "artifact"}
+            slot = slot_by_kind[kind]
+            if ch.get(slot) == asset:
+                ch[slot] = None
+                removed_equipped.append(slot)
+                remaining -= 1
+                if asset == "예지안":
+                    ch.setdefault("statuses", {}).pop("예지안", None)
+            if remaining > 0:
+                await reply_error(interaction, f"차감할 수량이 부족합니다. 보관 {before}개, 장착 1개 여부를 확인해주세요.")
+                return
+        elif remaining > 0:
+            # 아이템/재화는 보유량보다 많이 차감해도 0개까지만 차감합니다.
+            remaining = 0
         action_text = f"×{abs(amount)} 차감"
     else:
         after = before
@@ -4148,11 +4161,16 @@ async def grant_asset(
         inventory[asset] = after
     else:
         inventory.pop(asset, None)
+    if kind in ("무기", "방어구", "아티팩트") and amount > 0:
+        discovered = ch.setdefault("crafted_recipes", [])
+        if asset not in discovered:
+            discovered.append(asset)
 
     save_characters()
     await refresh_sheet(uid)
     await interaction.response.send_message(
-        f"**{ch['name']}**의 {kind} **{asset}** {action_text} 완료. (변경 전: {before} → 변경 후: {after})",
+        f"**{ch['name']}**의 {kind} **{asset}** {action_text} 완료. (변경 전: {before} → 변경 후: {after})"
+        + (f" / 장착 해제: {asset}" if removed_equipped else ""),
         ephemeral=True,
     )
 
@@ -8530,8 +8548,7 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
 def evasion_modifier(ch: dict) -> int:
     """회피 판정에만 적용되는 보정값."""
     statuses = ch.setdefault("statuses", {})
-    modifier = 2 * int(statuses.get("예지안", 0))
-    modifier += 2 * int(statuses.get("잔영", 0))
+    modifier = 2 * int(statuses.get("잔영", 0))
     modifier += int(statuses.get("회피값", 0))
     modifier += int(ch.setdefault("weapon_state", {}).get("turn_evasion_bonus", 0))
     if ch.get("name") == "seotive" and ch.get("weapon") == "물병":
@@ -8601,27 +8618,23 @@ def attempt_evasion(attacker: dict, defender: dict, incoming_skill: dict,
             else:
                 lines.append("예지안 소진: 예지안 키워드 제거, 예지안 과열 +1 (장비 유지)")
     if foresight_evasion:
-        rabbit = load_skills().get("세치오나투라 디 코닐리오")
-        if rabbit and not is_dead(attacker):
-            rabbit = copy.deepcopy(rabbit)
-            rolls, _, omitted = roll_skill(rabbit, int(defender.get("mentality", 0)), defender.setdefault("statuses", {}), artifact=defender.get("artifact"))
-            rabbit_power = sum(rolls) + weapon_attack_bonus(defender, rabbit, lines)
-            if is_palermo_skill(rabbit):
-                if defender.get("weapon") == "팔레르모식 절삭도" and weapon_effects_enabled(defender):
-                    rabbit_power += 3
-                if foresight_artifact_active:
-                    rabbit_power += 4
-                attacker_uid = next((member_uid for member_uid, member in CHARACTERS.items() if member is attacker), None)
-                marks = attacker.setdefault("weapon_state", {}).get("팔레르모_사냥표적_소유자", [])
-                if (attacker_uid and attacker_uid in marks
-                        and defender.get("weapon") == "팔레르모식 절삭도" and weapon_effects_enabled(defender)):
-                    rabbit_power += 3
-            lines.append(f"예지안 [세치오나투라 디 코닐리오]: {' + '.join(map(str, rolls)) or '주사위 없음'} = 위력 {rabbit_power}" + (f" (누락 코인 {omitted})" if omitted else ""))
-            apply_unopposed_hit(defender, attacker, rabbit, rabbit_power, lines, "세치오나투라 디 코닐리오")
-            if not is_dead(attacker):
-                burn = grant_burn(defender, attacker, 2, lines, "세치오나투라 디 코닐리오")
-                if burn:
-                    lines.append(f"세치오나투라 디 코닐리오: {attacker['name']}에게 화상 +{burn}")
+        state = defender.setdefault("weapon_state", {})
+        turn_number = int(battle.get("round", 1))
+        if int(state.get("예지안_코닐리오_발동턴", -1)) != turn_number:
+            rabbit = load_skills().get("세치오나투라 디 코닐리오")
+            if rabbit and not is_dead(attacker):
+                state["예지안_코닐리오_발동턴"] = turn_number
+                rabbit = copy.deepcopy(rabbit)
+                rolls, _, omitted = roll_skill(rabbit, int(defender.get("mentality", 0)), defender.setdefault("statuses", {}), artifact=defender.get("artifact"))
+                rabbit_power = sum(rolls)
+                lines.append(f"예지안 [세치오나투라 디 코닐리오]: {' + '.join(map(str, rolls)) or '주사위 없음'} = 위력 {rabbit_power}" + (f" (누락 코인 {omitted})" if omitted else ""))
+                apply_unopposed_hit(defender, attacker, rabbit, rabbit_power, lines, "세치오나투라 디 코닐리오")
+                if not is_dead(attacker):
+                    burn = grant_burn(defender, attacker, 2, lines, "세치오나투라 디 코닐리오")
+                    if burn:
+                        lines.append(f"세치오나투라 디 코닐리오: {attacker['name']}에게 화상 +{burn}")
+        else:
+            lines.append("예지안 [세치오나투라 디 코닐리오]: 이번 턴 이미 발동하여 추가 발동하지 않음")
     return True
 
 def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_team: set[str],
