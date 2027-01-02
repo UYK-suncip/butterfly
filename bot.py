@@ -4050,6 +4050,13 @@ async def grant_asset_autocomplete(interaction: discord.Interaction, current: st
         names = [str(entry.get("name", "")) for entry in load_items()]
     elif category == "재화":
         names = [str(entry.get("name", "")) for entry in load_currency_options()]
+    elif category == "장비":
+        equipment = load_equipment()
+        names = [
+            str(entry.get("name", ""))
+            for group in ("weapons", "armors", "artifacts")
+            for entry in equipment.get(group, [])
+        ]
     else:
         return []
     return [
@@ -4059,17 +4066,18 @@ async def grant_asset_autocomplete(interaction: discord.Interaction, current: st
     ][:25]
 
 
-@bot.tree.command(name="물품지급", description="대상 캐릭터에게 아이템 또는 재화를 지급합니다. (관리용)")
+@bot.tree.command(name="물품지급", description="대상 캐릭터에게 아이템, 재화 또는 장비를 지급/차감합니다. (관리용)")
 @app_commands.default_permissions(administrator=True)
 @app_commands.describe(
     user="지급받을 사용자",
     category="지급할 물품 종류",
-    asset="지급할 아이템 또는 재화",
+    asset="지급할 아이템, 재화 또는 장비",
     amount="수량 (양수는 지급, 음수는 차감, 기본 1)",
 )
 @app_commands.choices(category=[
     app_commands.Choice(name="아이템", value="아이템"),
     app_commands.Choice(name="재화", value="재화"),
+    app_commands.Choice(name="장비", value="장비"),
 ])
 @app_commands.autocomplete(asset=grant_asset_autocomplete)
 async def grant_asset(
@@ -4108,6 +4116,17 @@ async def grant_asset(
         inventory = ch.setdefault("currencies", {})
         if asset not in valid_names:
             await reply_error(interaction, "재화 목록에 없는 항목입니다.")
+            return
+    elif kind == "장비":
+        equipment = load_equipment()
+        valid_names = {
+            str(entry.get("name", ""))
+            for group in ("weapons", "armors", "artifacts")
+            for entry in equipment.get(group, [])
+        }
+        inventory = ch.setdefault("equipment_inventory", {})
+        if asset not in valid_names:
+            await reply_error(interaction, "장비 목록에 없는 항목입니다.")
             return
     else:
         await reply_error(interaction, "올바르지 않은 물품 종류입니다.")
