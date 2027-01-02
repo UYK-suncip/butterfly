@@ -928,7 +928,7 @@ def is_wedge_spear_skill(skill: dict) -> bool:
         or name.startswith("쐐기 창술")
         or name.startswith("쐐기식 창술")
     )
-SWORDSMANSHIP_SKILLS = {"비섬보", "비검잔위", "무진검결", "만검귀종", "돌진", "노을빛 검", "낙인", "콜피 소타니", "카치아토레", "세치오나투라 디 체르보", "세치오나투라 디 엘레판테", "세치오나투라 디 코닐리오"}
+SWORDSMANSHIP_SKILLS = {"비섬보", "비검잔위", "무진검결", "만검귀종", "돌진", "노을빛 검", "낙인", "콜피 소타니", "카치아토레", "세치오나투라 디 체르보", "세치오나투라 디 엘레판테", "세치오나투라 디 코닐리오", "처분"}
 
 PROP_RE = re.compile(r"^성질\s*[:：]\s*(.*)$")                                   # [성질:마법/불]
 REQUIRE_RE = re.compile(r"^(.+?)\s*필요$")                                        # [무기 필요]
@@ -1164,6 +1164,14 @@ def is_magic_fire_skill(skill: dict) -> bool:
     """마법/불 성질을 복합 표기와 분리 표기 모두 인식합니다."""
     props = {str(prop).replace(" ", "") for prop in skill.get("props", [])}
     return "마법/불" in props or {"마법", "불"}.issubset(props)
+
+
+PALERMO_SWORDSMANSHIP_SKILLS = {"콜피 소타니", "카치아토레", "세치오나투라 디 체르보", "세치오나투라 디 엘레판테", "세치오나투라 디 코닐리오", "처분"}
+
+
+def is_palermo_skill(skill: dict) -> bool:
+    name = str(skill.get("base_name", skill.get("name", "")))
+    return name in PALERMO_SWORDSMANSHIP_SKILLS
 
 
 def skill_group_power_bonus(skill: dict, statuses: dict) -> int:
@@ -1828,6 +1836,8 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
             reduction += 2
         elif armor_entry.get("name") == "사파이어 갑주":
             reduction += 1
+    if is_palermo_skill(skill) and int(defender.setdefault("statuses", {}).get("결투 고조", 0)) > 0:
+        reduction -= 3
     if defender.get("artifact") == "당신의 이름은?":
         reduction += 2
     if defender.get("artifact") == "시계태엽 오렌지":
@@ -1880,6 +1890,8 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     if defender.get("enemy_preset") == "지혜의 뱀" and ("마법" in skill_props or "마법/불" in skill_props):
         damage = int(damage * 0.5)
     defender_statuses = defender.setdefault("statuses", {})
+    if is_palermo_skill(skill) and int(defender_statuses.get("결투 고조", 0)) > 0:
+        damage += 3
     if int(defender_statuses.get("깍두기", 0)) > 0:
         return 0
     if int(defender_statuses.get("새어나가는 달빛", 0)) > 0:
@@ -2619,6 +2631,23 @@ def apply_turn_start_effects(uid: str) -> list[str]:
     if ch.get("artifact") == "쐐기 창날" and weapon_effects_enabled(ch):
         gained = add_keyword(ch, "전장 파악", 1)
         lines.append(f"도시의 사냥꾼: 전장 파악 +{gained}")
+    if ch.get("weapon") == "팔레르모식 절삭도" and weapon_effects_enabled(ch) and start_battle:
+        owner_state = ch.setdefault("weapon_state", {})
+        old_target_uid = owner_state.pop("팔레르모_사냥표적_uid", None)
+        if old_target_uid and old_target_uid in CHARACTERS:
+            old_marks = CHARACTERS[old_target_uid].setdefault("weapon_state", {}).setdefault("팔레르모_사냥표적_소유자", [])
+            if uid in old_marks:
+                old_marks.remove(uid)
+        opposing_uids = start_battle.get("enemies", []) if uid in start_battle.get("players", []) else start_battle.get("players", [])
+        candidates = [target_uid for target_uid in opposing_uids if target_uid in CHARACTERS and not is_dead(CHARACTERS[target_uid])]
+        if candidates:
+            target_uid = random.choice(candidates)
+            target_state = CHARACTERS[target_uid].setdefault("weapon_state", {})
+            owners = target_state.setdefault("팔레르모_사냥표적_소유자", [])
+            if uid not in owners:
+                owners.append(uid)
+            owner_state["팔레르모_사냥표적_uid"] = target_uid
+            lines.append(f"팔레르모식 절삭도 [사냥]: {CHARACTERS[target_uid]['name']}에게 사냥 표적 부여")
     if ch.get("weapon") == "한쌍의 쐐기" and weapon_effects_enabled(ch):
         gained = add_keyword(ch, "신속", 1)
         lines.append(f"한쌍의 쐐기 [신속한 쐐기]: 신속 +{gained}")
@@ -8538,12 +8567,33 @@ def attempt_evasion(attacker: dict, defender: dict, incoming_skill: dict,
                 lines.append("예지안 소진: 장비 제거, 예지안 과열 +1, 처분 습득")
             else:
                 lines.append("예지안 소진: 장비 제거, 예지안 과열 +1")
+    if defender.get("artifact") == "예지안" or charges > 0 or defender.get("weapon_state", {}).get("예지안_팔레르모_반격활성"):
+        rabbit = load_skills().get("세치오나투라 디 코닐리오")
+        if rabbit and not is_dead(attacker):
+            rabbit = copy.deepcopy(rabbit)
+            rolls, _, omitted = roll_skill(rabbit, int(defender.get("mentality", 0)), defender.setdefault("statuses", {}), artifact=defender.get("artifact"))
+            rabbit_power = sum(rolls) + weapon_attack_bonus(defender, rabbit, lines)
+            if is_palermo_skill(rabbit):
+                if defender.get("weapon") == "팔레르모식 절삭도" and weapon_effects_enabled(defender):
+                    rabbit_power += 3
+                if defender.get("artifact") == "예지안":
+                    rabbit_power += 4
+                attacker_uid = next((member_uid for member_uid, member in CHARACTERS.items() if member is attacker), None)
+                marks = attacker.setdefault("weapon_state", {}).get("팔레르모_사냥표적_소유자", [])
+                if attacker_uid and attacker_uid in marks:
+                    rabbit_power += 3
+            lines.append(f"예지안 [세치오나투라 디 코닐리오]: {' + '.join(map(str, rolls)) or '주사위 없음'} = 위력 {rabbit_power}" + (f" (누락 코인 {omitted})" if omitted else ""))
+            apply_unopposed_hit(defender, attacker, rabbit, rabbit_power, lines, "세치오나투라 디 코닐리오")
     return True
 
 def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_team: set[str],
                          uid: str, special: dict, lines: list[str], touched: set[str],
                          coin_count: int, clash_won: bool, had_clash: bool) -> None:
     statuses = ch.setdefault("statuses", {})
+    if name == "카치아토레" and target_ch is not None:
+        gained = add_keyword(target_ch, "결투 고조", 1, lines=lines)
+        if gained:
+            lines.append(f"카치아토레: {target_ch['name']}에게 결투 고조 +{gained} (팔레르모 검술 피격 피해 +3)")
     def self_kw(keyword: str, amount: int = 1, cap: Optional[int] = None):
         if keyword == "화상":
             gained = grant_burn(ch, ch, amount, lines, f"스킬 {name}")
@@ -9740,6 +9790,18 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
             lines.append("광기: 피아식별불가 발동")
         if skill_activates:
             weapon_bonus += weapon_attack_bonus(ch, found, lines)
+            if is_palermo_skill(found):
+                if ch.get("weapon") == "팔레르모식 절삭도" and weapon_effects_enabled(ch):
+                    weapon_bonus += 3
+                    lines.append("팔레르모식 절삭도 [사냥]: 팔레르모 검술 사용 — 위력 +3")
+                if ch.get("artifact") == "예지안":
+                    weapon_bonus += 4
+                    lines.append("예지안: 팔레르모 검술 위력 +4")
+                target_marks = target_ch.setdefault("weapon_state", {}).get("팔레르모_사냥표적_소유자", []) if target_ch else []
+                attacker_uid = next((member_uid for member_uid, member in CHARACTERS.items() if member is ch), None)
+                if attacker_uid and attacker_uid in target_marks:
+                    weapon_bonus += 3
+                    lines.append("팔레르모식 절삭도 [사냥]: 사냥 표적 공격 — 위력 +3")
     if skill_activates and ch.get("enemy_preset") == "낙상(落想)" and special["base_name"].endswith("초퇴방적세-殺"):
         st = ch.setdefault("statuses", {})
         spent = max(0, int(st.pop("호흡", 0)))
