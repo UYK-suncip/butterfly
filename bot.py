@@ -1089,6 +1089,12 @@ def parse_skill(text: str) -> dict:
     for tok in brackets:
         if not tok:
             continue
+        counter_damage_match = re.search(r"(\\d+)\\s*(?:데미지|피해)\\s*반격", tok)
+        if counter_damage_match:
+            defense["counter_damage"] = max(defense["counter_damage"], int(counter_damage_match.group(1)))
+        counter_mental_match = re.search(r"상대\\s*정신력\\s*[-−]\\s*(\\d+)", tok)
+        if counter_mental_match and ("반격" in body or "공격 받을 시" in body):
+            defense["counter_mental_damage"] = max(defense["counter_mental_damage"], int(counter_mental_match.group(1)))
         for stat_match in re.finditer(r"(?:상대의?\s*|자신의\s*)?(체력|정신력)\s*([+-]\s*\d+)", tok):
             label, amount = stat_match.groups()
             stat_target = "상대" if re.search(r"상대의?\s*(?:체력|정신력)", tok) else "본인"
@@ -8811,11 +8817,16 @@ def attempt_evasion(attacker: dict, defender: dict, incoming_skill: dict,
     bonus = evasion_modifier(defender)
     잔영실_evasion = equipped_ego_gift_is(defender, "잔영실") and int(defender.get("cost", 0)) >= 4
     잔영실_cost = int(defender.get("cost", 0))
-    dodge_ready = bool(defender.setdefault("weapon_state", {}).get("enemy_dodge_ready"))
+    dodge_state = defender.setdefault("weapon_state", {})
+    dodge_ready = (
+        bool(dodge_state.get("enemy_dodge_ready"))
+        and int(dodge_state.get("enemy_dodge_round", battle.get("round", 1))) == int(battle.get("round", 1))
+    )
     if charges <= 0 and bonus <= 0 and not 잔영실_evasion and not dodge_ready:
         return False
     if dodge_ready:
-        defender.setdefault("weapon_state", {}).pop("enemy_dodge_ready", None)
+        dodge_state.pop("enemy_dodge_ready", None)
+        dodge_state.pop("enemy_dodge_round", None)
     if 잔영실_evasion:
         lines.append(f"잔영실 [연교]: 남은 코스트 {잔영실_cost} — 회피 합 발동")
 
@@ -11712,11 +11723,13 @@ async def progress_turn(interaction: discord.Interaction):
             enemy["cost"] -= cost
             if enemy.get("enemy_preset") == "벨레스" and skill_name.endswith("닷지"):
                 enemy.setdefault("weapon_state", {})["enemy_dodge_ready"] = True
+                enemy.setdefault("weapon_state", {})["enemy_dodge_round"] = int(battle.get("round", 1))
                 battle.setdefault("ai_setup_lines", []).append(f"{enemy['name']}: 닷지 — 다음 피격 회피 합 준비")
                 continue
             if enemy.get("enemy_preset") == "탐식" and skill_name.endswith("욕심"):
                 enemy.setdefault("weapon_state", {})["enemy_dodge_ready"] = True
                 enemy.setdefault("weapon_state", {})["enemy_dodge_mental_penalty"] = True
+                enemy.setdefault("weapon_state", {})["enemy_dodge_round"] = int(battle.get("round", 1))
                 battle.setdefault("ai_setup_lines", []).append(f"{enemy['name']}: 욕심 — 회피 합 준비 (실패 시 정신력 -10)")
                 continue
             if int(skill.get("coins", 0)) == 0 and any(
