@@ -3995,7 +3995,7 @@ async def grant_asset_autocomplete(interaction: discord.Interaction, current: st
     user="지급받을 사용자",
     category="지급할 물품 종류",
     asset="지급할 아이템 또는 재화",
-    amount="지급 수량 (기본 1)",
+    amount="수량 (양수는 지급, 음수는 차감, 기본 1)",
 )
 @app_commands.choices(category=[
     app_commands.Choice(name="아이템", value="아이템"),
@@ -4007,7 +4007,7 @@ async def grant_asset(
     user: discord.User,
     category: app_commands.Choice[str],
     asset: str,
-    amount: app_commands.Range[int, 1, 100000000] = 1,
+    amount: app_commands.Range[int, -100000000, 100000000] = 1,
 ):
     if not is_server_admin(interaction):
         await reply_error(interaction, "이 명령어는 서버 관리자만 사용할 수 있습니다.")
@@ -4026,7 +4026,7 @@ async def grant_asset(
         if asset not in valid_names:
             await reply_error(interaction, "아이템 목록에 없는 항목입니다.")
             return
-        if item_is_non_stackable(asset):
+        if item_is_non_stackable(asset) and amount > 0:
             if amount != 1:
                 await reply_error(interaction, f"{asset}은(는) 개수를 지정할 수 없는 아이템입니다. 지급 수량은 1로만 설정할 수 있습니다.")
                 return
@@ -4044,12 +4044,26 @@ async def grant_asset(
         return
 
     before = int(inventory.get(asset, 0))
-    inventory[asset] = before + (1 if kind == "아이템" and item_is_non_stackable(asset) else amount)
+    if amount > 0:
+        after = before + (1 if kind == "아이템" and item_is_non_stackable(asset) else amount)
+        action_text = f"×{amount} 지급"
+    elif amount < 0:
+        # 보유량보다 많이 차감해도 음수가 되지 않으며, 0개가 되면 항목 자체를 제거합니다.
+        after = max(0, before + amount)
+        action_text = f"×{abs(amount)} 차감"
+    else:
+        after = before
+        action_text = "수량 변경 없음"
+
+    if after > 0:
+        inventory[asset] = after
+    else:
+        inventory.pop(asset, None)
+
     save_characters()
     await refresh_sheet(uid)
-    after = int(inventory.get(asset, 0))
     await interaction.response.send_message(
-        f"**{ch['name']}**에게 {kind} **{asset}** ×{amount} 지급 완료. (보유 수량: {after})",
+        f"**{ch['name']}**의 {kind} **{asset}** {action_text} 완료. (변경 전: {before} → 변경 후: {after})",
         ephemeral=True,
     )
 
