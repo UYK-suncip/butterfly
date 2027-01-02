@@ -1884,6 +1884,13 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
     if defender.get("enemy_preset") == "응룡":
         scale = max(0, min(20, int(defender.setdefault("statuses", {}).get("뒤덮은비늘", 20))))
         damage = int(damage * (2.0 - scale * 0.05))
+    if defender.get("armor") == "우라노스":
+        _, active_battle = find_battle_for_character(defender)
+        current_round = max(1, int(active_battle.get("round", 1))) if active_battle else 1
+        armor_state = defender.setdefault("weapon_state", {})
+        if int(armor_state.get("우라노스_아크모니데스_턴", 0)) != current_round:
+            damage = int(damage * 0.25)
+            armor_state["우라노스_아크모니데스_턴"] = current_round
     skill_props = {str(prop).replace(" ", "") for prop in skill.get("props", [])}
     if defender.get("enemy_preset") == "지혜의 뱀" and ("마법" in skill_props or "마법/불" in skill_props):
         damage = int(damage * 0.5)
@@ -2586,6 +2593,23 @@ def apply_turn_start_effects(uid: str) -> list[str]:
         else:
             statuses.pop("소금", None)
         lines.append(f"소금: 턴 시작 피해 {actual}, 수치 {salt} → {remaining}")
+    if ch.get("armor") == "우라노스":
+        gained_burn = add_keyword(ch, "화상", 1)
+        mental_loss = apply_mental_damage(ch, 3, lines, "우라노스 [방사성 피폭]")
+        lines.append(f"우라노스 [방사성 피폭]: 화상 +{gained_burn}, 정신력 -{mental_loss}")
+        if start_battle:
+            opponents = start_battle.get("enemies", []) if uid in start_battle.get("players", []) else start_battle.get("players", [])
+            for opponent_uid in opponents:
+                opponent = CHARACTERS.get(opponent_uid)
+                if not opponent or is_dead(opponent):
+                    continue
+                requested_loss = random.randint(1, 3)
+                actual_loss = apply_mental_damage(opponent, requested_loss, lines, "우라노스 [거세]")
+                if actual_loss:
+                    damage = apply_status_damage(opponent, actual_loss, can_stagger=False)
+                    lines.append(f"우라노스 [거세]: {opponent['name']} 정신력 -{actual_loss}, 피해 {damage}")
+                else:
+                    lines.append(f"우라노스 [거세]: {opponent['name']} 정신력 감소 없음")
     if ch.get("enemy_preset") == "벽새" and start_battle:
         bird_state = ch.setdefault("weapon_state", {})
         current_round = int(start_battle.get("round", 1))
