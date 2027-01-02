@@ -6041,25 +6041,25 @@ class ManageView(discord.ui.View):
         if page == PAGE_GEAR:
             for row, slot in enumerate(EQUIP_SLOTS):      # 행 0~2
                 self.add_item(EquipSelect(uid, slot, row, weapon_page))
-            self.add_item(SkillSelect(uid, row=3, page=skill_page))
             skill_catalog_count = sum(
                 1 for skill in load_skills().values()
                 if not skill.get("enemy_preset")
             )
             page_count = max(1, (skill_catalog_count + 24) // 25)
             self.skill_page = max(0, min(int(skill_page), page_count - 1))
+            self.add_item(SkillSelect(uid, row=3, page=self.skill_page))
             following = discord.ui.Button(
-                label=f"기술 페이지 ▶ ({skill_page + 1}/{page_count})",
+                label=f"기술 페이지 ▶ ({self.skill_page + 1}/{page_count})",
                 style=discord.ButtonStyle.secondary,
                 row=4,
-                disabled=page_count <= 1,
+                disabled=self.skill_page >= page_count - 1,
             )
             following.callback = self.next_skill_page
             previous = discord.ui.Button(
-                label=f"기술 페이지 ◀ ({skill_page + 1}/{page_count})",
+                label=f"기술 페이지 ◀ ({self.skill_page + 1}/{page_count})",
                 style=discord.ButtonStyle.secondary,
                 row=4,
-                disabled=skill_page <= 0,
+                disabled=self.skill_page <= 0,
             )
             previous.callback = self.previous_skill_page
             self.add_item(previous)
@@ -6149,9 +6149,11 @@ class ManageView(discord.ui.View):
         return True
 
     async def previous_skill_page(self, interaction: discord.Interaction):
-        await interaction.response.edit_message(
+        await interaction.response.defer()
+        target_page = max(0, self.skill_page - 1)
+        await interaction.edit_original_response(
             embed=build_sheet_embed(self.uid),
-            view=ManageView(self.uid, self.page, max(0, self.skill_page - 1), self.weapon_page, self.status_page),
+            view=ManageView(self.uid, self.page, target_page, self.weapon_page, self.status_page),
         )
 
     async def next_skill_page(self, interaction: discord.Interaction):
@@ -6160,10 +6162,11 @@ class ManageView(discord.ui.View):
             if not skill.get("enemy_preset")
         )
         page_count = max(1, (skill_catalog_count + 24) // 25)
-        next_page = (self.skill_page + 1) % page_count
-        await interaction.response.edit_message(
+        target_page = min(page_count - 1, self.skill_page + 1)
+        await interaction.response.defer()
+        await interaction.edit_original_response(
             embed=build_sheet_embed(self.uid),
-            view=ManageView(self.uid, self.page, next_page, self.weapon_page, self.status_page),
+            view=ManageView(self.uid, self.page, target_page, self.weapon_page, self.status_page),
         )
 
     async def previous_item_page(self, interaction: discord.Interaction):
