@@ -1836,8 +1836,6 @@ def calculate_damage(final_power: int, attacker: dict, defender: dict, skill: di
             reduction += 2
         elif armor_entry.get("name") == "사파이어 갑주":
             reduction += 1
-    if is_palermo_skill(skill) and int(defender.setdefault("statuses", {}).get("결투 고조", 0)) > 0:
-        reduction -= 3
     if defender.get("artifact") == "당신의 이름은?":
         reduction += 2
     if defender.get("artifact") == "시계태엽 오렌지":
@@ -8510,6 +8508,7 @@ def attempt_evasion(attacker: dict, defender: dict, incoming_skill: dict,
 
     statuses = defender.setdefault("statuses", {})
     charges = max(0, int(statuses.get("예지안", 0)))
+    foresight_evasion = charges > 0
     bonus = evasion_modifier(defender)
     잔영실_count = max(0, int(defender.setdefault("items", {}).get("잔영실", 0)))
     잔영실_cost = int(defender.get("cost", 0))
@@ -8567,7 +8566,7 @@ def attempt_evasion(attacker: dict, defender: dict, incoming_skill: dict,
                 lines.append("예지안 소진: 장비 제거, 예지안 과열 +1, 처분 습득")
             else:
                 lines.append("예지안 소진: 장비 제거, 예지안 과열 +1")
-    if defender.get("artifact") == "예지안" or charges > 0 or defender.get("weapon_state", {}).get("예지안_팔레르모_반격활성"):
+    if foresight_evasion:
         rabbit = load_skills().get("세치오나투라 디 코닐리오")
         if rabbit and not is_dead(attacker):
             rabbit = copy.deepcopy(rabbit)
@@ -8584,6 +8583,10 @@ def attempt_evasion(attacker: dict, defender: dict, incoming_skill: dict,
                     rabbit_power += 3
             lines.append(f"예지안 [세치오나투라 디 코닐리오]: {' + '.join(map(str, rolls)) or '주사위 없음'} = 위력 {rabbit_power}" + (f" (누락 코인 {omitted})" if omitted else ""))
             apply_unopposed_hit(defender, attacker, rabbit, rabbit_power, lines, "세치오나투라 디 코닐리오")
+            if not is_dead(attacker):
+                burn = grant_burn(defender, attacker, 2, lines, "세치오나투라 디 코닐리오")
+                if burn:
+                    lines.append(f"세치오나투라 디 코닐리오: {attacker['name']}에게 화상 +{burn}")
     return True
 
 def grant_skill_keywords(name: str, ch: dict, target_ch: Optional[dict], own_team: set[str],
@@ -9799,7 +9802,8 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     lines.append("예지안: 팔레르모 검술 위력 +4")
                 target_marks = target_ch.setdefault("weapon_state", {}).get("팔레르모_사냥표적_소유자", []) if target_ch else []
                 attacker_uid = next((member_uid for member_uid, member in CHARACTERS.items() if member is ch), None)
-                if attacker_uid and attacker_uid in target_marks:
+                if (attacker_uid and attacker_uid in target_marks
+                        and ch.get("weapon") == "팔레르모식 절삭도" and weapon_effects_enabled(ch)):
                     weapon_bonus += 3
                     lines.append("팔레르모식 절삭도 [사냥]: 사냥 표적 공격 — 위력 +3")
     if skill_activates and ch.get("enemy_preset") == "낙상(落想)" and special["base_name"].endswith("초퇴방적세-殺"):
