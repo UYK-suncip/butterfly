@@ -2272,8 +2272,8 @@
     "오만": {
       "type": "현생",
       "hp": 150,
-      "cost_min": 0,
-      "cost_max": 0,
+      "cost_min": 40,
+      "cost_max": 40,
       "clash": {
         "coins": 8,
         "coin_value": 1,
@@ -2340,8 +2340,8 @@
     "탐식": {
       "type": "현생",
       "hp": 150,
-      "cost_min": 0,
-      "cost_max": 0,
+      "cost_min": 40,
+      "cost_max": 40,
       "clash": {
         "coins": 8,
         "coin_value": 1,
