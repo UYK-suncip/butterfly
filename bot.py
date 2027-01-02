@@ -12674,8 +12674,6 @@ async def progress_turn(interaction: discord.Interaction):
                 inventory = winner.setdefault("items", {})
                 if int(inventory.get("비자유노동", 0)) <= 0:
                     inventory["비자유노동"] = 1
-                    winner["max_hp"] = max(1, int(winner.get("max_hp", 100)) - 80)
-                    winner["hp"] = min(int(winner.get("hp", 0)), int(winner["max_hp"]))
                 touched.add(winner_uid)
             progress_lines.append("노동과 헌신 격파 보상: 비소모 아이템 **비자유노동 ×1** (합 위력 +4, 최대 체력 -80)")
             save_characters()
@@ -12894,7 +12892,7 @@ def effective_skill_cost(ch: dict, skill: dict) -> int:
         cost = max(1, cost)
     if skill.get("test_keyword") and equipped_weapon_has_keyword(ch, "테스트"):
         cost += 2
-    if ch.get("items", {}).get("비디오테이프", 0):
+    if equipped_ego_gift_is(ch, "비디오테이프"):
         if ch.setdefault("weapon_state", {}).get("비디오테이프_할인스킬") == skill.get("name"):
             cost -= 1
     return max(0, cost)
