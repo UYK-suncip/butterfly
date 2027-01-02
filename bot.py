@@ -5394,16 +5394,18 @@ def equip_character_item(
         return
     if slot in ("ego_gift_hp", "ego_gift_clash"):
         inventory = ch.setdefault("items", {})
+        other_slot = "ego_gift_clash" if slot == "ego_gift_hp" else "ego_gift_hp"
+        expected_category = "hp" if slot == "ego_gift_hp" else "clash"
+        if selected and (
+            int(inventory.get(selected, 0)) <= 0
+            or ego_gift_category(selected) != expected_category
+            or ch.get(other_slot) == selected
+        ):
+            return
         if previous and return_previous:
             inventory[previous] = int(inventory.get(previous, 0)) + 1
         if selected:
-            other_slot = "ego_gift_clash" if slot == "ego_gift_hp" else "ego_gift_hp"
-            expected_category = "hp" if slot == "ego_gift_hp" else "clash"
-            available = int(inventory.get(selected, 0))
-            if (available <= 0 or ego_gift_category(selected) != expected_category
-                    or ch.get(other_slot) == selected):
-                return
-            inventory[selected] = available - 1
+            inventory[selected] = int(inventory.get(selected, 0)) - 1
             if inventory[selected] <= 0:
                 inventory.pop(selected, None)
         ch[slot] = selected
@@ -7034,7 +7036,11 @@ async def start_battle_flow(interaction: discord.Interaction, player_ids: str, e
             entry.get("passive", {})
             for entry in load_items()
             if entry.get("passive")
-            for _ in range(max(0, int(ch.setdefault("items", {}).get(entry.get("name", ""), 0))))
+            for _ in range(
+                1 if is_ego_gift_item(str(entry.get("name", ""))) and equipped_ego_gift_is(ch, str(entry.get("name", "")))
+                else 0 if is_ego_gift_item(str(entry.get("name", "")))
+                else max(0, int(ch.setdefault("items", {}).get(entry.get("name", ""), 0)))
+            )
         ]
         for effect in passive_item_effects:
             status_name = str(effect.get("battle_start_status", ""))
