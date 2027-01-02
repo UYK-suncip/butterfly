@@ -8633,6 +8633,10 @@ def clash_modifier(ch: dict, is_attacker: bool, skill: dict) -> int:
         if skill.get("base_name", skill.get("name")) in ("공간참-잔", "극공간참-절연"):
             modifier += 3
     modifier += int(equipped_ego_gift_passive(ch, "ego_gift_clash").get("clash_power", 0))
+    previous_turn_skills = ch.setdefault("weapon_state", {}).get("헌종이_이전턴_사용스킬", [])
+    skill_name = str(skill.get("base_name", skill.get("name", "")))
+    if equipped_ego_gift_is(ch, "헌 종이") and skill_name in previous_turn_skills:
+        modifier += 1
     if equipped_ego_gift_is(ch, "비자유노동"):
         modifier += int(ch.setdefault("weapon_state", {}).get("비자유노동_윤허되지_않은_사직_합보정", 0))
     modifier += int(statuses.get("강제 각성", 0))
@@ -12320,6 +12324,12 @@ async def progress_turn(interaction: discord.Interaction):
         )
         touched.update(changed)
         output.append(embed)
+        if not action.get("_헌종이_기록제외"):
+            used_name = str(action.get("skill", ""))
+            if used_name:
+                used_this_turn = CHARACTERS[uid].setdefault("weapon_state", {}).setdefault("헌종이_이번턴_사용스킬", [])
+                if used_name not in used_this_turn:
+                    used_this_turn.append(used_name)
         wheel_reuse = CHARACTERS[uid].setdefault("weapon_state", {}).pop("아르얀로드_수레바퀴_재사용", None)
         if wheel_reuse and int(wheel_reuse.get("count", 0)) > 0:
             for reuse_index in range(min(10, int(wheel_reuse["count"]))):
@@ -12386,6 +12396,11 @@ async def progress_turn(interaction: discord.Interaction):
                     godan_uid, godan_action, battle, godan_context,
                     progress_callback=skill_progress,
                 )
+                used_name = str(godan_action.get("skill", ""))
+                if used_name:
+                    used_this_turn = CHARACTERS[godan_uid].setdefault("weapon_state", {}).setdefault("헌종이_이번턴_사용스킬", [])
+                    if used_name not in used_this_turn:
+                        used_this_turn.append(used_name)
                 touched.update(godan_changed)
                 output.append(godan_embed)
                 godan_lines = [f"**{godan_embed.title}**"]
@@ -12806,6 +12821,11 @@ async def progress_turn(interaction: discord.Interaction):
             ch.setdefault("statuses", {}).pop("복수", None)
             if ch.get("weapon") == "레볼루시옹(Révolution)":
                 ch.setdefault("weapon_state", {})["revenge_deaths"] = dead_count
+    for participant_uid in players + enemies:
+        participant = CHARACTERS.get(participant_uid)
+        if participant:
+            state = participant.setdefault("weapon_state", {})
+            state["헌종이_이전턴_사용스킬"] = list(state.pop("헌종이_이번턴_사용스킬", []))
     battle["round"] += 1
     advance_projection_modes(battle, boundary_lines)
     battle["queues"] = {uid: [] for uid in battle.get("players", []) + battle.get("enemies", [])}
