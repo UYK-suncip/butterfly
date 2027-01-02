@@ -2155,7 +2155,7 @@
       "weapon_bonus": {
         "slashing_power": 5
       },
-      "passive": "완전한 가능성: 70% 확률로 코인 +1.",
+      "passive": "possibility: 완전한 가능성 — 70% 확률로 코인 +1.",
       "skills": [
         {
           "line": "아렌 - 십자난무: 4코인/코인값+3 [성질:베기] [위력 증가 +1] [6]"
@@ -2219,7 +2219,7 @@
       "weapon_bonus": {
         "slashing_power": 5
       },
-      "passive": "완전한 가능성: 70% 확률로 코인 +1.",
+      "passive": "possibility: 완전한 가능성 — 70% 확률로 코인 +1.",
       "skills": [
         {
           "line": "벨레스 - 레피드: 4코인/코인값+3 [성질:베기] [위력 증가 +1] [5]"
