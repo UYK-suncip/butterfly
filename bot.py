@@ -7372,6 +7372,7 @@ def add_keyword(ch: dict, keyword: str, amount: int = 1, cap: Optional[int] = No
             CHARACTERS[stem_uid] = stem
             owner_team = "enemies" if owner_uid in flower_battle.get("enemies", []) else "players"
             flower_battle.setdefault(owner_team, []).append(stem_uid)
+            flower_battle.setdefault("temporary_participants", []).append(stem_uid)
             flower_battle.setdefault("queues", {})[stem_uid] = []
             state["flower_stem_uid"] = stem_uid
             message = f"{ch.get('name', '꽃')}: 씨앗 5 도달 — 만개, 줄기 소환 (HP 10)"
@@ -10794,11 +10795,11 @@ async def resolve_reserved_skill(uid: str, action: dict, battle: dict, clash_con
                     target_ch.setdefault("weapon_state", {})["microchip_next_turn"] = True
                     lines.append("테스트::마이크로: 다음 턴 마이크로칩 부여 예약")
                 lines.append(f"{target_ch['name']} 피해: {actual} (체력 {target_ch['hp']})")
-                if actual > 0 and ch.get("enemy_preset") == "탐식" and chance_hit(50):
+                if skill_activates and not evaded and ch.get("enemy_preset") == "탐식" and chance_hit(50):
                     gained_burn = grant_burn(ch, target_ch, 1, lines, "탐욕심")
                     if gained_burn:
                         lines.append(f"탐욕심: 공격 적중 — {target_ch['name']} 화상 +{gained_burn} (50%)")
-                if ch.get("enemy_preset") == "오만" and special["base_name"] == "교만사슬" and actual > 0:
+                if skill_activates and not evaded and ch.get("enemy_preset") == "오만" and special["base_name"] == "교만사슬":
                     target_ch.setdefault("turn_defenses", []).append({
                         "kind": "outgoing_power_reduction", "amount": 3, "turns": 1
                     })
